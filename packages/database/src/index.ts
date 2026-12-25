@@ -31,6 +31,11 @@ export function getPool(): mysql.Pool {
       uri: databaseUrl(),
       ...connectionExtras(),
       connectionLimit: Number(process.env.DB_POOL_SIZE ?? 10),
+      maxIdle: 2,
+      idleTimeout: 30000,
+      enableKeepAlive: true,
+      keepAliveInitialDelay: 10000,
+      connectTimeout: 10000,
       timezone: "Z",
       decimalNumbers: false, // keep DECIMAL as strings; money helpers convert precisely
       dateStrings: false,
