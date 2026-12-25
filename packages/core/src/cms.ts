@@ -10,14 +10,15 @@ export function publishedWhere() {
   return and(eq(blogPosts.status, "published"), or(isNull(blogPosts.publishAt), lte(blogPosts.publishAt, new Date())));
 }
 
-async function listPostsUncached(opts: { category?: string; limit?: number; excludeId?: number } = {}) {
+async function listPostsUncached(opts: { category?: string; limit?: number; offset?: number; excludeId?: number } = {}) {
   return db
     .select({ id: blogPosts.id, slug: blogPosts.slug, title: blogPosts.title, excerpt: blogPosts.excerpt, imageUrl: blogPosts.imageUrl, category: blogCategories.name, categorySlug: blogCategories.slug, authorName: blogPosts.authorName, reviewerName: blogPosts.reviewerName, publishAt: blogPosts.publishAt, createdAt: blogPosts.createdAt, isDemo: blogPosts.isDemo })
     .from(blogPosts)
     .innerJoin(blogCategories, eq(blogCategories.id, blogPosts.categoryId))
     .where(and(publishedWhere(), opts.category ? eq(blogCategories.slug, opts.category) : undefined, opts.excludeId ? ne(blogPosts.id, opts.excludeId) : undefined))
-    .orderBy(desc(sql`COALESCE(${blogPosts.publishAt}, ${blogPosts.createdAt})`))
-    .limit(opts.limit ?? 30);
+    .orderBy(desc(sql`COALESCE(${blogPosts.publishAt}, ${blogPosts.createdAt})`), desc(blogPosts.id))
+    .limit(opts.limit ?? 30)
+    .offset(opts.offset ?? 0);
 }
 
 export async function getPost(slug: string) {

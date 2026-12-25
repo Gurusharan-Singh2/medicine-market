@@ -9,7 +9,7 @@ import type { CategoryOption } from "./themes";
 
 const TYPE: Record<HomeSectionType, string> = {
   slider: "Main banner slider", services: "Service cards", categories: "Shop by category", topSelling: "Top selling products", products: "Products from a category", deals: "Biggest discounts", reorder: "Buy again (logged in)",
-  frequent: "Popular products", trust: "Trust points", labTests: "Popular lab tests", packages: "Health packages", doctors: "Doctors", articles: "Wellness articles", recent: "Recently viewed",
+  frequent: "Popular products", trust: "Trust points", labTests: "Popular lab tests", packages: "Health packages", doctors: "Doctors", articles: "Wellness articles", recent: "Recently viewed", feed: "Product feed (always last)",
 };
 const NO_TITLE: HomeSectionType[] = ["slider", "services", "trust", "recent"];
 
@@ -31,7 +31,7 @@ export function HomeEditor({ initial, categories }: { initial: HomeSettings; cat
     if (!c) return;
     let id = `products-${c.slug}`.slice(0, 55);
     for (let n = 2; d.sections.some((s) => s.id === id); n++) id = `products-${c.slug}`.slice(0, 55) + `-${n}`;
-    setD({ ...d, sections: [...d.sections, { id, type: "products", title: c.name.replace(/^— /, "").slice(0, 60), sub: "", category: c.slug, limit: 12, enabled: true }] });
+    setD({ ...d, sections: [...d.sections.slice(0, -1), { id, type: "products", title: c.name.replace(/^— /, "").slice(0, 60), sub: "", category: c.slug, limit: 12, enabled: true }, d.sections.at(-1)!] });
   }
   return (
     <div className="space-y-4">
@@ -52,11 +52,11 @@ export function HomeEditor({ initial, categories }: { initial: HomeSettings; cat
               <>
                 <Input className="h-9 min-w-40 flex-1" value={s.title} maxLength={60} placeholder="Title" aria-label="Title" onChange={(e) => set(i, { title: e.target.value })} />
                 <Input className="h-9 min-w-40 flex-1" value={s.sub} maxLength={100} placeholder="Small text (optional)" aria-label="Small text" onChange={(e) => set(i, { sub: e.target.value })} />
-                <Input className="h-9 w-16" type="number" min={1} max={24} value={s.limit} aria-label="Number of items" onChange={(e) => set(i, { limit: Math.min(24, Math.max(1, Number(e.target.value) || 1)) })} />
+                {s.type !== "feed" && <Input className="h-9 w-16" type="number" min={1} max={24} value={s.limit} aria-label="Number of items" onChange={(e) => set(i, { limit: Math.min(24, Math.max(1, Number(e.target.value) || 1)) })} />}
               </>
             )}
-            <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="size-4" aria-label="Move up" /></Button>
-            <Button size="sm" variant="ghost" disabled={i === d.sections.length - 1} onClick={() => move(i, 1)}><ArrowDown className="size-4" aria-label="Move down" /></Button>
+            <Button size="sm" variant="ghost" disabled={i === 0 || s.type === "feed"} onClick={() => move(i, -1)}><ArrowUp className="size-4" aria-label="Move up" /></Button>
+            <Button size="sm" variant="ghost" disabled={i >= d.sections.length - 2} onClick={() => move(i, 1)}><ArrowDown className="size-4" aria-label="Move down" /></Button>
             {s.type === "products" && <Button size="sm" variant="ghost" onClick={() => setD({ ...d, sections: d.sections.filter((_, n) => n !== i) })}>Remove</Button>}
           </li>
         ))}

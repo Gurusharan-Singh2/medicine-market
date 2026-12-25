@@ -11,7 +11,7 @@ export async function listSpecializations() {
   return db.select().from(specializations).orderBy(asc(specializations.name));
 }
 
-async function searchDoctorsUncached(opts: { city?: string; specialization?: string; q?: string; point?: LatLng | null; maxKm?: number } = {}) {
+async function searchDoctorsUncached(opts: { city?: string; specialization?: string; q?: string; point?: LatLng | null; maxKm?: number; limit?: number; offset?: number } = {}) {
   const rows = await db
     .select({ d: doctors, spec: specializations.name, specSlug: specializations.slug, city: cities.name, citySlug: cities.slug })
     .from(doctors)
@@ -25,7 +25,8 @@ async function searchDoctorsUncached(opts: { city?: string; specialization?: str
         opts.q ? sql`(${doctors.name} LIKE ${`%${opts.q}%`} OR ${doctors.clinicName} LIKE ${`%${opts.q}%`})` : undefined,
       ),
     )
-    .orderBy(sql`${doctors.verificationStatus} = 'verified' DESC`, sql`${doctors.experienceYears} DESC`);
+    .orderBy(sql`${doctors.verificationStatus} = 'verified' DESC`, sql`${doctors.experienceYears} DESC`, doctors.id);
+  const from = opts.offset ?? 0;
   return rows
     .map((r) => ({
       ...r.d,
@@ -36,7 +37,8 @@ async function searchDoctorsUncached(opts: { city?: string; specialization?: str
       distanceKm: opts.point ? Math.round(haversineKm(opts.point, { lat: Number(r.d.lat), lng: Number(r.d.lng) }) * 10) / 10 : null,
     }))
     .filter((d) => !opts.maxKm || d.distanceKm === null || d.distanceKm <= opts.maxKm)
-    .sort((a, b) => (opts.point ? (a.distanceKm ?? 0) - (b.distanceKm ?? 0) : 0));
+    .sort((a, b) => (opts.point ? (a.distanceKm ?? 0) - (b.distanceKm ?? 0) : 0))
+    .slice(from, opts.limit ? from + opts.limit : undefined);
 }
 
 export async function getDoctor(slug: string) {

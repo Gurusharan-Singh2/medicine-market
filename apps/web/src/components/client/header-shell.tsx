@@ -1,4 +1,5 @@
 "use client";
+import { Snow } from "@/components/shop/snow";
 import { cn } from "@/lib/utils";
 import { usePathname } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
@@ -20,7 +21,7 @@ const STRIP: Record<HeaderNotice["kind"], { bg: string; title: string }> = {
  * Sticky header frame. On the home page, phones get the active theme's colour (styles: `[data-themed]` in globals.css).
  * The notice strip above the header scrolls away with the page.
  */
-export function HeaderShell({ theme, notice, children }: { theme: { from: string } | null; notice: HeaderNotice | null; children: ReactNode }) {
+export function HeaderShell({ theme, notice, children }: { theme: { from: string; snow: boolean } | null; notice: HeaderNotice | null; children: ReactNode }) {
   const path = usePathname();
   const themed = !!theme && path === "/";
   const vars = theme && themed ? ({ "--theme-from": theme.from } as CSSProperties) : undefined;
@@ -35,6 +36,7 @@ export function HeaderShell({ theme, notice, children }: { theme: { from: string
         </div>
       )}
       <header data-themed={themed || undefined} className={cn("sticky top-0 z-40 bg-[#e3f4ea] md:bg-white", !themed && "shadow-[0_1px_0_rgb(16_40_28/0.07)]", "md:shadow-[0_1px_0_rgb(16_40_28/0.07)]")} style={{ paddingTop: "var(--safe-top)", ...vars }}>
+        {themed && theme.snow && <Snow flakes={14} />}
         {children}
       </header>
     </>

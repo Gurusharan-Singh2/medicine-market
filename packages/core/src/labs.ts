@@ -11,18 +11,21 @@ import { pct, toPaise } from "./money";
 import { getSetting } from "./settings";
 
 /* `lab_tests.id` is written out because Drizzle drops the table name in a single-table select, and a bare `id` would match laboratories.id. */
-async function listLabTestsUncached(opts: { q?: string; category?: string; packages?: boolean } = {}) {
+async function listLabTestsUncached(opts: { q?: string; category?: string; packages?: boolean; popular?: boolean; limit?: number; offset?: number } = {}) {
   const rows = await db
     .select({ test: labTests, minPrice: sql<string | null>`(SELECT MIN(p.price) FROM ${labTestPrices} p JOIN ${laboratories} l ON l.id = p.lab_id WHERE p.test_id = lab_tests.id AND p.active = 1 AND l.kyc_status = 'approved')` })
     .from(labTests)
     .where(
       and(
         opts.packages === undefined ? undefined : eq(labTests.isPackage, opts.packages),
+        opts.popular ? eq(labTests.popular, true) : undefined,
         opts.category ? eq(labTests.category, opts.category) : undefined,
         opts.q ? sql`${labTests.name} LIKE ${`%${opts.q.replace(/[%_]/g, "")}%`}` : undefined,
       ),
     )
-    .orderBy(sql`${labTests.popular} DESC`, asc(labTests.name));
+    .orderBy(sql`${labTests.popular} DESC`, asc(labTests.name), asc(labTests.id))
+    .limit(opts.limit ?? 1000)
+    .offset(opts.offset ?? 0);
   return rows.map((r) => ({ ...r.test, minPrice: r.minPrice }));
 }
 

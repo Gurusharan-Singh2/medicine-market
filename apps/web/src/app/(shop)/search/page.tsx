@@ -1,7 +1,10 @@
+import { InfiniteList } from "@/components/client/infinite-list";
 import { SearchSuggestions } from "@/components/client/search-suggestions";
 import { CategoryGrid } from "@/components/shop/category-tile";
-import { ProductGrid, ProductRail } from "@/components/shop/product-card";
+import { ProductRail } from "@/components/shop/product-card";
 import { SectionTitle } from "@/components/ui";
+import { listKey } from "@/lib/lists/key";
+import { loadProducts } from "@/lib/lists/shop";
 import { deliveryEta, getLocation, servingVendorIds } from "@/lib/location";
 import { categoryTree, listProducts } from "@medical/core";
 import { SearchX } from "lucide-react";
@@ -16,12 +19,13 @@ export default async function Search({ searchParams }: { searchParams: Promise<R
   const q = ((Array.isArray(sp.q) ? sp.q[0] : sp.q) ?? "").trim().slice(0, 80);
   const vendorIds = await servingVendorIds(await getLocation());
   const [results, popular, eta, tree] = await Promise.all([
-    q ? listProducts({ q, vendorIds, pageSize: 36 }) : null,
+    q ? loadProducts({ q }, 1) : null,
     listProducts({ vendorIds, sort: "popular", pageSize: 24 }),
     deliveryEta(),
     q ? null : categoryTree(),
   ]);
-  const shown = new Set(results?.items.map((p) => p.id));
+  const key = listKey(q, vendorIds);
+  const shown = new Set<string | number>(results?.items.map((p) => p.id));
   // Results first, then one row of recommended products (available nearby, not already shown).
   const recommended = popular.items.filter((p) => !shown.has(p.id) && p.available).slice(0, 12);
 
@@ -33,7 +37,7 @@ export default async function Search({ searchParams }: { searchParams: Promise<R
           {results!.items.length ? (
             <>
               <h1 className="mb-3 text-lg font-bold">Showing results for &ldquo;{q}&rdquo;</h1>
-              <ProductGrid items={results!.items} eta={eta} className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6" />
+              <InfiniteList key={key} id={key} first={results!} load={loadProducts.bind(null, { q })} placeholder="product" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6" end={`That is all ${results!.total} results`} />
             </>
           ) : (
             <div className="flex flex-col items-center py-10 text-center">
