@@ -5,13 +5,25 @@ import { postLedger } from "./ledger";
 import { fromPaise, toPaise } from "./money";
 import { notify } from "./notifications";
 
+type PayableAccount = "vendor_payable" | "delivery_partner_payable" | "lab_payable";
+
 /** Balance owed to a party = credits − debits on its payable account. */
-export async function partyBalance(account: "vendor_payable" | "delivery_partner_payable" | "lab_payable", partyType: string, partyId: number) {
+export async function partyBalance(account: PayableAccount, partyType: string, partyId: number) {
   const [r] = await db
     .select({ bal: sql<string>`COALESCE(SUM(${ledgerEntries.credit}) - SUM(${ledgerEntries.debit}), 0)` })
     .from(ledgerEntries)
     .where(and(eq(ledgerEntries.account, account), eq(ledgerEntries.partyType, partyType), eq(ledgerEntries.partyId, partyId)));
   return String(r?.bal ?? "0");
+}
+
+/** Same balance as `partyBalance`, for every party that has ledger entries on the account: party id → amount. */
+export async function partyBalances(account: PayableAccount, partyType: string): Promise<Map<number, string>> {
+  const rows = await db
+    .select({ partyId: ledgerEntries.partyId, bal: sql<string>`COALESCE(SUM(${ledgerEntries.credit}) - SUM(${ledgerEntries.debit}), 0)` })
+    .from(ledgerEntries)
+    .where(and(eq(ledgerEntries.account, account), eq(ledgerEntries.partyType, partyType)))
+    .groupBy(ledgerEntries.partyId);
+  return new Map(rows.flatMap((r) => (r.partyId === null ? [] : [[r.partyId, String(r.bal)] as const])));
 }
 
 /** Creates (idempotently) and marks paid a settlement for everything owed up to now. Mock bank transfer. */

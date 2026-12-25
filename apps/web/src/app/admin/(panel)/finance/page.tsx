@@ -2,7 +2,7 @@ import { ActionButton } from "@/components/portal/action-button";
 import { Card, Stat, Table, Td } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { fmtDate, inr } from "@/lib/utils";
-import { can } from "@medical/core";
+import { can, partyBalances } from "@medical/core";
 import { db, deliveryPartners, ledgerEntries, refunds, settlements, vendors } from "@medical/database";
 import { desc, eq, sql } from "drizzle-orm";
 
@@ -10,13 +10,17 @@ const A = "/api/v1/admin/actions";
 
 export default async function Finance() {
   const u = await requireUser({ roles: ["admin"], permission: "finance.view" });
-  const [byAccount, vendorBal, partnerBal, sets, refs] = await Promise.all([
+  const [byAccount, vendorRows, vendorOwed, partnerRows, partnerOwed, sets, refs] = await Promise.all([
     db.select({ account: ledgerEntries.account, debit: sql<string>`SUM(${ledgerEntries.debit})`, credit: sql<string>`SUM(${ledgerEntries.credit})` }).from(ledgerEntries).groupBy(ledgerEntries.account),
-    db.select({ id: vendors.id, name: vendors.businessName, bal: sql<string>`COALESCE((SELECT SUM(l.credit) - SUM(l.debit) FROM ${ledgerEntries} l WHERE l.account = 'vendor_payable' AND l.party_type = 'vendor' AND l.party_id = ${vendors.id}), 0)` }).from(vendors),
-    db.select({ id: deliveryPartners.id, name: deliveryPartners.name, bal: sql<string>`COALESCE((SELECT SUM(l.credit) - SUM(l.debit) FROM ${ledgerEntries} l WHERE l.account = 'delivery_partner_payable' AND l.party_type = 'delivery' AND l.party_id = ${deliveryPartners.id}), 0)` }).from(deliveryPartners),
+    db.select({ id: vendors.id, name: vendors.businessName }).from(vendors),
+    partyBalances("vendor_payable", "vendor"),
+    db.select({ id: deliveryPartners.id, name: deliveryPartners.name }).from(deliveryPartners),
+    partyBalances("delivery_partner_payable", "delivery"),
     db.select().from(settlements).orderBy(desc(settlements.id)).limit(20),
     db.select().from(refunds).orderBy(desc(refunds.id)).limit(20),
   ]);
+  const vendorBal = vendorRows.map((v) => ({ ...v, bal: vendorOwed.get(v.id) ?? "0" }));
+  const partnerBal = partnerRows.map((p) => ({ ...p, bal: partnerOwed.get(p.id) ?? "0" }));
   const settle = can(u.role, "finance.settle");
   const totals = byAccount.reduce((acc, r) => ({ d: acc.d + Number(r.debit), c: acc.c + Number(r.credit) }), { d: 0, c: 0 });
   return (

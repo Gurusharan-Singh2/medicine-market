@@ -10,9 +10,10 @@ import { postLedger } from "./ledger";
 import { pct, toPaise } from "./money";
 import { getSetting } from "./settings";
 
+/* `lab_tests.id` is written out because Drizzle drops the table name in a single-table select, and a bare `id` would match laboratories.id. */
 async function listLabTestsUncached(opts: { q?: string; category?: string; packages?: boolean } = {}) {
   const rows = await db
-    .select({ test: labTests, minPrice: sql<string | null>`(SELECT MIN(p.price) FROM ${labTestPrices} p JOIN ${laboratories} l ON l.id = p.lab_id WHERE p.test_id = ${labTests.id} AND p.active = 1 AND l.kyc_status = 'approved')` })
+    .select({ test: labTests, minPrice: sql<string | null>`(SELECT MIN(p.price) FROM ${labTestPrices} p JOIN ${laboratories} l ON l.id = p.lab_id WHERE p.test_id = lab_tests.id AND p.active = 1 AND l.kyc_status = 'approved')` })
     .from(labTests)
     .where(
       and(
