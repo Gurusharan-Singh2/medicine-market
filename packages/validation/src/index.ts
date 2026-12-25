@@ -45,6 +45,8 @@ export const placeOrderSchema = z.object({
   prescriptionId: id.optional().nullable(),
   tip: z.coerce.number().min(0).max(200).optional(),
   donate: z.boolean().optional(),
+  /** Surge charge shown to the customer, so a surge that starts later never surprises them. */
+  surgeFee: z.number().min(0).max(1000).optional(),
 });
 
 export const rxReviewSchema = z.object({ action: z.enum(["approved", "rejected", "needs_clarity"]), reason: z.string().trim().max(500).optional() });
@@ -199,6 +201,16 @@ export const homeSchema = z.object({
     .array(z.object({ id: slugId, type: z.enum(["slider", "services", "categories", "topSelling", "products", "deals", "reorder", "frequent", "trust", "labTests", "packages", "doctors", "articles", "recent"]), title: z.string().max(60), sub: z.string().max(100), category: z.string().max(100), limit: z.number().int().min(1).max(24), enabled: z.boolean() }))
     .max(40),
   services: z.array(z.object({ label: shortText(20), sub: z.string().max(40), href: sitePath, image: imagePath, tone: toneSchema, enabled: z.boolean() })).max(4),
+});
+
+const moment = z.iso.datetime({ message: "Choose a date and time" }).or(z.literal(""));
+export const operationsSchema = z.object({
+  surge: z.object({ enabled: z.boolean(), fee: z.number().min(0).max(500), avoidAbove: z.number().min(0).max(100000), until: moment, title: z.string().trim().max(80), text: z.string().trim().max(120) }),
+  orders: z.object({ paused: z.boolean(), resumeAt: moment, title: z.string().trim().max(80), text: z.string().trim().max(160) }),
+}).superRefine((o, ctx) => {
+  if (o.surge.enabled && o.surge.fee <= 0) ctx.addIssue({ code: "custom", message: "Enter a surge charge above ₹0" });
+  if (o.surge.enabled && o.surge.until && new Date(o.surge.until) <= new Date()) ctx.addIssue({ code: "custom", message: "The surge end time is in the past" });
+  if (o.orders.paused && o.orders.resumeAt && new Date(o.orders.resumeAt) <= new Date()) ctx.addIssue({ code: "custom", message: "The reopening time is in the past" });
 });
 
 export const categorySchema = z.object({

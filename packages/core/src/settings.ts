@@ -1,6 +1,7 @@
 import { db, settings } from "@medical/database";
 import { eq } from "drizzle-orm";
 import type { CheckoutConfig } from "./fees";
+import { DEFAULT_OPERATIONS, type OperationsSettings } from "./operations";
 import { DEFAULT_HOME, DEFAULT_THEMES, type HomeSettings, type StorefrontSettings } from "./storefront";
 
 export interface AppSettings {
@@ -25,10 +26,12 @@ export interface AppSettings {
   storefront: StorefrontSettings;
   home: HomeSettings;
   images: Record<string, string>;
+  /** Surge charge and order stop: see operations.ts. Edited in Admin → Surge & orders. */
+  operations: OperationsSettings;
 }
 
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
-export const STOREFRONT_KEYS = ["storefront", "home", "images"] as const;
+export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations"] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
@@ -67,10 +70,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   storefront: { mode: "auto", themes: DEFAULT_THEMES },
   home: DEFAULT_HOME,
   images: {},
+  operations: DEFAULT_OPERATIONS,
 };
 
 type Key = keyof AppSettings;
-const cache = new Map<Key, { at: number; value: unknown }>();
+/* On globalThis, because Next.js loads this module separately for pages and API routes: an admin change must clear both. */
+const g = globalThis as unknown as { __medicalSettings?: Map<Key, { at: number; value: unknown }> };
+const cache = (g.__medicalSettings ??= new Map());
 const TTL = 15_000;
 
 export async function getSetting<K extends Key>(key: K): Promise<AppSettings[K]> {

@@ -55,7 +55,12 @@ export interface Totals {
   mrpTotal: string;
   savings: string;
   discount: string;
+  /** What the customer pays for delivery, surge included. */
   deliveryFee: string;
+  /** The part of deliveryFee that is surge ("0.00" when none applies). */
+  surgeFee: string;
+  /** ₹ more needed to avoid the surge (0 when none applies or it cannot be avoided) */
+  surgeGap: string;
   platformFee: string;
   taxIncluded: string;
   tip: string;
@@ -63,7 +68,7 @@ export interface Totals {
   total: string;
 }
 
-export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; roadKm: number; coupon?: CouponLike | null; tip?: number; donation?: number }): Totals & { couponError?: string } {
+export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; roadKm: number; coupon?: CouponLike | null; tip?: number; donation?: number; surge?: { fee: number; avoidAbove: number } | null }): Totals & { couponError?: string } {
   let items = 0, mrp = 0, gst = 0;
   for (const l of lines) {
     const lineTotal = toPaise(l.unitPrice) * l.qty;
@@ -72,7 +77,9 @@ export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; 
     gst += includedGst(lineTotal, l.gstPct);
   }
   const c = opts.coupon ? couponDiscount(opts.coupon, items) : { discount: 0 };
-  const del = deliveryFee(opts.cfg.deliveryFee, opts.roadKm, items);
+  const avoid = opts.surge?.avoidAbove ?? 0;
+  const surge = opts.surge && !(avoid > 0 && items >= avoid * 100) ? Math.round(opts.surge.fee * 100) : 0;
+  const del = deliveryFee(opts.cfg.deliveryFee, opts.roadKm, items) + surge;
   const plat = Math.round(opts.cfg.platformFee * 100);
   gst += includedGst(plat, opts.cfg.platformFeeGstPct);
   const sc = opts.cfg.smallCart ?? { below: 0, fee: 0 };
@@ -87,6 +94,8 @@ export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; 
     savings: fromPaise(mrp - items + c.discount),
     discount: fromPaise(c.discount),
     deliveryFee: fromPaise(del),
+    surgeFee: fromPaise(surge),
+    surgeGap: fromPaise(surge && avoid > 0 ? avoid * 100 - items : 0),
     platformFee: fromPaise(plat),
     taxIncluded: fromPaise(gst),
     smallCartFee: fromPaise(small),

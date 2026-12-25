@@ -1,11 +1,11 @@
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/session";
-import { getSetting, type AppSettings, type STOREFRONT_KEYS } from "@medical/core";
+import { getSetting, type AppSettings, type OWN_EDITOR_KEYS } from "@medical/core";
 import { cities, db, servicePincodes, zones } from "@medical/database";
 import { asc } from "drizzle-orm";
 import { PincodeManager, SettingEditor, ZoneEditor } from "./editors";
 
-type EditableKey = Exclude<keyof AppSettings, (typeof STOREFRONT_KEYS)[number]>;
+type EditableKey = Exclude<keyof AppSettings, (typeof OWN_EDITOR_KEYS)[number]>;
 
 const LABELS: Record<EditableKey, string> = {
   service: "Serviceability (global max radius km, timezone)",

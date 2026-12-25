@@ -41,6 +41,7 @@ import { scheduleTimeout } from "./queues";
 import { publish } from "./redis";
 import { isOpenNow, nearbyRetailVendors, resolveArea, type NearbyVendor } from "./serviceability";
 import { pincodeReason, resolvePincode } from "./pincodes";
+import { currentOperations, type OrdersPaused, type Surge } from "./operations";
 import { getSetting } from "./settings";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -153,6 +154,9 @@ export interface Quote {
   donationOffer?: { title: string; description: string; amount: string } | null;
   codAllowed: boolean;
   unavailable: number[];
+  /** Set while the shop has stopped taking orders; the cart stays usable but cannot be ordered. */
+  paused?: OrdersPaused | null;
+  surge?: Surge | null;
 }
 
 async function loadProducts(ids: number[]) {
@@ -181,7 +185,13 @@ async function donationAmount(donate?: boolean) {
   return d.enabled ? Math.min(d.maxAmount, Math.max(0, d.amount)) : 0;
 }
 
-export async function quote(point: (LatLng & { pincode?: string | null }) | null, items: CartLine[], opts: { couponCode?: string | null; tip?: number; donate?: boolean } = {}): Promise<Quote> {
+/** Prices a cart, with the live surge charge and order stop. */
+export async function quote(...args: Parameters<typeof priceCart>): Promise<Quote> {
+  const [q, ops] = await Promise.all([priceCart(...args), currentOperations()]);
+  return { ...q, paused: ops.paused, surge: ops.surge };
+}
+
+async function priceCart(point: (LatLng & { pincode?: string | null }) | null, items: CartLine[], opts: { couponCode?: string | null; tip?: number; donate?: boolean } = {}): Promise<Quote> {
   const prods = await loadProducts(items.map((i) => i.productId));
   const pmap = new Map(prods.map((p) => [p.id, p]));
   const valid = items.filter((i) => {
@@ -247,7 +257,7 @@ export async function quote(point: (LatLng & { pincode?: string | null }) | null
   const coupon = await loadCoupon(opts.couponCode);
   const totals = computeTotals(
     lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice!, mrp: l.mrp, gstPct: pmap.get(l.productId)!.gstPct })),
-    { cfg, roadKm: route.km, coupon, tip: opts.tip, donation: await donationAmount(opts.donate) },
+    { cfg, roadKm: route.km, coupon, tip: opts.tip, donation: await donationAmount(opts.donate), surge: (await currentOperations()).surge },
   );
   const couponError = opts.couponCode && !coupon ? "Invalid or expired coupon" : totals.couponError;
   return {
@@ -328,9 +338,13 @@ export interface PlaceOrderInput {
   prescriptionId?: number | null;
   tip?: number;
   donate?: boolean;
+  /** Surge charge (₹) the customer was shown. If a higher one applies by now, the order is refused so they can see the new total. */
+  surgeFee?: number;
 }
 
 export async function placeOrder(input: PlaceOrderInput) {
+  const ops = await currentOperations();
+  if (ops.paused) throw new AppError(422, "orders_paused", `${ops.paused.title}. ${ops.paused.text}`);
   if (!input.items.length) throw badRequest("Your cart is empty");
   const [addr] = await db
     .select()
@@ -373,8 +387,9 @@ export async function placeOrder(input: PlaceOrderInput) {
       const route = await roadProvider().route({ lat: vendor.lat, lng: vendor.lng }, point);
       const totals = computeTotals(
         vendor.lines.map((l) => ({ qty: l.qty, unitPrice: l.price, mrp: pmap.get(l.productId)!.mrp, gstPct: pmap.get(l.productId)!.gstPct })),
-        { cfg, roadKm: route.km, coupon, tip: input.tip, donation },
+        { cfg, roadKm: route.km, coupon, tip: input.tip, donation, surge: ops.surge },
       );
+      if (input.surgeFee !== undefined && Number(totals.surgeFee) > input.surgeFee) throw new AppError(409, "surge_changed", "Delivery charges have just gone up due to high demand. Please check the new total and try again.");
       const commission = await commissionFor(
         vendor.id,
         vendor.lines.map((l) => ({ productId: l.productId, total: toPaise(l.price) * l.qty })),
@@ -441,7 +456,7 @@ export async function placeOrder(input: PlaceOrderInput) {
           offeredAt: new Date(),
           expiresAt: new Date(),
         });
-        await tx.insert(orderStatusHistory).values({ orderId, status: online ? "pending_payment" : "awaiting_vendor", note: "Order placed", actorId: input.userId });
+        await tx.insert(orderStatusHistory).values({ orderId, status: online ? "pending_payment" : "awaiting_vendor", note: Number(totals.surgeFee) > 0 ? `Order placed (delivery fee includes ₹${totals.surgeFee} surge charge)` : "Order placed", actorId: input.userId });
         return { orderId, code, online };
       });
       await notify(input.userId, "order_placed", { code: result.code }, `/account/orders/${result.code}`);

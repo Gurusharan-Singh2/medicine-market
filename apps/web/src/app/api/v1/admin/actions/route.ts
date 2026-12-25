@@ -1,10 +1,10 @@
 import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
-  AppError, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, STOREFRONT_KEYS, expireVendorOffer, forbidden, notFound,
+  AppError, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
-import { blogPostSchema, categorySchema, homeSchema, imagePath, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, storefrontSchema, toneSchema } from "@medical/validation";
+import { blogPostSchema, categorySchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, storefrontSchema, toneSchema } from "@medical/validation";
 import {
   banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users,
   servicePincodes, vendorAssignments, vendorLicences, vendors, zones,
@@ -96,7 +96,7 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     }
     return calculatePayout(rule, { pickupKm: b.pickupKm, dropKm: b.dropKm, orderValue: b.orderValue, waitingMins: b.waitingMins, at: b.at ? new Date(b.at) : new Date(), badWeather: b.badWeather, tip: b.tip });
   }),
-  "setting.update": h("settings.manage", z.object({ key: z.enum(Object.keys(DEFAULT_SETTINGS) as [keyof AppSettings, ...(keyof AppSettings)[]]).refine((k) => !STOREFRONT_KEYS.some((s) => s === k), "Edit this in Home page & themes"), value: z.record(z.string(), z.unknown()) }), async (b) => {
+  "setting.update": h("settings.manage", z.object({ key: z.enum(Object.keys(DEFAULT_SETTINGS) as [keyof AppSettings, ...(keyof AppSettings)[]]).refine((k) => !OWN_EDITOR_KEYS.some((s) => s === k), "This setting has its own page in Admin"), value: z.record(z.string(), z.unknown()) }), async (b) => {
     const merged = { ...(DEFAULT_SETTINGS[b.key] as object), ...b.value } as AppSettings[typeof b.key];
     await setSetting(b.key, merged);
     clearSettingsCache();
@@ -135,6 +135,9 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   }),
   "storefront.save": h("coupons.manage", storefrontSchema, async (b) => {
     await setSetting("storefront", b);
+  }),
+  "operations.save": h("orders.manage", operationsSchema, async (b) => {
+    await setSetting("operations", b);
   }),
   "home.save": h("coupons.manage", homeSchema, async (b) => {
     await setSetting("home", b);

@@ -17,7 +17,8 @@ export function Totals({ t }: { t: NonNullable<Quote["totals"]> }) {
     <div className="text-sm text-ink-2">
       {row("Item total (MRP)", inr(t.mrpTotal))}
       {Number(t.savings) > 0 && row("Product discount & coupon", `− ${inr(Number(t.savings))}`, "text-brand-600")}
-      {row("Delivery fee", Number(t.deliveryFee) ? inr(t.deliveryFee) : "FREE")}
+      {row("Delivery fee", Number(t.deliveryFee) - Number(t.surgeFee) > 0 ? inr(Number(t.deliveryFee) - Number(t.surgeFee)) : "FREE")}
+      {Number(t.surgeFee) > 0 && row("Surge charge (high demand)", inr(t.surgeFee))}
       {Number(t.smallCartFee) > 0 && row("Small cart charge", inr(t.smallCartFee))}
       {row("Platform fee", inr(t.platformFee))}
       {Number(t.tip) > 0 && row("Tip for delivery partner", inr(t.tip))}

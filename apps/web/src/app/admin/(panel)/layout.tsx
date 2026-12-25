@@ -8,6 +8,7 @@ export const metadata = { title: "Admin", robots: { index: false } };
 const NAV: (NavItem & { perm?: Permission })[] = [
   { href: "/admin", label: "Dashboard", icon: "LayoutDashboard" },
   { href: "/admin/orders", label: "Orders", icon: "Package", perm: "orders.view_all" },
+  { href: "/admin/operations", label: "Surge & orders", icon: "Zap", perm: "orders.manage" },
   { href: "/admin/prescriptions", label: "Prescriptions", icon: "FileText", perm: "prescriptions.review" },
   { href: "/admin/fleet", label: "Live fleet", icon: "Map", perm: "orders.view_all" },
   { href: "/admin/support", label: "Support", icon: "LifeBuoy", perm: "support.handle" },
