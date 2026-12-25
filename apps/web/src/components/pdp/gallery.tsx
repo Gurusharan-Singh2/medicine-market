@@ -56,7 +56,7 @@ export function Gallery({ slides }: { slides: Slide[] }) {
           )}
         </div>
       )}
-      <div className="relative min-w-0 flex-1 self-start">
+      <div className="relative min-w-0 flex-1 md:self-start">
         <button onClick={() => setZoom(true)} className="block w-full cursor-zoom-in" aria-label={`Zoom ${s.label}`}>
           {s.full}
         </button>

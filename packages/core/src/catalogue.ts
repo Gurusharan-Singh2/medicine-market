@@ -1,6 +1,6 @@
 import { brands, categories, compositions, db, inventoryBatches, manufacturers, orderItems, orders, products, vendorInventory } from "@medical/database";
 import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
-import { cached } from "./redis";
+import { cached, memoize } from "./redis";
 
 export interface ProductCard {
   id: number;
@@ -55,7 +55,7 @@ export interface ProductQuery {
   ids?: number[];
 }
 
-export async function listProducts(qy: ProductQuery) {
+async function listProductsUncached(qy: ProductQuery) {
   const page = Math.max(1, qy.page ?? 1);
   const pageSize = Math.min(48, Math.max(1, qy.pageSize ?? 24));
   const conds: (SQL | undefined)[] = [eq(products.active, true), eq(products.restricted, false)];
@@ -154,7 +154,7 @@ export interface SearchSuggestion {
 }
 
 /** Keyword suggestions for the search page: matching categories, compositions/brands with their dosage forms, then products. */
-export async function searchSuggestions(q: string, limit = 7): Promise<SearchSuggestion[]> {
+async function searchSuggestionsUncached(q: string, limit = 7): Promise<SearchSuggestion[]> {
   const words = searchWords(q);
   if (!words.length) return [];
   const term = `%${words[0]}%`;
@@ -210,7 +210,7 @@ export async function autocomplete(q: string, limit = 8) {
   return rows;
 }
 
-export async function getProductBySlug(slug: string) {
+async function getProductBySlugUncached(slug: string) {
   const [p] = await db
     .select({
       product: products,
@@ -232,7 +232,7 @@ export async function getProductBySlug(slug: string) {
 }
 
 /** Products with the same composition (shown as information only — never auto-substituted for Rx items). */
-export async function sameComposition(compositionId: number, excludeId: number) {
+async function sameCompositionUncached(compositionId: number, excludeId: number) {
   return db
     .select({ slug: products.slug, name: products.name, mrp: products.mrp, packSize: products.packSize, brand: brands.name })
     .from(products)
@@ -241,7 +241,7 @@ export async function sameComposition(compositionId: number, excludeId: number) 
     .limit(6);
 }
 
-export async function nearestBatchInfo(productId: number, vendorIds?: number[]) {
+async function nearestBatchInfoUncached(productId: number, vendorIds?: number[]) {
   const rows = await db
     .select({ batchNo: inventoryBatches.batchNo, expiry: inventoryBatches.expiry })
     .from(inventoryBatches)
@@ -302,7 +302,7 @@ export interface CrossSellRow {
  * falling back to complementary categories), more from the brand, and picks from related categories.
  * Information only — prescription medicines are never substituted automatically.
  */
-export async function crossSell(p: { id: number; categoryId: number; brandId: number | null }, vendorIds?: number[]): Promise<CrossSellRow[]> {
+async function crossSellUncached(p: { id: number; categoryId: number; brandId: number | null }, vendorIds?: number[]): Promise<CrossSellRow[]> {
   const [cat] = await db.select({ slug: categories.slug, name: categories.name, parentId: categories.parentId }).from(categories).where(eq(categories.id, p.categoryId)).limit(1);
   if (!cat) return [];
   const [brand] = p.brandId ? await db.select({ slug: brands.slug, name: brands.name }).from(brands).where(eq(brands.id, p.brandId)).limit(1) : [];
@@ -347,6 +347,10 @@ export async function categoryTree() {
 /** Units sold per product in the last `hours` (non-cancelled orders) — real data only, for "bought recently" badges. */
 export async function recentPurchaseCounts(ids: number[], hours = 24): Promise<Map<number, number>> {
   if (!ids.length) return new Map();
+  return new Map(await cached(`bought:${hours}:${[...ids].sort((a, b) => a - b).join(",")}`, 120, () => recentPurchaseEntries(ids, hours)));
+}
+
+async function recentPurchaseEntries(ids: number[], hours: number): Promise<[number, number][]> {
   const since = new Date(Date.now() - hours * 3600_000);
   const rows = await db
     .select({ productId: orderItems.productId, n: sql<number>`SUM(${orderItems.qty})` })
@@ -354,7 +358,7 @@ export async function recentPurchaseCounts(ids: number[], hours = 24): Promise<M
     .innerJoin(orders, eq(orders.id, orderItems.orderId))
     .where(and(inArray(orderItems.productId, ids), sql`${orders.createdAt} >= ${since}`, sql`${orders.status} <> 'cancelled'`))
     .groupBy(orderItems.productId);
-  return new Map(rows.map((r) => [r.productId, Number(r.n)]));
+  return rows.map((r) => [r.productId, Number(r.n)] as [number, number]);
 }
 
 /** "999+", "500+", "100+", "50+", "10+" or the exact count below 10. */
@@ -365,7 +369,7 @@ export function boughtLabel(n: number): string | null {
 }
 
 /** Best sellers by units sold in the last `days` days (non-cancelled orders), most sold first. */
-export async function topSellingIds(limit = 12, days = 30): Promise<number[]> {
+async function topSellingIdsUncached(limit = 12, days = 30): Promise<number[]> {
   const since = new Date(Date.now() - days * 86400_000);
   const rows = await db
     .select({ productId: orderItems.productId, n: sql<number>`SUM(${orderItems.qty})` })
@@ -378,3 +382,24 @@ export async function topSellingIds(limit = 12, days = 30): Promise<number[]> {
     .limit(limit);
   return rows.map((r) => r.productId);
 }
+
+/** Cached for 60s (memory + Redis). */
+export const listProducts = memoize("lp", 60, listProductsUncached);
+
+/** Cached for 300s (memory + Redis). */
+export const getProductBySlug = memoize("pdp", 300, getProductBySlugUncached);
+
+/** Cached for 600s (memory + Redis). */
+export const sameComposition = memoize("samecomp", 600, sameCompositionUncached);
+
+/** Cached for 120s (memory + Redis). */
+export const nearestBatchInfo = memoize("batch", 120, nearestBatchInfoUncached);
+
+/** Cached for 300s (memory + Redis). */
+export const crossSell = memoize("xsell", 300, crossSellUncached);
+
+/** Cached for 600s (memory + Redis). */
+export const topSellingIds = memoize("topsell", 600, topSellingIdsUncached);
+
+/** Cached for 300s (memory + Redis). */
+export const searchSuggestions = memoize("sugg", 300, searchSuggestionsUncached);

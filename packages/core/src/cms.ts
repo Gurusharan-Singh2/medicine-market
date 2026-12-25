@@ -1,3 +1,4 @@
+import { memoize } from "./redis";
 import { blogCategories, blogPosts, db } from "@medical/database";
 import { and, desc, eq, lte, or, isNull, sql, ne } from "drizzle-orm";
 import { audit, type Actor } from "./audit";
@@ -9,7 +10,7 @@ export function publishedWhere() {
   return and(eq(blogPosts.status, "published"), or(isNull(blogPosts.publishAt), lte(blogPosts.publishAt, new Date())));
 }
 
-export async function listPosts(opts: { category?: string; limit?: number; excludeId?: number } = {}) {
+async function listPostsUncached(opts: { category?: string; limit?: number; excludeId?: number } = {}) {
   return db
     .select({ id: blogPosts.id, slug: blogPosts.slug, title: blogPosts.title, excerpt: blogPosts.excerpt, imageUrl: blogPosts.imageUrl, category: blogCategories.name, categorySlug: blogCategories.slug, authorName: blogPosts.authorName, reviewerName: blogPosts.reviewerName, publishAt: blogPosts.publishAt, createdAt: blogPosts.createdAt, isDemo: blogPosts.isDemo })
     .from(blogPosts)
@@ -47,3 +48,6 @@ export async function transitionPost(actor: Actor & { role: Role }, postId: numb
   } else await db.update(blogPosts).set({ status: to }).where(eq(blogPosts.id, postId));
   await audit(actor, `cms.${to}`, "blog_post", postId, reviewer);
 }
+
+/** Cached for 300s (memory + Redis). */
+export const listPosts = memoize("posts", 300, listPostsUncached);

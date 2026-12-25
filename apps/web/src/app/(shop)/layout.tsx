@@ -1,5 +1,7 @@
 import { BottomNav, CartPill } from "@/components/client/nav";
 import { CartDrawer } from "@/components/client/cart-panel";
+import { NavProgress } from "@/components/client/nav-progress";
+import { Suspense } from "react";
 import { Providers } from "@/components/client/providers";
 import { SiteFooter, SiteHeader } from "@/components/shop/header";
 
@@ -12,6 +14,9 @@ export default function ShopLayout({ children }: { children: React.ReactNode }) 
       <CartPill />
       <BottomNav />
       <CartDrawer />
+      <Suspense>
+        <NavProgress />
+      </Suspense>
     </Providers>
   );
 }

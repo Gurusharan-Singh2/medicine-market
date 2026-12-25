@@ -1,3 +1,4 @@
+import { memoize } from "./redis";
 import { cities, db, doctorAppointments, doctors, specializations } from "@medical/database";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { humanCode } from "./codes";
@@ -10,7 +11,7 @@ export async function listSpecializations() {
   return db.select().from(specializations).orderBy(asc(specializations.name));
 }
 
-export async function searchDoctors(opts: { city?: string; specialization?: string; q?: string; point?: LatLng | null; maxKm?: number } = {}) {
+async function searchDoctorsUncached(opts: { city?: string; specialization?: string; q?: string; point?: LatLng | null; maxKm?: number } = {}) {
   const rows = await db
     .select({ d: doctors, spec: specializations.name, specSlug: specializations.slug, city: cities.name, citySlug: cities.slug })
     .from(doctors)
@@ -88,3 +89,6 @@ export async function confirmAppointment(doctorUserId: number, appointmentId: nu
   await db.update(doctorAppointments).set({ status }).where(eq(doctorAppointments.id, a.id));
   if (status === "confirmed") await notify(a.userId, "appointment_confirmed", { doctor: d.name, date: a.date, time: a.time }, "/account/appointments");
 }
+
+/** Cached for 120s (memory + Redis). */
+export const searchDoctors = memoize("docs", 120, searchDoctorsUncached);
