@@ -1,0 +1,211 @@
+import crypto from "node:crypto";
+import sharp from "sharp";
+import { z } from "zod";
+import { saveProductImage } from "@medical/core";
+import { brands, categories, db, products } from "@medical/database";
+import { eq } from "drizzle-orm";
+import { route } from "@/lib/api";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+const rowSchema = z.object({
+  category: z.string().optional().default(""),
+  name: z.string().optional().default(""),
+  brand: z.string().optional().default(""),
+  price: z.union([z.string(), z.number()]).optional().default(""),
+  currency: z.string().optional().default("INR"),
+  availability: z.string().optional().default(""),
+  description: z.string().optional().default(""),
+  product_url: z.string().optional().default(""),
+  image_urls: z.string().optional().default(""),
+  pack_size: z.string().optional().default(""),
+});
+
+const batchSchema = z.object({
+  rows: z.array(rowSchema).min(1).max(25),
+});
+
+function slugify(input: string, maxLen: number): string {
+  const s = input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, maxLen)
+    .replace(/-+$/, "");
+  return s || "item";
+}
+
+function truncate(input: string, maxLen: number): string {
+  const s = input.trim();
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
+}
+
+function decodeBasicEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&rsquo;|&lsquo;/gi, "'")
+    .replace(/&rdquo;|&ldquo;/gi, '"')
+    .replace(/&mdash;|&ndash;/gi, "—")
+    .replace(/&deg;/gi, "°")
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n)));
+}
+
+function cleanDescription(raw: string): string {
+  return decodeBasicEntities(raw.replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function shortHash(s: string): string {
+  return crypto.createHash("sha1").update(s).digest("hex").slice(0, 8);
+}
+
+function firstUrl(raw: string): string {
+  for (const part of raw.split(/[;|]/)) {
+    const p = part.trim();
+    if (/^https?:\/\//i.test(p)) return p;
+  }
+  return "";
+}
+
+function parsePrice(raw: string | number): string | null {
+  if (typeof raw === "number") return Number.isFinite(raw) && raw >= 0 ? raw.toFixed(2) : null;
+  const cleaned = raw.trim().replace(/^[₹$,\s]+/, "").replace(/,/g, "");
+  if (!cleaned) return "0.00";
+  const v = Number(cleaned);
+  if (!Number.isFinite(v) || v < 0) return null;
+  return v.toFixed(2);
+}
+
+async function downloadAndConvertWebP(rawUrl: string): Promise<Buffer> {
+  const u = new URL(rawUrl);
+  if (u.protocol !== "http:" && u.protocol !== "https:") {
+    throw new Error("Invalid image URL protocol");
+  }
+  const res = await fetch(u.toString(), { signal: AbortSignal.timeout(12_000) });
+  if (!res.ok) throw new Error(`Image HTTP ${res.status}`);
+  const arr = Buffer.from(await res.arrayBuffer());
+  if (arr.length === 0) throw new Error("Empty image response");
+  if (arr.length > MAX_IMAGE_BYTES) throw new Error("Image larger than 10 MB");
+  return sharp(arr)
+    .resize(800, 800, { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 82 })
+    .toBuffer();
+}
+
+async function upsertCategory(rawName: string): Promise<number> {
+  const name = truncate(rawName || "General", 100);
+  const slug = slugify(name, 100);
+  const [existing] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
+  if (existing) return existing.id;
+  const [inserted] = await db
+    .insert(categories)
+    .values({ name, slug, icon: "pill", color: "#e8f5ee", sortOrder: 100 })
+    .onDuplicateKeyUpdate({ set: { name } });
+  if (inserted.insertId) return Number(inserted.insertId);
+  const [refetched] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
+  return refetched!.id;
+}
+
+async function upsertBrand(rawName: string): Promise<number | null> {
+  const name = truncate(rawName, 100);
+  if (!name) return null;
+  const slug = slugify(name, 100);
+  const [existing] = await db.select({ id: brands.id }).from(brands).where(eq(brands.slug, slug)).limit(1);
+  if (existing) return existing.id;
+  const [inserted] = await db.insert(brands).values({ name, slug }).onDuplicateKeyUpdate({ set: { name } });
+  if (inserted.insertId) return Number(inserted.insertId);
+  const [refetched] = await db.select({ id: brands.id }).from(brands).where(eq(brands.slug, slug)).limit(1);
+  return refetched?.id ?? null;
+}
+
+export const POST = route(
+  { roles: ["admin"], permission: "catalog.manage", body: batchSchema },
+  async ({ body }) => {
+    let imported = 0;
+    let skipped = 0;
+    let failed = 0;
+    const errors: string[] = [];
+
+    for (const [idx, row] of body.rows.entries()) {
+      const name = truncate(row.name, 180);
+      if (!name) {
+        skipped++;
+        continue;
+      }
+      const mrp = parsePrice(row.price);
+      if (mrp === null) {
+        failed++;
+        errors.push(`Row ${idx + 1} (${name}): invalid price "${row.price}"`);
+        continue;
+      }
+
+      try {
+        const categoryId = await upsertCategory(row.category);
+        const brandId = await upsertBrand(row.brand);
+        const baseSlug = slugify(name, 140);
+        const slug = row.product_url.trim() ? `${baseSlug}-${shortHash(row.product_url.trim())}` : baseSlug;
+
+        let imageUrl: string | undefined;
+        const imgSrc = firstUrl(row.image_urls);
+        if (imgSrc) {
+          try {
+            const webp = await downloadAndConvertWebP(imgSrc);
+            imageUrl = truncate(await saveProductImage(slug, webp), 255);
+          } catch (e) {
+            errors.push(`${name}: image skipped (${e instanceof Error ? e.message : "error"})`);
+          }
+        }
+
+        const description = cleanDescription(row.description);
+        const packSize = truncate(row.pack_size || "1 unit", 60);
+        const avail = row.availability.trim().toLowerCase();
+        const active = avail === "" || avail.includes("instock") || avail === "true" || avail === "1";
+
+        const [existing] = await db.select({ id: products.id, imageUrl: products.imageUrl }).from(products).where(eq(products.slug, slug)).limit(1);
+        if (existing) {
+          await db
+            .update(products)
+            .set({
+              name,
+              categoryId,
+              brandId,
+              mrp,
+              description,
+              imageUrl: imageUrl ?? existing.imageUrl,
+              active,
+              isDemo: false,
+            })
+            .where(eq(products.id, existing.id));
+        } else {
+          await db.insert(products).values({
+            slug,
+            name,
+            categoryId,
+            brandId,
+            packSize,
+            mrp,
+            description,
+            imageUrl: imageUrl ?? null,
+            active,
+            isDemo: false,
+          });
+        }
+        imported++;
+      } catch (e) {
+        failed++;
+        errors.push(`${name}: ${e instanceof Error ? e.message : "DB error"}`);
+      }
+    }
+
+    return { total: body.rows.length, imported, skipped, failed, errors };
+  },
+);

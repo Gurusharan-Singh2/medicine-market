@@ -105,3 +105,42 @@ export function mimeForKey(key: string) {
   const ext = key.split(".").pop();
   return ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
 }
+
+/** Upload a converted product WebP image to S3 (S3_PRODUCTS_BUCKET or S3_BUCKET), returning its storefront URL. */
+export async function saveProductImage(slug: string, buf: Buffer): Promise<string> {
+  const safeSlug = slug.replace(/[^a-z0-9-]/gi, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 140) || "product";
+  const filename = `${safeSlug}.webp`;
+  const key = `products/${filename}`;
+  const bucket = process.env.S3_PRODUCTS_BUCKET || process.env.S3_BUCKET;
+  const s3 = s3Config();
+  if (s3 && bucket) {
+    await s3.client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: buf,
+        ContentType: "image/webp",
+      }),
+    );
+    const publicBase = process.env.S3_PUBLIC_BASE_URL?.replace(/\/+$/, "");
+    return publicBase ? `${publicBase}/${key}` : `/api/v1/product-images/${filename}`;
+  }
+  const full = path.join(storageDir(), key);
+  await mkdir(path.dirname(full), { recursive: true });
+  await writeFile(full, buf, { mode: 0o600 });
+  return `/api/v1/product-images/${filename}`;
+}
+
+/** Read a product WebP image from S3 (products/* only) or local disk. */
+export async function loadProductImage(filename: string): Promise<Buffer> {
+  if (!/^[a-z0-9-]+\.webp$/i.test(filename)) throw new Error("Invalid product image filename");
+  const key = `products/${filename}`;
+  const bucket = process.env.S3_PRODUCTS_BUCKET || process.env.S3_BUCKET;
+  const s3 = s3Config();
+  if (s3 && bucket) {
+    const res = await s3.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    if (!res.Body) throw new Error("Empty S3 object body");
+    return Buffer.from(await res.Body.transformToByteArray());
+  }
+  return readFile(path.join(storageDir(), key));
+}
