@@ -31,7 +31,7 @@ const batchSchema = z.object({
   addStock: z.boolean().optional().default(false),
   defaultStock: z.number().int().min(1).max(100000).optional().default(50),
   vendorId: z.number().int().positive().optional(),
-  rows: z.array(rowSchema).min(1).max(25),
+  rows: z.array(rowSchema).min(1).max(50),
 });
 
 function slugify(input: string, maxLen: number): string {

@@ -20,7 +20,7 @@ interface Option {
 
 type CsvRow = Record<string, string>;
 
-const BATCH_SIZE = 5;
+const BATCH_OPTIONS = [5, 10, 20, 25, 50];
 
 /** RFC-4180 CSV parser supporting quoted fields, escaped quotes (""), multi-line values, and UTF-8 BOM. */
 function parseCsv(text: string): CsvRow[] {
@@ -80,6 +80,7 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
   const [addStock, setAddStock] = useState(true);
   const [defaultStock, setDefaultStock] = useState("50");
   const [vendorId, setVendorId] = useState<string>("");
+  const [batchSize, setBatchSize] = useState<number>(5);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,8 +103,8 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
       }
 
       const agg: ImportSummary = { total: 0, imported: 0, skipped: 0, failed: 0, errors: [] };
-      for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-        const chunk = rows.slice(i, i + BATCH_SIZE);
+      for (let i = 0; i < rows.length; i += batchSize) {
+        const chunk = rows.slice(i, i + batchSize);
         setProgress(`Importing ${Math.min(i + chunk.length, rows.length)} / ${rows.length}…`);
         const payload = JSON.stringify({
           ...(categoryId ? { categoryId: Number(categoryId) } : {}),
@@ -156,7 +157,7 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
         <div>
           <h2 className="text-sm font-bold">Import products from CSV</h2>
           <p className="text-xs text-ink-3">
-            Converts images to WebP, uploads to Backblaze B2, and upserts brands &amp; products in batches of {BATCH_SIZE}.
+            Converts images to WebP, uploads to Backblaze B2, and upserts brands &amp; products in batches of {batchSize} (use 5 on Vercel, 20–50 locally).
             Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>. Optional <code className="rounded bg-slate-100 px-1">stock</code> column overrides the default qty.
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-ink-2">
@@ -197,6 +198,21 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
                 </label>
               </>
             )}
+            <label className="flex items-center gap-1.5">
+              Batch
+              <select
+                value={batchSize}
+                onChange={(e) => setBatchSize(Number(e.target.value))}
+                aria-label="Batch size"
+                className="h-7 rounded-md border border-line bg-white px-2 text-xs"
+              >
+                {BATCH_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} / req
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         </div>
         <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
