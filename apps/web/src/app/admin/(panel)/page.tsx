@@ -1,7 +1,7 @@
 import { Card, Stat, Table, Td, Badge, statusTone } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { fmtDate, inr, statusLabel } from "@/lib/utils";
-import { businessReport, can } from "@medical/core";
+import { businessReport, can, currentOperations } from "@medical/core";
 import { db, deliveryPartners, doctors, laboratories, orders, prescriptions, supportTickets, vendors } from "@medical/database";
 import { desc, eq, sql } from "drizzle-orm";
 import Link from "next/link";
@@ -10,7 +10,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
   const u = await requireUser({ roles: ["admin", "support"] });
   const days = Math.min(365, Math.max(1, Number((await searchParams).days ?? 30)));
   const from = new Date(Date.now() - days * 86400000);
-  const [r, [counts], recent] = await Promise.all([
+  const [r, [counts], recent, ops] = await Promise.all([
     can(u.role, "finance.view") ? businessReport(from, new Date(Date.now() + 60000)) : null,
     db.select({
       vendorsPending: sql<number>`(SELECT COUNT(*) FROM ${vendors} WHERE kyc_status = 'pending')`,
@@ -23,6 +23,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       liveOrders: sql<number>`(SELECT COUNT(*) FROM ${orders} WHERE status NOT IN ('delivered','cancelled','returned_to_vendor','pending_payment'))`,
     }).from(sql`DUAL`),
     db.select().from(orders).orderBy(desc(orders.id)).limit(10),
+    currentOperations(),
   ]);
   const c = Object.fromEntries(Object.entries(counts ?? {}).map(([k, v]) => [k, Number(v)]));
   return (
@@ -31,6 +32,11 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
         <h1 className="text-xl font-bold">Operations dashboard</h1>
         <div className="flex gap-1 text-xs">{[1, 7, 30, 90].map((d) => <Link key={d} href={`/admin?days=${d}`} className={`rounded-full border px-3 py-1 ${d === days ? "border-ink bg-ink text-white" : "border-line bg-white"}`}>{d === 1 ? "Today" : `${d} days`}</Link>)}</div>
       </div>
+      {(ops.paused || ops.surge) && (
+        <Link href="/admin/operations" className={`block rounded-xl px-4 py-3 text-sm font-semibold ${ops.paused ? "bg-danger-bg text-danger" : "bg-warn-bg text-warn"}`}>
+          {ops.paused ? "New orders are stopped." : `Surge charge of ${inr(ops.surge!.fee)} is on.`} <span className="underline">Change</span>
+        </Link>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Live orders" value={c.liveOrders} />
         <Stat label="Prescriptions to review" value={c.rxPending} tone={c.rxPending ? "amber" : undefined} />

@@ -1,12 +1,12 @@
 import { HeaderCart, HeaderNav } from "@/components/client/nav";
-import { HeaderShell } from "@/components/client/header-shell";
+import { HeaderShell, type HeaderNotice } from "@/components/client/header-shell";
 import { LocationButton } from "@/components/client/location-picker";
 import { SearchBar } from "@/components/client/search-bar";
 import { currentUser } from "@/lib/api";
 import { getLocation } from "@/lib/location";
 import { getActiveTheme } from "@/lib/storefront";
 import { BRAND, cn, inr } from "@/lib/utils";
-import { checkServiceability, getSetting } from "@medical/core";
+import { checkServiceability, currentOperations, getSetting } from "@medical/core";
 import { ArrowRight, HeartPulse, User } from "lucide-react";
 import Link from "next/link";
 
@@ -18,20 +18,24 @@ function Logo({ className }: { className?: string }) {
   );
 }
 
+const pickText = ({ title, text }: { title: string; text: string }) => ({ title, text });
+
 /**
  * Height matters: the category sidebar and filter bar stick just below this header
  * (top-[118px] on phones, top-[106px] from tablets up), so keep it within those values.
  */
 export async function SiteHeader() {
-  const [loc, user, { theme, preview }, checkout] = await Promise.all([getLocation(), currentUser(), getActiveTheme(), getSetting("checkout")]);
+  const [loc, user, { theme, preview }, checkout, ops] = await Promise.all([getLocation(), currentUser(), getActiveTheme(), getSetting("checkout"), currentOperations()]);
   const svc = loc ? await checkServiceability(loc).catch(() => null) : null;
-  const state = loc ? { label: loc.label, serviceable: !!svc?.serviceable, etaMins: svc?.etaMins, reason: svc?.reason, blocked: svc?.code === "pincode" } : null;
+  const state = loc ? { label: loc.label, serviceable: !!svc?.serviceable, etaMins: svc?.etaMins, reason: svc?.reason, blocked: svc?.code === "pincode", closed: !!ops.paused } : null;
   const name = user?.name?.split(" ")[0];
   const freeAbove = checkout.deliveryFee.freeAbove;
   const auto = freeAbove > 0 ? { title: `Free delivery on orders above ${inr(freeAbove)}`, text: "" } : null;
-  const notice = theme?.notice.enabled ? (theme.notice.title ? theme.notice : auto) : null;
+  const promo = theme?.notice.enabled ? (theme.notice.title ? theme.notice : auto) : null;
+  // The most important message wins: orders stopped, then surge, then the theme's own strip.
+  const notice: HeaderNotice | null = ops.paused ? { kind: "paused", ...pickText(ops.paused) } : ops.surge ? { kind: "surge", ...pickText(ops.surge) } : promo ? { kind: "theme", ...pickText(promo) } : null;
   return (
-    <HeaderShell theme={theme && { from: theme.colors.from }} notice={notice && { title: notice.title, text: notice.text }}>
+    <HeaderShell theme={theme && { from: theme.colors.from }} notice={notice}>
       {preview && theme && (
         <div className="flex items-center justify-center gap-3 bg-ink px-4 py-1.5 text-xs font-semibold text-white">
           Preview: {theme.name} (only you can see this)

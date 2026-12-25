@@ -15,6 +15,8 @@ export interface LocState {
   reason?: string;
   /** true when we don't deliver to the saved location's PIN code at all */
   blocked?: boolean;
+  /** true while the shop has stopped taking orders */
+  closed?: boolean;
 }
 
 interface Place {
@@ -66,7 +68,9 @@ export function LocationButton({ initial, loggedIn, compact }: { initial: LocSta
       <button data-location onClick={() => setOpen(true)} className="flex w-full min-w-0 flex-col items-start text-left" aria-label="Change delivery location">
         {!compact && (
           <span className="flex max-w-full items-center gap-1 whitespace-nowrap text-[15px] font-extrabold leading-tight md:text-sm">
-            {initial?.serviceable ? (
+            {initial?.closed && !initial.blocked ? (
+              "Orders are closed"
+            ) : initial?.serviceable ? (
               <>
                 <Zap className="size-4 fill-brand-500 text-brand-500" /> Delivery in {initial.etaMins} mins
               </>

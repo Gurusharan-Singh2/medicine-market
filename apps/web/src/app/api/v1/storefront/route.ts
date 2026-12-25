@@ -1,10 +1,10 @@
 import { route } from "@/lib/api";
 import { getActiveTheme, getImages } from "@/lib/storefront";
-import { bannerImage, getSetting, imageFor, listCategories, listPosts } from "@medical/core";
+import { bannerImage, currentOperations, getSetting, imageFor, listCategories, listPosts } from "@medical/core";
 import { banners, db } from "@medical/database";
 import { eq } from "drizzle-orm";
 
-/** Everything needed to draw the home page (for the mobile apps): active theme, sections, services, banners, categories and articles. */
+/** Everything needed to draw the home page (for the mobile apps): surge and order stop, active theme, sections, services, banners, categories and articles. */
 export const GET = route({}, async () => {
   const [{ theme }, home, images, bannerRows, categories, articles] = await Promise.all([
     getActiveTheme(),
@@ -15,6 +15,7 @@ export const GET = route({}, async () => {
     listPosts({ limit: 8 }),
   ]);
   return {
+    ...(await currentOperations()),
     theme,
     sections: home.sections.filter((s) => s.enabled),
     services: home.services.filter((s) => s.enabled),

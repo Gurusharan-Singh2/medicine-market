@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { Quote } from "@medical/core";
 import { Totals } from "../cart/cart-view";
-import { DonationCard } from "@/components/client/cart-panel";
+import { DonationCard, PausedNotice } from "@/components/client/cart-panel";
 
 interface Addr { id: number; label: string; text: string; lat: number; lng: number; deliverable: boolean }
 interface Rx { id: number; status: string; label: string }
@@ -38,9 +38,12 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, tip: 
   const [busy, setBusy] = useState(false);
   const lines = Object.entries(items).map(([id, qty]) => ({ productId: Number(id), qty }));
 
-  useEffect(() => {
+  const loadQuote = () => {
     if (!lines.length || !addressId) return;
     void api<Quote>("/api/v1/checkout/quote", { body: { items: lines, couponCode: coupon, tip, donate, addressId } }).then(setQ).catch(() => setQ(null));
+  };
+  useEffect(() => {
+    loadQuote();
   }, [JSON.stringify(lines), addressId, tip, donate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function place() {
@@ -48,11 +51,12 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, tip: 
     if (q?.rxRequired && !rxId) return toast("Attach a prescription for prescription medicines", "err");
     setBusy(true);
     try {
-      const r = await api<{ code: string; payUrl?: string }>("/api/v1/orders", { body: { addressId, paymentMethod: method, couponCode: coupon, prescriptionId: q?.rxRequired ? rxId : null, tip, donate: donate && !!q?.donationOffer } });
+      const r = await api<{ code: string; payUrl?: string }>("/api/v1/orders", { body: { addressId, paymentMethod: method, couponCode: coupon, prescriptionId: q?.rxRequired ? rxId : null, tip, donate: donate && !!q?.donationOffer, surgeFee: Number(q?.totals?.surgeFee ?? 0) } });
       await refresh();
       router.push(r.payUrl ?? `/account/orders/${r.code}?placed=1`);
     } catch (e) {
       toast((e as Error).message, "err");
+      loadQuote(); // surge or an order stop may have started since the total was shown
       setBusy(false);
     }
   }
@@ -113,13 +117,14 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, tip: 
         </Card>
       </div>
       <div className="space-y-3 md:sticky md:top-32 md:self-start">
+        {q?.paused && <PausedNotice title={q.paused.title} text={q.paused.text} />}
         {q?.donationOffer && <DonationCard offer={q.donationOffer} checked={donate} onChange={setDonate} />}
         <Card className="p-4">
           {q?.totals ? <Totals t={q.totals} /> : <p className="text-sm text-ink-3">{q?.reason ?? (addressId ? "Calculating…" : "Add an address to see delivery charges")}</p>}
         </Card>
         <button
           onClick={place}
-          disabled={!q?.totals || busy}
+          disabled={!q?.totals || !!q.paused || busy}
           className="flex w-full items-center justify-between rounded-xl bg-brand-600 px-5 py-3 text-white transition hover:bg-brand-700 disabled:opacity-50"
         >
           <span className="text-left">
@@ -127,7 +132,7 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, tip: 
             <span className="block text-[11px] font-medium uppercase tracking-wide opacity-90">Total to pay</span>
           </span>
           <span className="flex items-center gap-1 text-base font-semibold">
-            {busy ? "Placing order…" : method === "cod" ? "Place order" : "Pay now"} <ChevronRight className="size-5" />
+            {q?.paused ? "Orders are closed" : busy ? "Placing order…" : method === "cod" ? "Place order" : "Pay now"} <ChevronRight className="size-5" />
           </span>
         </button>
       </div>

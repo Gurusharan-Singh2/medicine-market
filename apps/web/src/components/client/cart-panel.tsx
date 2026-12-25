@@ -6,7 +6,7 @@ import { useToast } from "@/components/client/toast";
 import { ProductThumb } from "@/components/shop/product-card";
 import { cn, inr } from "@/lib/utils";
 import type { Quote } from "@medical/core";
-import { ArrowLeft, Bike, HeartHandshake, ChevronRight, FileText, Heart, HandCoins, Info, MapPin, Pencil, ReceiptText, Share2, ShoppingBag, ShoppingBasket, Sparkles, Tag, Timer, X } from "lucide-react";
+import { ArrowLeft, Bike, Clock, HeartHandshake, ChevronRight, FileText, Heart, HandCoins, Info, MapPin, Pencil, ReceiptText, Share2, ShoppingBag, ShoppingBasket, Sparkles, Tag, Timer, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -171,12 +171,13 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
     <div className={cn("flex flex-col", page ? "" : "h-full")}>
       {header}
       <div className={cn("space-y-3 p-3 md:p-4", page ? "" : "min-h-0 flex-1 overflow-y-auto")}>
+        {q?.paused && <PausedNotice title={q.paused.title} text={q.paused.text} />}
         {/* Delivery + items */}
         <section className="rounded-2xl bg-white p-4">
           <div className="mb-3 flex items-center gap-3">
             <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-bg-2 text-brand-600"><Timer className="size-6" /></span>
             <div>
-              <h3 className="text-base font-bold">{q?.vendorPreview ? `Delivery in ${q.vendorPreview.etaMins} minutes` : q && !q.serviceable ? "Delivery not available" : "Checking delivery…"}</h3>
+              <h3 className="text-base font-bold">{q?.paused ? "Not delivering right now" : q?.vendorPreview ? `Delivery in ${q.vendorPreview.etaMins} minutes` : q && !q.serviceable ? "Delivery not available" : "Checking delivery…"}</h3>
               <p className="text-sm text-ink-3">Shipment of {itemCount} item{itemCount > 1 ? "s" : ""}</p>
             </div>
           </div>
@@ -249,8 +250,9 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
             </BillRow>
             {Number(t.discount) > 0 && <BillRow icon={<Tag />} label="Coupon discount"><span className="text-brand-600">− {inr(t.discount)}</span></BillRow>}
             <BillRow icon={<Bike />} label="Delivery charge" info="Based on the road distance from the pharmacy to you. Free above the free-delivery order value.">
-              {Number(t.deliveryFee) ? inr(t.deliveryFee) : <span className="font-semibold text-brand-600">FREE</span>}
+              {Number(t.deliveryFee) - Number(t.surgeFee) > 0 ? inr(Number(t.deliveryFee) - Number(t.surgeFee)) : <span className="font-semibold text-brand-600">FREE</span>}
             </BillRow>
+            {Number(t.surgeFee) > 0 && <BillRow icon={<Zap />} label="Surge charge" info={Number(t.surgeGap) > 0 ? `Added while demand is high. Add items worth ₹${Math.ceil(Number(t.surgeGap))} more to remove it.` : "Added to every order while demand is high."}>{inr(t.surgeFee)}</BillRow>}
             {Number(t.smallCartFee) > 0 && (
               <BillRow icon={<ShoppingBasket />} label="Small cart charge" info={`Added to orders below ₹${(Number(t.itemsTotal) + Number(t.smallCartGap)).toFixed(0)}. Add items worth ₹${Number(t.smallCartGap).toFixed(0)} more to remove it.`}>{inr(t.smallCartFee)}</BillRow>
             )}
@@ -260,6 +262,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
             <div className="mt-1 border-t border-line">
               <BillRow label="Grand total" strong info={`Prices include GST of ${inr(t.taxIncluded)}.`}>{inr(t.total)}</BillRow>
             </div>
+            {Number(t.surgeGap) > 0 && <p className="mt-2 rounded-lg bg-[#fff0c7] px-3 py-2 text-xs font-semibold text-[#7a4500]">Add items worth {inr(t.surgeGap)} more to avoid the {inr(t.surgeFee)} surge charge</p>}
             {Number(t.smallCartGap) > 0 && (
               <p className="mt-2 rounded-lg bg-warn-bg px-3 py-2 text-xs font-semibold text-warn">Add items worth {inr(t.smallCartGap)} more to save the {inr(t.smallCartFee)} small cart charge</p>
             )}
@@ -322,7 +325,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
         <div className="p-3">
           <button
             onClick={proceed}
-            disabled={loc.ok && !t}
+            disabled={!!q?.paused || (loc.ok && !t)}
             className="flex w-full items-center justify-between rounded-xl bg-brand-600 px-4 py-3 text-white transition hover:bg-brand-700 disabled:opacity-50"
           >
             <span className="text-left">
@@ -330,12 +333,25 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
               <span className="block text-[11px] font-medium uppercase tracking-wide opacity-90">Total</span>
             </span>
             <span className="flex items-center gap-1 text-base font-semibold">
-              {!loc.ok ? "Select location" : loc.user ? "Proceed to pay" : "Login to proceed"} <ChevronRight className="size-5" />
+              {q?.paused ? "Orders are closed" : !loc.ok ? "Select location" : loc.user ? "Proceed to pay" : "Login to proceed"} <ChevronRight className="size-5" />
             </span>
           </button>
         </div>
       </div>
     </div>
+  );
+}
+
+/** Shown in the cart and at checkout while the shop has stopped taking orders. */
+export function PausedNotice({ title, text }: { title: string; text: string }) {
+  return (
+    <section role="status" className="flex gap-3 rounded-2xl bg-[#fde0db] p-4">
+      <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-[#96201a]"><Clock className="size-6" aria-hidden /></span>
+      <div>
+        <h3 className="font-bold text-[#96201a]">{title}</h3>
+        <p className="mt-0.5 text-sm text-ink-2">{text}</p>
+      </div>
+    </section>
   );
 }
 

@@ -3,20 +3,34 @@ import { cn } from "@/lib/utils";
 import { usePathname } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
 
+export interface HeaderNotice {
+  /** "theme" shows on the themed phone home page only; "surge" and "paused" show on every shop page and screen size. */
+  kind: "theme" | "surge" | "paused";
+  title: string;
+  text: string;
+}
+
+const STRIP: Record<HeaderNotice["kind"], { bg: string; title: string }> = {
+  theme: { bg: "#def3f0", title: "text-[#0a5f60]" },
+  surge: { bg: "#fff0c7", title: "text-[#7a4500]" },
+  paused: { bg: "#fde0db", title: "text-[#96201a]" },
+};
+
 /**
- * Sticky header frame. On the home page, phones get the active theme's colour (styles: `[data-themed]` in globals.css)
- * and a notice strip above the header that scrolls away. Every other page, and desktop, keeps the normal header.
+ * Sticky header frame. On the home page, phones get the active theme's colour (styles: `[data-themed]` in globals.css).
+ * The notice strip above the header scrolls away with the page.
  */
-export function HeaderShell({ theme, notice, children }: { theme: { from: string } | null; notice: { title: string; text: string } | null; children: ReactNode }) {
+export function HeaderShell({ theme, notice, children }: { theme: { from: string } | null; notice: HeaderNotice | null; children: ReactNode }) {
   const path = usePathname();
   const themed = !!theme && path === "/";
   const vars = theme && themed ? ({ "--theme-from": theme.from } as CSSProperties) : undefined;
+  const strip = notice && (notice.kind !== "theme" || themed) ? STRIP[notice.kind] : null;
   return (
     <>
-      {themed && notice && (
-        <div style={vars} className="bg-[#def3f0] text-center md:hidden">
-          <p className="px-4 pt-2 text-[13px] font-bold text-[#0a5f60]">{notice.title}</p>
-          {notice.text && <p className="px-4 text-xs text-ink-2">{notice.text}</p>}
+      {notice && strip && (
+        <div role={notice.kind === "theme" ? undefined : "status"} style={{ ...vars, "--strip": strip.bg, background: strip.bg } as CSSProperties} className={cn("text-center", notice.kind === "theme" && "md:hidden")}>
+          <p className={cn("px-4 pt-2 text-[13px] font-bold md:text-sm", strip.title)}>{notice.title}</p>
+          {notice.text && <p className="px-4 text-xs text-ink-2 md:text-[13px]">{notice.text}</p>}
           <div className="theme-scallop mt-1.5 h-2" aria-hidden />
         </div>
       )}

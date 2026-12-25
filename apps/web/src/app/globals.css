@@ -162,7 +162,13 @@ body {
 
 /* Festival themes: colours come from Admin → Home page & themes as --theme-* CSS variables. */
 .theme-scallop {
-  background: radial-gradient(circle at 8px 0, #def3f0 7.5px, var(--theme-from) 8px) 0 0 / 16px 8px repeat-x;
+  --below: var(--theme-from, #e3f4ea); /* the header colour underneath */
+  background: radial-gradient(circle at 8px 0, var(--strip) 7.5px, var(--below) 8px) 0 0 / 16px 8px repeat-x;
+}
+@media (min-width: 768px) {
+  .theme-scallop {
+    --below: #fff;
+  }
 }
 @media (max-width: 767.98px) {
   header[data-themed] {
