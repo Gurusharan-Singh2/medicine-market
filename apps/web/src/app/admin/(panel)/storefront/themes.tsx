@@ -43,7 +43,7 @@ export function ThemeManager({ initial, liveId, today, categories }: { initial: 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-bold">Festival themes</h2>
-          <p className="text-xs text-ink-3">A theme colours the phone header and adds a festival block to the top of the home page.</p>
+          <p className="text-xs text-ink-3">Phones only: a theme colours the header and adds a festival block to the top of the home page.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Show on the site" className="w-60">
@@ -108,10 +108,9 @@ function ThemeForm({ t, categories, onChange }: { t: StoreTheme; categories: Cat
         <Field label="Ends on (included)"><Input type="date" value={t.endsOn} onChange={(e) => onChange({ endsOn: e.target.value })} /></Field>
         <div className="flex items-end pb-3"><Check label="Use on these dates" checked={t.enabled} onChange={(enabled) => onChange({ enabled })} /></div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Big title"><Input value={t.title} maxLength={40} onChange={(e) => onChange({ title: e.target.value })} /></Field>
         <Field label="Line below the title"><Input value={t.subtitle} maxLength={90} onChange={(e) => onChange({ subtitle: e.target.value })} /></Field>
-        <Field label="Button text (desktop)"><Input value={t.cta} maxLength={24} onChange={(e) => onChange({ cta: e.target.value })} /></Field>
         <Field label="Opens page"><Input value={t.href} onChange={(e) => onChange({ href: e.target.value })} /></Field>
       </div>
       <div className="flex flex-wrap items-center gap-5">

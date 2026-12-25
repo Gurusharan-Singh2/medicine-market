@@ -26,6 +26,7 @@ export interface StoreTheme {
   art: string;
   title: string;
   subtitle: string;
+  /** Not shown on the website (the whole banner is a link); kept for the mobile apps. */
   cta: string;
   href: string;
   /** Strip above the header on phones. Empty title: the free delivery threshold from Settings. */
