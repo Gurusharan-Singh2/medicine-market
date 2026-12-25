@@ -20,7 +20,7 @@ interface Option {
 
 type CsvRow = Record<string, string>;
 
-const BATCH_SIZE = 10;
+const BATCH_SIZE = 5;
 
 /** RFC-4180 CSV parser supporting quoted fields, escaped quotes (""), multi-line values, and UTF-8 BOM. */
 function parseCsv(text: string): CsvRow[] {
