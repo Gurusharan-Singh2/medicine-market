@@ -323,6 +323,20 @@ export const products = mysqlTable(
   (t) => [index("products_category_idx").on(t.categoryId), index("products_name_idx").on(t.name)],
 );
 
+/** Many-to-many product-to-category mapping (diseases, concerns, subcategories). */
+export const productCategories = mysqlTable(
+  "product_categories",
+  {
+    productId: ref("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    categoryId: ref("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.productId, t.categoryId] }), index("pc_category_idx").on(t.categoryId)],
+);
+
 export const vendorInventory = mysqlTable(
   "vendor_inventory",
   {
