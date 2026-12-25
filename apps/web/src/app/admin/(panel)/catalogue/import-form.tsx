@@ -105,17 +105,26 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
       for (let i = 0; i < rows.length; i += BATCH_SIZE) {
         const chunk = rows.slice(i, i + BATCH_SIZE);
         setProgress(`Importing ${Math.min(i + chunk.length, rows.length)} / ${rows.length}…`);
-        const res = await fetch("/api/v1/admin/catalogue/import", {
+        const payload = JSON.stringify({
+          ...(categoryId ? { categoryId: Number(categoryId) } : {}),
+          addStock,
+          defaultStock: Math.max(1, Number(defaultStock) || 50),
+          ...(vendorId ? { vendorId: Number(vendorId) } : {}),
+          rows: chunk,
+        });
+        let res = await fetch("/api/v1/admin/catalogue/import", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...(categoryId ? { categoryId: Number(categoryId) } : {}),
-            addStock,
-            defaultStock: Math.max(1, Number(defaultStock) || 50),
-            ...(vendorId ? { vendorId: Number(vendorId) } : {}),
-            rows: chunk,
-          }),
+          body: payload,
         });
+        if (res.status >= 500) {
+          await new Promise((r) => setTimeout(r, 1200));
+          res = await fetch("/api/v1/admin/catalogue/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payload,
+          });
+        }
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           setError(data?.error?.message ?? `Batch failed (HTTP ${res.status})`);
