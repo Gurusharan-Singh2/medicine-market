@@ -7,6 +7,7 @@
 import { Worker } from "bullmq";
 import {
   bullConnection,
+  describeError,
   expireStaleOffers,
   markNotificationFailed,
   processNotificationJob,
@@ -14,6 +15,7 @@ import {
   QUEUE_NOTIFICATIONS,
   QUEUE_TIMEOUTS,
   runHousekeeping,
+  runRefillReminders,
   type NotificationJob,
   type TimeoutJob,
 } from "@medical/core";
@@ -59,10 +61,23 @@ async function housekeeping() {
   }
 }
 
+/** Every hour between 10 am and 8 pm in India. Reminders already sent are skipped, so extra runs do no harm. */
+async function refills() {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }).format(new Date()));
+  if (hour < 10 || hour >= 20) return;
+  try {
+    await runRefillReminders();
+  } catch (e) {
+    console.error("[worker] refill reminders failed", describeError(e));
+  }
+}
+
+setInterval(refills, 3600_000);
 setInterval(sweep, 15_000);
 setInterval(housekeeping, 6 * 3600_000);
 void sweep();
 void housekeeping();
+void refills();
 console.log("[worker] started: notifications, timeouts, sweeps");
 
 const shutdown = async () => {

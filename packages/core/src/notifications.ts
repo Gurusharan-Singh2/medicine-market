@@ -4,7 +4,8 @@
  */
 import { db, notifications, users } from "@medical/database";
 import { eq } from "drizzle-orm";
-import { enqueueNotification } from "./queues";
+import { hasPush } from "./push";
+import { enqueueNotification, type NotificationJob } from "./queues";
 import { describeError, logger } from "./logger";
 import { publish } from "./redis";
 
@@ -27,6 +28,8 @@ export const TEMPLATES = {
   lab_report_available: { title: "Report ready", body: "Your report for booking {code} is ready to download.", channels: ["sms", "email", "push"] },
   appointment_confirmed: { title: "Appointment confirmed", body: "Appointment with {doctor} on {date} at {time} is confirmed.", channels: ["sms", "email"] },
   payout_processed: { title: "Payout processed", body: "₹{amount} has been paid out to your account.", channels: ["sms"] },
+  refill_due: { title: "Time to refill", body: "Some of your regular items may finish {when}. Tap to order again.", channels: [] },
+  refill_invite: { title: "Never run out of your regular items", body: "You order some items regularly. Turn on refill reminders and we'll tell you before they finish.", channels: [] },
   generic: { title: "{title}", body: "{body}", channels: [] },
 } as const satisfies Record<string, { title: string; body: string; channels: readonly ("sms" | "email" | "push" | "whatsapp")[] }>;
 
@@ -36,21 +39,30 @@ function render(t: string, vars: Record<string, string | number>) {
   return t.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ""));
 }
 
-export async function notify(userId: number, template: TemplateKey, vars: Record<string, string | number> = {}, link?: string) {
+export type Channel = "sms" | "email" | "push" | "whatsapp";
+
+/** `direct`: without a queue, send at once and wait for it. For scheduled jobs only, because it is slow. */
+export async function notify(userId: number, template: TemplateKey, vars: Record<string, string | number> = {}, link?: string, opts: { channels?: readonly Channel[]; direct?: boolean } = {}) {
   const t = TEMPLATES[template];
+  const channels: readonly Channel[] = opts.channels ?? t.channels;
   const allVars = { brand: process.env.NEXT_PUBLIC_BRAND_NAME ?? "Nearwell", ...vars };
   const title = render(t.title, allVars);
   const body = render(t.body, allVars);
   try {
     const [res] = await db.insert(notifications).values({ userId, channel: "in_app", template, title, body, link: link ?? null, status: "sent" });
     await publish(`user:${userId}`, "notification", { id: res.insertId, title, body, link });
-    if (t.channels.length) {
+    if (channels.length) {
       const [u] = await db.select({ phone: users.phone, email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
-      for (const ch of t.channels) {
-        const to = ch === "email" ? u?.email : u?.phone;
-        if (!to) continue;
+      for (const ch of channels) {
+        const to = ch === "push" ? `user ${userId}` : ch === "email" ? u?.email : u?.phone;
+        if (!to || (ch === "push" && !(await hasPush(userId)))) continue;
         const [r] = await db.insert(notifications).values({ userId, channel: ch, template, title, body, link: link ?? null, status: "queued" });
-        const queued = await enqueueNotification({ notificationId: r.insertId, channel: ch, to, title, body });
+        const job: NotificationJob = { notificationId: r.insertId, channel: ch, to, title, body, userId, link: link ?? null, template, vars };
+        const queued = await enqueueNotification(job);
+        if (!queued && opts.direct) {
+          await deliver(job);
+          continue;
+        }
         if (!queued) {
           // The message can hold a delivery OTP, so its text is shown on a developer's computer only.
           if (process.env.NODE_ENV === "production") logger.warn({ channel: ch, template, notificationId: r.insertId }, "notification not sent: no queue");
@@ -60,5 +72,16 @@ export async function notify(userId: number, template: TemplateKey, vars: Record
     }
   } catch (e) {
     logger.error({ template, userId, err: describeError(e) }, "notify failed");
+  }
+}
+
+async function deliver(job: NotificationJob) {
+  // Loaded here because jobs.ts needs orders.ts, which needs this file.
+  const { markNotificationFailed, processNotificationJob } = await import("./jobs");
+  try {
+    await processNotificationJob(job);
+  } catch (e) {
+    logger.warn({ channel: job.channel, template: job.template, notificationId: job.notificationId, err: describeError(e) }, "notification failed");
+    await markNotificationFailed(job.notificationId);
   }
 }

@@ -1145,6 +1145,61 @@ export const notifications = mysqlTable(
   (t) => [index("notif_user_idx").on(t.userId, t.createdAt)],
 );
 
+/** A browser that agreed to receive push notifications. */
+export const pushSubscriptions = mysqlTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    userId: ref("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** SHA-256 of the endpoint, which is too long for a unique index. */
+    endpointHash: varchar("endpoint_hash", { length: 64 }).notNull(),
+    endpoint: varchar("endpoint", { length: 1000 }).notNull(),
+    p256dh: varchar("p256dh", { length: 160 }).notNull(),
+    auth: varchar("auth", { length: 80 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("push_endpoint_uq").on(t.endpointHash), index("push_user_idx").on(t.userId)],
+);
+
+/** Refill reminder of one customer for one product. When it finishes is worked out from past orders (core/refills.ts). */
+export const refillSubscriptions = mysqlTable(
+  "refill_subscriptions",
+  {
+    id: id(),
+    userId: ref("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    productId: ref("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    active: boolean("active").notNull().default(true),
+    /** Days one order lasts, when the customer corrected the guess. */
+    cycleDays: int("cycle_days"),
+    /** Finish date of the last reminder and how many were sent for it, so that no reminder is repeated. */
+    remindedFor: date("reminded_for", { mode: "string" }),
+    remindedStage: int("reminded_stage").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("refill_user_product_uq").on(t.userId, t.productId), index("refill_active_idx").on(t.active, t.userId)],
+);
+
+/** How a customer wants refill reminders, and the discount the admin gives them on subscribed products. */
+export const refillPreferences = mysqlTable("refill_preferences", {
+  userId: ref("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  sms: boolean("sms").notNull().default(true),
+  email: boolean("email").notNull().default(false),
+  whatsapp: boolean("whatsapp").notNull().default(false),
+  push: boolean("push").notNull().default(true),
+  discountPct: decimal("discount_pct", { precision: 5, scale: 2 }).notNull().default("0.00"),
+  invitedAt: datetime("invited_at"),
+  updatedAt: updatedAt(),
+});
+
 export const supportTickets = mysqlTable(
   "support_tickets",
   {

@@ -98,6 +98,12 @@ export interface NotificationJob {
   to: string;
   title: string;
   body: string;
+  /** Needed for push, which goes to the browsers of a customer. */
+  userId?: number;
+  link?: string | null;
+  /** Name of the message, for the providers that need an approved template per message. */
+  template?: string;
+  vars?: Record<string, string | number>;
 }
 
 /** Enqueue an external notification via QStash (when configured) or BullMQ. */

@@ -22,6 +22,27 @@
       "when": 1798181889901,
       "tag": "0002_order_donation_small_cart",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1798215600000,
+      "tag": "0003_product_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1798215660000,
+      "tag": "0004_catalogue_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1798225200000,
+      "tag": "0005_refill_reminders",
+      "breakpoints": true
     }
   ]
 }
