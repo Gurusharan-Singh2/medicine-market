@@ -197,7 +197,7 @@ export function OrderTracker({ code }: { code: string }) {
         <div className="space-y-4">
           <Card className="space-y-4 p-4 md:p-5">
             <h2 className="text-lg font-bold">Delivery details</h2>
-            <div className="flex gap-3 text-sm"><MapPin className="mt-0.5 size-5 shrink-0 text-ink-3" /><div><b>{addr.label ?? "Delivery address"}</b><div className="text-ink-2">{addr.recipientName} · {addr.phone}</div><div className="text-ink-3">{[addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", ")}</div></div></div>
+            <div className="flex gap-3 text-sm"><MapPin className="mt-0.5 size-5 shrink-0 text-ink-3" /><div><b>{addr.label ?? "Delivery address"}</b><div className="text-ink-2">{addr.recipientName} · {addr.phone}</div><div className="text-ink-3">{[addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", ")}</div>{addr.instructions && <div className="mt-1 text-ink-2">Note for delivery: {addr.instructions}</div>}</div></div>
             {d.vendor && <div className="flex gap-3 text-sm"><Store className="mt-0.5 size-5 shrink-0 text-teal-600" /><div><b>Dispensed by {d.vendor.name}</b><div className="text-ink-3">{d.vendor.address}</div></div></div>}
             {d.partner && <div className="flex gap-3 text-sm"><Bike className="mt-0.5 size-5 shrink-0 text-info" /><div><b>{d.partner.name}</b> · ★ {d.partner.rating}<div className="text-ink-3 capitalize">{d.partner.vehicle} · contact via support (number masked)</div></div></div>}
           </Card>

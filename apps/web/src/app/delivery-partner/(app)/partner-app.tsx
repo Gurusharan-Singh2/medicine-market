@@ -13,7 +13,7 @@ interface Pt { lat: number; lng: number }
 interface S {
   partner: { name: string; online: boolean; kycStatus: string; rating: string };
   offer: { id: number; orderId: number; expiresAt: string; pickupKm: string; dropKm: string; totalKm: number; etaMins: number; earningsEstimate: string; vendorName: string; vendorAddress: string; area: string; collectAmount: string } | null;
-  active: { orderId: number; code: string; status: string; earnings: string; pickup: { name: string; address: string; phone: string } & Pt; drop: { name: string; address: string; phoneMasked: string | null } & Pt; collect: string } | null;
+  active: { orderId: number; code: string; status: string; earnings: string; pickup: { name: string; address: string; phone: string } & Pt; drop: { name: string; address: string; instructions: string | null; phoneMasked: string | null } & Pt; collect: string } | null;
   failed: { orderId: number; code: string } | null;
   earnings: { today: string; todayCount: number; week: string; month: string; pending: string };
 }
@@ -143,6 +143,7 @@ export function PartnerApp() {
           ) : (
             <>
               <div className="flex gap-2 text-sm"><MapPin className="size-4 shrink-0 text-brand-600" /><span><b>Deliver to {a.drop.name}</b><br />{a.drop.address}<br /><span className="text-xs text-ink-3">Phone {a.drop.phoneMasked} (masked — call via support)</span></span></div>
+              {a.drop.instructions && <p className="rounded-lg bg-warn-bg px-3 py-2 text-sm font-semibold text-warn">Customer note: {a.drop.instructions}</p>}
               {Number(a.collect) > 0 && <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm font-bold text-warn">Collect cash: {inr(a.collect)}</div>}
               <div className="flex gap-2">
                 <a href={nav(a.drop)} target="_blank" className="flex flex-1 items-center justify-center gap-1 rounded-[10px] border border-line py-2 text-sm font-semibold"><Navigation className="size-4" /> Navigate</a>

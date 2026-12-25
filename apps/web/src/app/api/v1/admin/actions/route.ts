@@ -26,6 +26,15 @@ async function setImage(key: string, url: string) {
 }
 
 type Handler<S extends ZodType> = { perm: Permission; schema: S; run: (b: z.infer<S>, actor: { id: number; role: "admin" | "support" }) => Promise<unknown> };
+
+/** Empty, or an https address on the network's own site. */
+const socialUrl = (...hosts: string[]) =>
+  z.string().trim().max(300).refine((v) => {
+    if (!v) return true;
+    const u = URL.canParse(v) ? new URL(v) : null;
+    return u?.protocol === "https:" && hosts.some((x) => u.hostname === x || u.hostname.endsWith(`.${x}`));
+  }, `Enter the full link, for example https://www.${hosts[0]}/yourpage`);
+
 const h = <S extends ZodType>(perm: Permission, schema: S, run: Handler<S>["run"]): Handler<S> => ({ perm, schema, run });
 
 /** Admin & support operations. Each action declares its permission; every call is audit-logged. */
@@ -120,6 +129,7 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   "coupon.upsert": h("coupons.manage", z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,30}$/), description: z.string().max(160), type: z.enum(["percent", "flat"]), value: z.number().positive(), maxDiscount: z.number().positive().nullable().optional(), minOrder: z.number().min(0), usageLimit: z.number().int().positive().nullable().optional(), active: z.boolean() }), async (b) => {
     const v = { description: b.description, type: b.type, value: b.value.toFixed(2), maxDiscount: money(b.maxDiscount), minOrder: b.minOrder.toFixed(2), usageLimit: b.usageLimit ?? null, active: b.active };
     await db.insert(coupons).values({ code: b.code, ...v }).onDuplicateKeyUpdate({ set: v });
+    await invalidate("coupons:");
   }),
   "banner.upsert": h("coupons.manage", z.object({ id: id.optional(), title: z.string().max(120), subtitle: z.string().max(200).optional(), cta: z.string().max(40).optional(), href: sitePath, tone: toneSchema, sortOrder: z.number().int(), active: z.boolean(), image: imagePath.optional() }), async (b) => {
     const v = { title: b.title, subtitle: b.subtitle ?? null, cta: b.cta ?? null, href: b.href, tone: b.tone, sortOrder: b.sortOrder, active: b.active };
@@ -138,6 +148,9 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   }),
   "operations.save": h("orders.manage", operationsSchema, async (b) => {
     await setSetting("operations", b);
+  }),
+  "social.save": h("settings.manage", z.object({ facebook: socialUrl("facebook.com", "fb.com"), instagram: socialUrl("instagram.com"), snapchat: socialUrl("snapchat.com"), linkedin: socialUrl("linkedin.com") }), async (b) => {
+    await setSetting("social", b);
   }),
   "refills.save": h("coupons.manage", z.object({ enabled: z.boolean(), daysBefore: z.number().int().min(1).max(15), lastDaysBefore: z.number().int().min(0).max(14) }).refine((s) => s.lastDaysBefore < s.daysBefore, "The last reminder must be closer to the finish date than the first"), async (b) => {
     await setSetting("refills", b);

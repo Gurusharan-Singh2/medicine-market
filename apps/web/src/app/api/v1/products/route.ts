@@ -11,7 +11,7 @@ export const GET = route({}, async ({ req }) => {
     ids,
     q: sp.get("q") ?? undefined,
     category: sp.get("category") ?? undefined,
-    brand: sp.get("brand") ?? undefined,
+    brands: sp.get("brand")?.split(",").filter(Boolean).slice(0, 30),
     minPrice: price("min"),
     maxPrice: price("max"),
     rx: (sp.get("rx") as "rx" | "otc" | null) ?? undefined,

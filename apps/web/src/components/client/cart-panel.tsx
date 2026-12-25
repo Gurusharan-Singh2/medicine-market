@@ -2,14 +2,17 @@
 import { AddToCart } from "@/components/client/add-to-cart";
 import { useCart } from "@/components/client/cart-context";
 import { api } from "@/components/client/fetcher";
+import { Bill } from "@/components/client/bill";
+import { CouponList, CouponRow } from "@/components/client/coupons";
+import { PayButton } from "@/components/client/pay-button";
 import { useToast } from "@/components/client/toast";
-import { ProductThumb } from "@/components/shop/product-card";
+import { ProductRail, ProductThumb } from "@/components/shop/product-card";
 import { cn, inr } from "@/lib/utils";
-import type { Quote } from "@medical/core";
-import { ArrowLeft, Bike, Clock, HeartHandshake, ChevronRight, FileText, Heart, HandCoins, Info, MapPin, Pencil, ReceiptText, Share2, ShoppingBag, ShoppingBasket, Sparkles, Tag, Timer, X, Zap } from "lucide-react";
+import type { ProductCard, Quote } from "@medical/core";
+import { ArrowLeft, Clock, HeartHandshake, FileText, Heart, HandCoins, MapPin, Pencil, Share2, ShoppingBasket, Sparkles, Timer, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 const TIPS = [
@@ -50,28 +53,23 @@ export function CartDrawer() {
   );
 }
 
-function InfoTip({ text }: { text: string }) {
-  const [show, setShow] = useState(false);
+/** "You might also like": loaded once per opening, so that a product stays in place after it is added. */
+function Suggestions({ ids, onNavigate }: { ids: number[]; onNavigate?: () => void }) {
+  const [first] = useState(ids);
+  const [data, setData] = useState<{ items: ProductCard[]; eta?: number } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void api<{ items: ProductCard[]; eta?: number }>(`/api/v1/cart/suggestions?ids=${first.join(",")}`).then((r) => { if (current) setData(r); }).catch(() => {});
+    return () => { current = false; };
+  }, [first]);
+  if (!data?.items.length) return null;
   return (
-    <span className="relative inline-flex">
-      <button type="button" onClick={() => setShow((s) => !s)} onBlur={() => setShow(false)} className="text-ink-3 hover:text-ink" aria-label="More info">
-        <Info className="size-3.5" />
-      </button>
-      {show && <span className="absolute bottom-6 left-1/2 z-10 w-56 -translate-x-1/2 rounded-lg bg-ink px-3 py-2 text-xs font-normal leading-snug text-white shadow-lg">{text}</span>}
-    </span>
-  );
-}
-
-function BillRow({ icon, label, info, children, strong }: { icon?: ReactNode; label: string; info?: string; children: ReactNode; strong?: boolean }) {
-  return (
-    <div className={cn("flex items-center justify-between py-1.5", strong ? "pt-3 text-base font-bold text-ink" : "text-sm text-ink-2")}>
-      <span className="flex items-center gap-2.5">
-        {icon && <span className="text-ink-2 [&_svg]:size-4">{icon}</span>}
-        {label}
-        {info && <InfoTip text={info} />}
-      </span>
-      <span className="text-right">{children}</span>
-    </div>
+    <section className="overflow-hidden rounded-2xl bg-white py-4">
+      <h3 className="mb-3 px-4 text-base font-bold">You might also like</h3>
+      <div className="px-4" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) onNavigate?.(); }}>
+        <ProductRail items={data.items} eta={data.eta} itemClassName="w-[138px]" />
+      </div>
+    </section>
   );
 }
 
@@ -85,7 +83,6 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
   const [donate, setDonate] = useState(false);
   const [customTip, setCustomTip] = useState<string | null>(null);
   const [couponOpen, setCouponOpen] = useState(false);
-  const [coupon, setCoupon] = useState("");
   const [applied, setApplied] = useState<string | null>(null);
   const [loc, setLoc] = useState<{ ok: boolean; label: string; user: boolean }>({ ok: false, label: "", user: false });
   const lines = useMemo(() => Object.entries(items).map(([id, qty]) => ({ productId: Number(id), qty })), [items]);
@@ -164,11 +161,17 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
       </div>
     );
 
-  const mrpSaved = t ? Number(t.mrpTotal) - Number(t.itemsTotal) : 0;
+  if (couponOpen)
+    return (
+      <div className={cn("flex flex-col", page ? "min-h-[60vh]" : "h-full")}>
+        <CouponList offers={q?.coupons ?? []} applied={q?.couponError ? null : applied} onApply={(c) => { setApplied(c); setCouponOpen(false); }} onBack={() => setCouponOpen(false)} />
+      </div>
+    );
+
   const shown = q?.lines ?? lines.map((l) => ({ ...l, name: "…", slug: "", packSize: "", mrp: "0", unitPrice: null as string | null, rxRequired: false, available: true, imageUrl: null as string | null }));
 
   return (
-    <div className={cn("flex flex-col", page ? "" : "h-full")}>
+    <div data-cart-panel className={cn("flex flex-col", page ? "" : "h-full")}>
       {header}
       <div className={cn("space-y-3 p-3 md:p-4", page ? "" : "min-h-0 flex-1 overflow-y-auto")}>
         {q?.paused && <PausedNotice title={q.paused.title} text={q.paused.text} />}
@@ -202,7 +205,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
                     {l.unitPrice ? (
                       <>
                         <b>{inr(Number(l.unitPrice) * l.qty)}</b>{" "}
-                        {Number(l.unitPrice) < Number(l.mrp) && <span className="text-xs text-ink-3 line-through">{inr(Number(l.mrp) * l.qty)}</span>}
+                        {Number(l.unitPrice) < Number(l.mrp) && <span className="text-xs text-danger line-through">{inr(Number(l.mrp) * l.qty)}</span>}
                       </>
                     ) : (
                       q && <span className="text-xs font-medium text-danger">Not available nearby · <button className="underline" onClick={() => setQty(l.productId, 0)}>Remove</button></span>
@@ -220,64 +223,34 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
           )}
         </section>
 
-        {/* Coupon */}
-        <section className="rounded-2xl bg-white">
-          <button onClick={() => setCouponOpen((o) => !o)} className="flex w-full items-center gap-3 p-4 text-left">
-            <Tag className="size-5 text-brand-600" />
-            <span className="flex-1 text-sm font-semibold">{applied && !q?.couponError ? `Coupon ${applied} applied` : "Apply coupon"}</span>
-            {applied ? (
-              <span role="button" onClick={(e) => { e.stopPropagation(); setApplied(null); setCoupon(""); }} className="text-xs font-semibold text-danger">Remove</span>
-            ) : (
-              <ChevronRight className={cn("size-4 text-ink-3 transition", couponOpen && "rotate-90")} />
-            )}
-          </button>
-          {couponOpen && !applied && (
-            <form className="flex gap-2 px-4 pb-4" onSubmit={(e) => { e.preventDefault(); setApplied(coupon.trim().toUpperCase() || null); }}>
-              <input value={coupon} onChange={(e) => setCoupon(e.target.value)} placeholder="Enter coupon code, e.g. HEALTH10" className="h-10 min-w-0 flex-1 rounded-[10px] border border-line px-3 text-sm uppercase focus:border-brand-500 focus:outline-none" />
-              <button className="rounded-[10px] border border-brand-600 px-4 text-sm font-semibold text-brand-600">Apply</button>
-            </form>
-          )}
-          {applied && !q?.couponError && t?.discountKind === "refill" && <p className="px-4 pb-3 text-xs text-ink-2">Your refill discount is higher than this coupon, so you get the refill discount.</p>}
-          {applied && q?.couponError && <p className="px-4 pb-3 text-xs text-danger">{q.couponError}</p>}
-        </section>
+        <Suggestions ids={lines.map((l) => l.productId)} onNavigate={onClose} />
 
-        {/* Bill */}
-        {t && (
-          <section className="rounded-2xl bg-white p-4">
-            <h3 className="mb-1 text-base font-bold">Bill details</h3>
-            <BillRow icon={<ReceiptText />} label="Items total">
-              {mrpSaved > 0 && <span className="mr-1.5 text-xs text-ink-3 line-through">{inr(t.mrpTotal)}</span>}
-              {inr(t.itemsTotal)}
-            </BillRow>
-            {Number(t.discount) > 0 && <BillRow icon={<Tag />} label={t.discountKind === "refill" ? `Refill discount (${q?.refillPct}%)` : "Coupon discount"}><span className="text-brand-600">− {inr(t.discount)}</span></BillRow>}
-            <BillRow icon={<Bike />} label="Delivery charge" info="Based on the road distance from the pharmacy to you. Free above the free-delivery order value.">
-              {Number(t.deliveryFee) - Number(t.surgeFee) > 0 ? inr(Number(t.deliveryFee) - Number(t.surgeFee)) : <span className="font-semibold text-brand-600">FREE</span>}
-            </BillRow>
-            {Number(t.surgeFee) > 0 && <BillRow icon={<Zap />} label="Surge charge" info={Number(t.surgeGap) > 0 ? `Added while demand is high. Add items worth ₹${Math.ceil(Number(t.surgeGap))} more to remove it.` : "Added to every order while demand is high."}>{inr(t.surgeFee)}</BillRow>}
-            {Number(t.smallCartFee) > 0 && (
-              <BillRow icon={<ShoppingBasket />} label="Small cart charge" info={`Added to orders below ₹${(Number(t.itemsTotal) + Number(t.smallCartGap)).toFixed(0)}. Add items worth ₹${Number(t.smallCartGap).toFixed(0)} more to remove it.`}>{inr(t.smallCartFee)}</BillRow>
-            )}
-            <BillRow icon={<ShoppingBag />} label="Platform fee" info="Covers secure payments, pharmacist verification and order support. Includes GST.">{inr(t.platformFee)}</BillRow>
-            {Number(t.tip) > 0 && <BillRow icon={<Heart />} label="Delivery partner tip">{inr(t.tip)}</BillRow>}
-            {Number(t.donation) > 0 && <BillRow icon={<HeartHandshake />} label="Donation">{inr(t.donation)}</BillRow>}
-            <div className="mt-1 border-t border-line">
-              <BillRow label="Grand total" strong info={`Prices include GST of ${inr(t.taxIncluded)}.`}>{inr(t.total)}</BillRow>
-            </div>
-            {Number(t.surgeGap) > 0 && <p className="mt-2 rounded-lg bg-[#fff0c7] px-3 py-2 text-xs font-semibold text-[#7a4500]">Add items worth {inr(t.surgeGap)} more to avoid the {inr(t.surgeFee)} surge charge</p>}
-            {Number(t.smallCartGap) > 0 && (
-              <p className="mt-2 rounded-lg bg-warn-bg px-3 py-2 text-xs font-semibold text-warn">Add items worth {inr(t.smallCartGap)} more to save the {inr(t.smallCartFee)} small cart charge</p>
-            )}
-            {Number(t.savings) > 0 && <p className="mt-2 rounded-lg bg-[#e8f1fd] px-3 py-2 text-xs font-semibold text-[#2563c9]">You are saving {inr(t.savings)} on this order</p>}
-          </section>
-        )}
+        <CouponRow
+          offers={q?.coupons ?? []}
+          applied={applied}
+          error={q?.couponError}
+          saved={t?.discountKind === "coupon" ? Number(t.discount) : 0}
+          refillWins={t?.discountKind === "refill"}
+          onApply={setApplied}
+          onRemove={() => setApplied(null)}
+          onSeeAll={() => setCouponOpen(true)}
+        />
+
+        {t && <Bill t={t} refillPct={q?.refillPct} />}
 
         {/* Donation */}
         {q?.donationOffer && <DonationCard offer={q.donationOffer} checked={donate} onChange={setDonate} />}
 
         {/* Tip */}
         <section className="rounded-2xl bg-white p-4">
-          <h3 className="text-base font-bold">Tip your delivery partner</h3>
-          <p className="mb-3 mt-1 text-sm text-ink-3">Your kindness means a lot! 100% of your tip goes directly to your delivery partner.</p>
+          <div className="mb-3 flex items-center gap-3">
+            <div className="flex-1">
+              <h3 className="text-base font-bold">Tip your delivery partner</h3>
+              <p className="mt-1 text-sm text-ink-3">Your kindness means a lot! 100% of your tip goes directly to your delivery partner.</p>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimise */}
+            <img src="/health/partners/delivery.svg" alt="" width={250} height={180} loading="lazy" className="w-24 shrink-0" />
+          </div>
           <div className="grid grid-cols-4 gap-2">
             {TIPS.map((x) => (
               <button
@@ -324,19 +297,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
           <span className="text-sm font-semibold text-brand-600">{loc.ok ? "Change" : "Select"}</span>
         </button>
         <div className="p-3">
-          <button
-            onClick={proceed}
-            disabled={!!q?.paused || (loc.ok && !t)}
-            className="flex w-full items-center justify-between rounded-xl bg-brand-600 px-4 py-3 text-white transition hover:bg-brand-700 disabled:opacity-50"
-          >
-            <span className="text-left">
-              <span className="block text-lg font-bold leading-tight">{t ? inr(t.total) : "—"}</span>
-              <span className="block text-[11px] font-medium uppercase tracking-wide opacity-90">Total</span>
-            </span>
-            <span className="flex items-center gap-1 text-base font-semibold">
-              {q?.paused ? "Orders are closed" : !loc.ok ? "Select location" : loc.user ? "Proceed to pay" : "Login to proceed"} <ChevronRight className="size-5" />
-            </span>
-          </button>
+          <PayButton data-cart-target="panel" totals={t} onClick={proceed} disabled={!!q?.paused || (loc.ok && !t)} label={q?.paused ? "Orders are closed" : !loc.ok ? "Select location" : "Proceed to payment"} />
         </div>
       </div>
     </div>

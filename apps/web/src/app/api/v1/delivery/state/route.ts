@@ -29,7 +29,7 @@ export const GET = route({ roles: ["delivery"] }, async ({ user }) => {
       ? {
           assignmentId: a.id, orderId: a.orderId, code: a.code, status: a.status, earnings: a.earnings, pickupKm: a.pickupKm, dropKm: a.dropKm,
           pickup: { name: a.vendorName, address: a.vendorAddress, phone: a.vendorPhone, lat: Number(a.vLat), lng: Number(a.vLng) },
-          drop: { name: (addr.recipientName ?? "").split(" ")[0], address: [addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", "), phoneMasked: addr.phone ? mask(addr.phone, 3) : null, lat: Number(a.lat), lng: Number(a.lng) },
+          drop: { name: (addr.recipientName ?? "").split(" ")[0], address: [addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", "), instructions: addr.instructions ?? null, phoneMasked: addr.phone ? mask(addr.phone, 3) : null, lat: Number(a.lat), lng: Number(a.lng) },
           collect: a.paymentMethod === "cod" ? a.total : "0.00",
         }
       : null,

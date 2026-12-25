@@ -34,7 +34,7 @@ export function NavProgress() {
       // Capture phase: Next <Link> calls preventDefault in its own handler, so we look before it does.
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as HTMLElement).closest("a");
-      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      if (!a || a.target === "_blank" || a.hasAttribute("download") || a.ariaHasPopup) return; // aria-haspopup: opens a panel, such as the cart
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname && url.search === location.search) return;

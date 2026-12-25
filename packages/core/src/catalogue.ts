@@ -62,7 +62,8 @@ function bestPrice(vendorIds?: number[]) {
 export interface ProductQuery {
   q?: string;
   category?: string;
-  brand?: string;
+  /** Brand slugs: products of any of them. */
+  brands?: string[];
   manufacturer?: string;
   minPrice?: number;
   maxPrice?: number;
@@ -72,6 +73,18 @@ export interface ProductQuery {
   pageSize?: number;
   vendorIds?: number[];
   ids?: number[];
+}
+
+/** Products in the category or one of its sub-categories (null: there is no such category). For queries that join tables. */
+async function inCategory(slug: string) {
+  const [cat] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
+  if (!cat) return null;
+  const children = await db.select({ id: categories.id }).from(categories).where(eq(categories.parentId, cat.id));
+  const catIds = [cat.id, ...children.map((c) => c.id)];
+  return or(
+    inArray(products.categoryId, catIds),
+    sql`EXISTS (SELECT 1 FROM product_categories x WHERE x.product_id = ${products.id} AND x.category_id IN (${sql.join(catIds.map((id) => sql`${id}`), sql`, `)}))`,
+  );
 }
 
 async function listProductsUncached(qy: ProductQuery) {
@@ -95,18 +108,11 @@ async function listProductsUncached(qy: ProductQuery) {
     }
   }
   if (qy.category) {
-    const [cat] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, qy.category)).limit(1);
-    if (!cat) return { items: [], total: 0, page, pageSize };
-    const children = await db.select({ id: categories.id }).from(categories).where(eq(categories.parentId, cat.id));
-    const catIds = [cat.id, ...children.map((c) => c.id)];
-    conds.push(
-      or(
-        inArray(products.categoryId, catIds),
-        sql`EXISTS (SELECT 1 FROM product_categories x WHERE x.product_id = ${products.id} AND x.category_id IN (${sql.join(catIds.map((id) => sql`${id}`), sql`, `)}))`,
-      ),
-    );
+    const inCat = await inCategory(qy.category);
+    if (!inCat) return { items: [], total: 0, page, pageSize };
+    conds.push(inCat);
   }
-  if (qy.brand) conds.push(eq(brands.slug, qy.brand));
+  if (qy.brands?.length) conds.push(inArray(brands.slug, qy.brands));
   if (qy.manufacturer) conds.push(eq(manufacturers.name, qy.manufacturer));
   if (qy.rx) conds.push(eq(products.rxRequired, qy.rx === "rx"));
   if (qy.minPrice !== undefined) conds.push(sql`${products.mrp} >= ${qy.minPrice}`);
@@ -281,8 +287,20 @@ async function nearestBatchInfoUncached(productId: number, vendorIds?: number[])
   return rows[0] ?? null;
 }
 
-export async function listBrands() {
-  return cached("brands:v1", 300, () => db.select().from(brands).orderBy(asc(brands.name)));
+/** Brands with products on sale (in the category, when given), and how many products each has. */
+export async function shopBrands(category?: string) {
+  return cached(`brands:shop:${category ?? ""}`, 300, async () => {
+    const inCat = category ? await inCategory(category) : undefined;
+    if (inCat === null) return [];
+    const rows = await db
+      .select({ slug: brands.slug, name: brands.name, count: sql<number>`COUNT(*)` })
+      .from(products)
+      .innerJoin(brands, eq(brands.id, products.brandId))
+      .where(and(eq(products.active, true), eq(products.restricted, false), inCat))
+      .groupBy(brands.id, brands.slug, brands.name)
+      .orderBy(asc(brands.name));
+    return rows.map((r) => ({ ...r, count: Number(r.count) }));
+  });
 }
 export async function listManufacturers() {
   return cached("manufacturers:v1", 300, () => db.select().from(manufacturers).orderBy(asc(manufacturers.name)));
@@ -351,7 +369,7 @@ async function crossSellUncached(p: { id: number; categoryId: number; brandId: n
   if (together.length) rows.push({ key: "together", title: "Frequently bought together", items: together });
 
   if (brand) {
-    const more = not((await listProducts({ brand: brand.slug, vendorIds, pageSize: 14 })).items, used).slice(0, 12);
+    const more = not((await listProducts({ brands: [brand.slug], vendorIds, pageSize: 14 })).items, used).slice(0, 12);
     more.forEach((i) => used.add(i.id));
     if (more.length >= 3) rows.push({ key: "brand", title: `More from ${brand.name}`, items: more });
   }
@@ -364,6 +382,32 @@ async function crossSellUncached(p: { id: number; categoryId: number; brandId: n
     if (items.length) rows.push({ key: `cat-${c}`, title: `You may also need: ${cc.name}`, href: `/medicines/category/${c}`, items });
   }
   return rows;
+}
+
+/**
+ * "You might also like" in the cart: what others bought with these items, then products of categories that go with them,
+ * then popular ones. Leaves out items in the cart, and medicines that need a prescription.
+ */
+export async function cartSuggestions(ids: number[], vendorIds?: number[], limit = 10): Promise<ProductCard[]> {
+  if (!ids.length) return [];
+  const out = new Map<number, ProductCard>();
+  const add = (items: ProductCard[]) => {
+    for (const p of items) if (out.size < limit && p.available && !p.rxRequired && !ids.includes(p.id)) out.set(p.id, p);
+  };
+  const [rows] = (await db.execute(sql`SELECT oi2.product_id AS id, COUNT(*) AS n FROM order_items oi1 JOIN order_items oi2 ON oi2.order_id = oi1.order_id AND oi2.product_id <> oi1.product_id WHERE oi1.product_id IN (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) GROUP BY oi2.product_id ORDER BY n DESC LIMIT 20`)) as unknown as [{ id: number }[]];
+  if (rows.length) {
+    const found = new Map((await listProducts({ ids: rows.map((r) => Number(r.id)), vendorIds, pageSize: 20 })).items.map((p) => [p.id, p]));
+    add(rows.flatMap((r) => found.get(Number(r.id)) ?? []));
+  }
+  if (out.size < limit) {
+    const cats = await db.selectDistinct({ slug: categories.slug }).from(products).innerJoin(categories, eq(categories.id, products.categoryId)).where(inArray(products.id, ids));
+    const matching = [...new Set(cats.flatMap((c) => COMPLEMENTS[c.slug] ?? []))].slice(0, 4);
+    // One of each category in turn, so that the row is mixed.
+    const lists = await Promise.all(matching.map(async (category) => (await listProducts({ category, vendorIds, pageSize: 6 })).items));
+    for (let i = 0; i < 6; i++) add(lists.flatMap((l) => l[i] ?? []));
+  }
+  if (out.size < limit) add((await listProducts({ vendorIds, sort: "popular", pageSize: 30 })).items);
+  return [...out.values()];
 }
 
 /** Top-level categories (for home & category switcher) and the children of a parent. */

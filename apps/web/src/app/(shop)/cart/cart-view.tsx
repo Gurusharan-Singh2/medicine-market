@@ -1,36 +1,8 @@
 "use client";
 import { useCart } from "@/components/client/cart-context";
 import { CartPanel } from "@/components/client/cart-panel";
-import { inr } from "@/lib/utils";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
-import type { Quote } from "@medical/core";
-
-export function Totals({ t }: { t: NonNullable<Quote["totals"]> }) {
-  const row = (l: string, v: string, cls = "") => (
-    <div className={`flex justify-between py-1 ${cls}`}>
-      <span>{l}</span>
-      <span>{v}</span>
-    </div>
-  );
-  return (
-    <div className="text-sm text-ink-2">
-      {row("Item total (MRP)", inr(t.mrpTotal))}
-      {Number(t.savings) > 0 && row("Product discount & coupon", `− ${inr(Number(t.savings))}`, "text-brand-600")}
-      {row("Delivery fee", Number(t.deliveryFee) - Number(t.surgeFee) > 0 ? inr(Number(t.deliveryFee) - Number(t.surgeFee)) : "FREE")}
-      {Number(t.surgeFee) > 0 && row("Surge charge (high demand)", inr(t.surgeFee))}
-      {Number(t.smallCartFee) > 0 && row("Small cart charge", inr(t.smallCartFee))}
-      {row("Platform fee", inr(t.platformFee))}
-      {Number(t.tip) > 0 && row("Tip for delivery partner", inr(t.tip))}
-      {Number(t.donation) > 0 && row("Donation", inr(t.donation))}
-      <div className="mt-1 flex justify-between border-t border-line pt-2 text-base font-bold text-ink">
-        <span>To pay</span>
-        <span>{inr(t.total)}</span>
-      </div>
-      <p className="mt-1 text-[11px] text-ink-3">Prices include GST of {inr(t.taxIncluded)}.</p>
-    </div>
-  );
-}
 
 /** /cart page: the same panel as the mini cart. `?add=12:1,34:2` (shared cart links) adds those items first. */
 export function CartView() {

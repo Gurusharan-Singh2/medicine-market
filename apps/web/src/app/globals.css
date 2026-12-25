@@ -223,3 +223,44 @@ body {
     animation-play-state: paused;
   }
 }
+
+/* Mini cart bar */
+.cart-bar-enter {
+  animation: cart-bar 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.cart-pic-enter {
+  animation: cart-pic 0.25s ease-out;
+}
+@keyframes cart-bar {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+@keyframes cart-pic {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cart-bar-enter,
+  .cart-pic-enter {
+    animation: none;
+  }
+}
+
+.popover-enter {
+  animation: popover 0.16s ease-out;
+}
+@keyframes popover {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .popover-enter {
+    animation: none;
+  }
+}

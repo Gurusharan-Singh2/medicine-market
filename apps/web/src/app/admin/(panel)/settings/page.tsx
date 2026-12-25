@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/session";
 import { getSetting, type AppSettings, type OWN_EDITOR_KEYS } from "@medical/core";
 import { cities, db, servicePincodes, zones } from "@medical/database";
 import { asc } from "drizzle-orm";
-import { PincodeManager, SettingEditor, ZoneEditor } from "./editors";
+import { PincodeManager, SettingEditor, SocialEditor, ZoneEditor } from "./editors";
 
 type EditableKey = Exclude<keyof AppSettings, (typeof OWN_EDITOR_KEYS)[number]>;
 
@@ -23,6 +23,7 @@ export default async function Settings() {
   await requireUser({ roles: ["admin"], permission: "settings.manage" });
   const keys = Object.keys(LABELS) as EditableKey[]; // themes and home page have their own editor
   const values = await Promise.all(keys.map((k) => getSetting(k)));
+  const social = await getSetting("social");
   const [cs, zs, pins] = await Promise.all([db.select().from(cities), db.select().from(zones), db.select().from(servicePincodes).orderBy(asc(servicePincodes.pincode))]);
   return (
     <div className="space-y-4">
@@ -46,6 +47,7 @@ export default async function Settings() {
           zones={zs.map((z) => ({ id: z.id, cityId: z.cityId, name: z.name, lat: Number(z.centerLat), lng: Number(z.centerLng) }))}
         />
       </Card>
+      <Card className="p-4"><SocialEditor value={social} /></Card>
       <div className="grid gap-4 lg:grid-cols-2">
         {keys.map((k, i) => <Card key={k} className="p-4"><SettingEditor k={k} label={LABELS[k]} value={values[i] as unknown as Record<string, unknown>} /></Card>)}
       </div>

@@ -138,7 +138,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                   {price ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={off > 0 ? "rounded bg-[#ffe14d] px-1.5" : ""}><PriceTag value={price} big /></span>
-                      {off > 0 && <span className="text-base text-ink-3 line-through">MRP {inr(p.product.mrp)}</span>}
+                      {off > 0 && <span className="text-base text-danger line-through">MRP {inr(p.product.mrp)}</span>}
                       {off > 0 && <span className="rounded bg-bg-2 px-2 py-0.5 text-base font-semibold">{off}% off</span>}
                     </div>
                   ) : (

@@ -61,6 +61,8 @@ export interface Totals {
   discountKind: "coupon" | "refill" | null;
   /** What the customer pays for delivery, surge included. */
   deliveryFee: string;
+  /** What delivery would have cost, when the order is large enough for free delivery ("0.00" otherwise). */
+  deliverySaved: string;
   /** The part of deliveryFee that is surge ("0.00" when none applies). */
   surgeFee: string;
   /** ₹ more needed to avoid the surge (0 when none applies or it cannot be avoided) */
@@ -87,6 +89,8 @@ export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; 
   const avoid = opts.surge?.avoidAbove ?? 0;
   const surge = opts.surge && !(avoid > 0 && items >= avoid * 100) ? Math.round(opts.surge.fee * 100) : 0;
   const del = deliveryFee(opts.cfg.deliveryFee, opts.roadKm, items) + surge;
+  const freeDelivery = opts.cfg.deliveryFee.freeAbove > 0 && items >= opts.cfg.deliveryFee.freeAbove * 100;
+  const deliverySaved = freeDelivery ? deliveryFee({ ...opts.cfg.deliveryFee, freeAbove: 0 }, opts.roadKm, items) : 0;
   const plat = Math.round(opts.cfg.platformFee * 100);
   gst += includedGst(plat, opts.cfg.platformFeeGstPct);
   const sc = opts.cfg.smallCart ?? { below: 0, fee: 0 };
@@ -102,6 +106,7 @@ export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; 
     discount: fromPaise(discount),
     discountKind: !discount ? null : refill > c.discount ? "refill" : "coupon",
     deliveryFee: fromPaise(del),
+    deliverySaved: fromPaise(deliverySaved),
     surgeFee: fromPaise(surge),
     surgeGap: fromPaise(surge && avoid > 0 ? avoid * 100 - items : 0),
     platformFee: fromPaise(plat),

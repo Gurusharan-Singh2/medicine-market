@@ -37,7 +37,7 @@ export default async function Search({ searchParams }: { searchParams: Promise<R
           {results!.items.length ? (
             <>
               <h1 className="mb-3 text-lg font-bold">Showing results for &ldquo;{q}&rdquo;</h1>
-              <InfiniteList key={key} id={key} first={results!} load={loadProducts.bind(null, { q })} placeholder="product" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6" end={`That is all ${results!.total} results`} />
+              <InfiniteList key={key} id={key} first={results!} load={loadProducts.bind(null, { q })} placeholder="product" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7" end={`That is all ${results!.total} results`} />
             </>
           ) : (
             <div className="flex flex-col items-center py-10 text-center">
