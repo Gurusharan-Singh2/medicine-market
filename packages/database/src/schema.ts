@@ -320,7 +320,13 @@ export const products = mysqlTable(
     popularity: int("popularity").notNull().default(0),
     createdAt: createdAt(),
   },
-  (t) => [index("products_category_idx").on(t.categoryId), index("products_name_idx").on(t.name)],
+  (t) => [
+    index("products_category_idx").on(t.categoryId),
+    index("products_name_idx").on(t.name),
+    index("products_active_restricted_pop_idx").on(t.active, t.restricted, t.popularity, t.id),
+    index("products_active_restricted_mrp_idx").on(t.active, t.restricted, t.mrp),
+    index("products_cat_active_idx").on(t.categoryId, t.active, t.restricted),
+  ],
 );
 
 /** Many-to-many product-to-category mapping (diseases, concerns, subcategories). */
@@ -334,7 +340,11 @@ export const productCategories = mysqlTable(
       .notNull()
       .references(() => categories.id, { onDelete: "cascade" }),
   },
-  (t) => [primaryKey({ columns: [t.productId, t.categoryId] }), index("pc_category_idx").on(t.categoryId)],
+  (t) => [
+    primaryKey({ columns: [t.productId, t.categoryId] }),
+    index("pc_category_idx").on(t.categoryId),
+    index("pc_cat_prod_idx").on(t.categoryId, t.productId),
+  ],
 );
 
 export const vendorInventory = mysqlTable(
@@ -354,7 +364,11 @@ export const vendorInventory = mysqlTable(
     active: boolean("active").notNull().default(true),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("inv_vendor_product_uq").on(t.vendorId, t.productId), index("inv_product_idx").on(t.productId)],
+  (t) => [
+    uniqueIndex("inv_vendor_product_uq").on(t.vendorId, t.productId),
+    index("inv_product_idx").on(t.productId),
+    index("inv_product_active_price_idx").on(t.productId, t.active, t.price),
+  ],
 );
 
 export const inventoryBatches = mysqlTable(
