@@ -64,7 +64,7 @@ export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
           <li key={c.id} className="flex items-center gap-3 rounded-lg border border-line px-2.5 py-2 text-sm">
             {/* eslint-disable-next-line @next/next/no-img-element -- preview */}
             <span className="grid size-11 shrink-0 place-items-center rounded-lg" style={{ background: c.color }}>{(c.image || c.fallback) && <img src={c.image || c.fallback!} alt="" className="size-10 object-contain" />}</span>
-            <span className="min-w-0 flex-1"><b className="block truncate font-semibold">{c.name}</b><span className="block truncate text-xs text-ink-3">{c.parentId ? `In ${nameOf(c.parentId)}` : `Position ${c.sortOrder}`} · {c.commission ? `${c.commission}% commission` : "default commission"}</span></span>
+            <span className="min-w-0 flex-1"><b className="block truncate font-semibold"><span className="mr-1.5 font-mono text-xs font-normal text-ink-3">#{c.id}</span>{c.name}</b><span className="block truncate text-xs text-ink-3">{c.parentId ? `In ${nameOf(c.parentId)}` : `Position ${c.sortOrder}`} · {c.commission ? `${c.commission}% commission` : "default commission"}</span></span>
             <Button size="sm" variant="outline" onClick={() => setEdit(c)}>Edit</Button>
           </li>
         ))}

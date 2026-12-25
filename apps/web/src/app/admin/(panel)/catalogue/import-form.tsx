@@ -13,6 +13,11 @@ interface ImportSummary {
   errors: string[];
 }
 
+interface CategoryOption {
+  id: number;
+  name: string;
+}
+
 type CsvRow = Record<string, string>;
 
 const BATCH_SIZE = 10;
@@ -67,10 +72,11 @@ function parseCsv(text: string): CsvRow[] {
   });
 }
 
-export function ImportCsvCard() {
+export function ImportCsvCard({ categories }: { categories: CategoryOption[] }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [categoryId, setCategoryId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +105,10 @@ export function ImportCsvCard() {
         const res = await fetch("/api/v1/admin/catalogue/import", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ rows: chunk }),
+          body: JSON.stringify({
+            ...(categoryId ? { categoryId: Number(categoryId) } : {}),
+            rows: chunk,
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -132,11 +141,24 @@ export function ImportCsvCard() {
         <div>
           <h2 className="text-sm font-bold">Import products from CSV</h2>
           <p className="text-xs text-ink-3">
-            Converts images to WebP, uploads to Backblaze B2, and upserts categories, brands &amp; products in batches of {BATCH_SIZE} (works directly on Vercel Free).
-            Columns: <code className="rounded bg-slate-100 px-1">category,name,brand,price,currency,availability,description,product_url,image_urls</code>.
+            Converts images to WebP, uploads to Backblaze B2, and upserts brands &amp; products in batches of {BATCH_SIZE}.
+            Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>.
           </p>
         </div>
         <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
+          <select
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            aria-label="Default category"
+            className="h-9 rounded-lg border border-line bg-white px-2.5 text-xs"
+          >
+            <option value="">Auto from CSV (category_id / category)</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                #{c.id} — {c.name}
+              </option>
+            ))}
+          </select>
           <input
             ref={inputRef}
             type="file"
