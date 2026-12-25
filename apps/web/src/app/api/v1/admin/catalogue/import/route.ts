@@ -97,10 +97,14 @@ async function downloadAndConvertWebP(rawUrl: string): Promise<Buffer> {
   const arr = Buffer.from(await res.arrayBuffer());
   if (arr.length === 0) throw new Error("Empty image response");
   if (arr.length > MAX_IMAGE_BYTES) throw new Error("Image larger than 10 MB");
-  return sharp(arr)
-    .resize(800, 800, { fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 82 })
-    .toBuffer();
+
+  const meta = await sharp(arr).metadata();
+  const maxDim = Math.max(meta.width ?? 0, meta.height ?? 0);
+  const pipeline =
+    maxDim > 0 && maxDim < 600
+      ? sharp(arr).resize(600, 600, { fit: "inside", kernel: sharp.kernel.lanczos3 }).sharpen({ sigma: 0.6 })
+      : sharp(arr).resize(800, 800, { fit: "inside", withoutEnlargement: true });
+  return pipeline.webp({ quality: 86 }).toBuffer();
 }
 
 async function upsertCategory(rawName: string): Promise<number> {
