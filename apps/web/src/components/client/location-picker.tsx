@@ -63,9 +63,9 @@ export function LocationButton({ initial, loggedIn, compact }: { initial: LocSta
   }, [initial, loggedIn]);
   return (
     <>
-      <button onClick={() => setOpen(true)} className="flex min-w-0 flex-col items-start text-left" aria-label="Change delivery location">
+      <button data-location onClick={() => setOpen(true)} className="flex w-full min-w-0 flex-col items-start text-left" aria-label="Change delivery location">
         {!compact && (
-          <span className="flex items-center gap-1 text-[15px] font-extrabold leading-tight">
+          <span className="flex max-w-full items-center gap-1 whitespace-nowrap text-[15px] font-extrabold leading-tight md:text-sm">
             {initial?.serviceable ? (
               <>
                 <Zap className="size-4 fill-brand-500 text-brand-500" /> Delivery in {initial.etaMins} mins
@@ -79,7 +79,7 @@ export function LocationButton({ initial, loggedIn, compact }: { initial: LocSta
             )}
           </span>
         )}
-        <span className="flex max-w-[62vw] items-center gap-0.5 truncate text-xs text-ink-2 sm:max-w-xs">
+        <span className="flex max-w-full items-center gap-0.5 text-xs text-ink-2">
           <MapPin className="size-3 shrink-0" />
           <span className="truncate">{initial?.label ?? "Choose your delivery address"}</span>
           <ChevronDown className="size-3 shrink-0" />

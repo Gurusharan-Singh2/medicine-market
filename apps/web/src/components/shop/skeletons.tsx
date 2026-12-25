@@ -32,8 +32,8 @@ export function RailSkeleton() {
 export function HomeSkeleton() {
   return (
     <div className="space-y-8" aria-busy="true" aria-label="Loading">
-      <div className="flex gap-3 overflow-hidden">{[0, 1, 2].map((i) => <S key={i} className="h-40 w-[88%] shrink-0 rounded-2xl sm:w-[49%] lg:w-[33%] md:h-44" />)}</div>
-      <div className="grid grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <S key={i} className="h-24" />)}</div>
+      <div className="flex gap-3 overflow-hidden">{[0, 1].map((i) => <S key={i} className="h-48 w-[92%] shrink-0 rounded-2xl md:h-52 md:w-[calc(50%-6px)] xl:h-56" />)}</div>
+      <div className="grid grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <S key={i} className="h-24 rounded-2xl md:h-32" />)}</div>
       <RailSkeleton />
       <RailSkeleton />
     </div>

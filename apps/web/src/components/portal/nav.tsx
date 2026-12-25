@@ -2,10 +2,10 @@
 import { cn } from "@/lib/utils";
 import {
   Banknote, BarChart3, Bike, BookOpen, Boxes, Building2, Calendar, ClipboardList, FileText, FlaskConical, Gauge, LayoutDashboard, LifeBuoy, Map, Megaphone,
-  Package, Settings, ShieldCheck, Stethoscope, Store, User, Users, Wallet, type LucideIcon,
+  Package, Palette, Settings, ShieldCheck, Stethoscope, Store, User, Users, Wallet, type LucideIcon,
 } from "lucide-react";
 
-const Icons = { Banknote, BarChart3, Bike, BookOpen, Boxes, Building2, Calendar, ClipboardList, FileText, FlaskConical, Gauge, LayoutDashboard, LifeBuoy, Map, Megaphone, Package, Settings, ShieldCheck, Stethoscope, Store, User, Users, Wallet } satisfies Record<string, LucideIcon>;
+const Icons = { Banknote, BarChart3, Bike, BookOpen, Boxes, Building2, Calendar, ClipboardList, FileText, FlaskConical, Gauge, LayoutDashboard, LifeBuoy, Map, Megaphone, Package, Palette, Settings, ShieldCheck, Stethoscope, Store, User, Users, Wallet } satisfies Record<string, LucideIcon>;
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 

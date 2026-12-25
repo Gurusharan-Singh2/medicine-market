@@ -1,4 +1,4 @@
-import { CategoryIcon } from "@/components/shop/icons";
+import { CategoryArt, CategoryTile } from "@/components/shop/category-tile";
 import { categoryTree } from "@medical/core";
 import Link from "next/link";
 
@@ -9,14 +9,9 @@ export default async function Categories() {
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold">Shop by category</h1>
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+      <div className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-5 lg:grid-cols-7">
         {top.map((c) => (
-          <Link key={c.id} href={`/medicines/category/${c.slug}`} className="flex flex-col items-center gap-2 rounded-card border border-line bg-white p-3 text-center shadow-card">
-            <span className="grid size-14 place-items-center rounded-2xl" style={{ background: c.color }}>
-              <CategoryIcon name={c.icon} className="size-7 text-ink-2" />
-            </span>
-            <span className="text-xs font-semibold leading-tight">{c.name}</span>
-          </Link>
+          <CategoryTile key={c.id} category={c} />
         ))}
       </div>
       {top.filter((c) => childrenOf(c.id).length).map((c) => (
@@ -24,8 +19,8 @@ export default async function Categories() {
           <h2 className="mb-2 font-bold">{c.name}</h2>
           <div className="flex flex-wrap gap-2">
             {childrenOf(c.id).map((s) => (
-              <Link key={s.id} href={`/medicines/category/${s.slug}`} className="flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-sm">
-                <CategoryIcon name={s.icon} className="size-4 text-ink-2" /> {s.name}
+              <Link key={s.id} href={`/medicines/category/${s.slug}`} className="flex items-center gap-2 rounded-full border border-line bg-white py-1.5 pl-1.5 pr-3.5 text-sm">
+                <CategoryArt category={s} className="size-8 rounded-full" /> {s.name}
               </Link>
             ))}
           </div>

@@ -4,7 +4,7 @@
  * 2026-12: Serviceable PIN codes (delivery is allowed only to active PIN codes; manage them in Admin → PIN codes).
  */
 import { and, eq, sql } from "drizzle-orm";
-import { brands, categories, cities, closeDb, compositions, db, inventoryBatches, products, servicePincodes, vendorInventory, vendorLicences, vendors, zones } from "./index";
+import { banners, brands, categories, cities, closeDb, compositions, db, inventoryBatches, products, servicePincodes, vendorInventory, vendorLicences, vendors, zones } from "./index";
 
 const PARENT = { name: "Sexual Wellness", slug: "sexual-wellness", icon: "heart-handshake", color: "#fdeef6", sortOrder: 9 };
 const SUBS = [
@@ -107,7 +107,17 @@ async function main() {
   console.log(`patch: sexual wellness ready (${added} new products, ${retail.length} pharmacies stocked)`);
 }
 
+/** The "Sexual wellness" slide used to be written into the home page; it is now an ordinary banner, editable in Admin. */
+async function patchBanners() {
+  const href = "/medicines/category/sexual-wellness";
+  const [ex] = await db.select({ id: banners.id }).from(banners).where(eq(banners.href, href)).limit(1);
+  if (ex) return;
+  await db.insert(banners).values({ title: "Sexual wellness", subtitle: "Condoms, lubricants, pregnancy tests & intimate care", cta: "Explore", href, tone: "pink", sortOrder: 4 });
+  console.log("patch: sexual wellness banner added");
+}
+
 patchPincodes()
+  .then(patchBanners)
   .then(main)
   .catch((e) => {
     console.error(e);

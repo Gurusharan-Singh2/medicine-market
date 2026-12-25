@@ -1,4 +1,4 @@
-import { Badge, Card } from "@/components/ui";
+import { ArticleCard } from "@/components/shop/health-cards";
 import { fmtDate } from "@/lib/utils";
 import { listPosts } from "@medical/core";
 import { blogCategories, db } from "@medical/database";
@@ -17,16 +17,7 @@ export default async function Wellness({ searchParams }: { searchParams: Promise
         {cats.map((c) => <Link key={c.id} href={`/wellness?category=${c.slug}`} className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold ${category === c.slug ? "border-brand-500 bg-brand-50" : "border-line bg-white"}`}>{c.name}</Link>)}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {posts.map((p) => (
-          <Link key={p.id} href={`/wellness/${p.slug}`}>
-            <Card className="h-full p-4">
-              <Badge tone="green">{p.category}</Badge>
-              <h2 className="mt-2 font-semibold">{p.title}</h2>
-              <p className="mt-1 line-clamp-3 text-sm text-ink-3">{p.excerpt}</p>
-              <p className="mt-2 text-xs text-ink-3">{fmtDate(p.publishAt ?? p.createdAt, false)} · Reviewed by {p.reviewerName}</p>
-            </Card>
-          </Link>
-        ))}
+        {posts.map((p) => <ArticleCard key={p.id} post={p} meta={`${fmtDate(p.publishAt ?? p.createdAt, false)} · Reviewed by ${p.reviewerName}`} />)}
       </div>
     </div>
   );

@@ -1,82 +1,131 @@
-import { HeaderCart } from "@/components/client/nav";
+import { HeaderCart, HeaderNav } from "@/components/client/nav";
+import { HeaderShell } from "@/components/client/header-shell";
 import { LocationButton } from "@/components/client/location-picker";
 import { SearchBar } from "@/components/client/search-bar";
 import { currentUser } from "@/lib/api";
 import { getLocation } from "@/lib/location";
-import { BRAND } from "@/lib/utils";
-import { checkServiceability } from "@medical/core";
-import { HeartPulse, User } from "lucide-react";
+import { getActiveTheme } from "@/lib/storefront";
+import { BRAND, cn, inr } from "@/lib/utils";
+import { checkServiceability, getSetting } from "@medical/core";
+import { ArrowRight, HeartPulse, User } from "lucide-react";
 import Link from "next/link";
 
-export async function SiteHeader() {
-  const [loc, user] = await Promise.all([getLocation(), currentUser()]);
-  const svc = loc ? await checkServiceability(loc).catch(() => null) : null;
-  const state = loc ? { label: loc.label, serviceable: !!svc?.serviceable, etaMins: svc?.etaMins, reason: svc?.reason, blocked: svc?.code === "pincode" } : null;
+function Logo({ className }: { className?: string }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur" style={{ paddingTop: "var(--safe-top)" }}>
-      <div className="site-container flex items-center gap-3 py-2.5 md:gap-6">
-        <Link href="/" className="hidden items-center gap-1.5 md:flex" aria-label={`${BRAND} home`}>
-          <span className="grid size-9 place-items-center rounded-xl bg-brand-500 text-white">
-            <HeartPulse className="size-5" />
-          </span>
-          <span className="text-lg font-extrabold tracking-tight text-brand-700">{BRAND}</span>
-        </Link>
-        <div className="min-w-0 flex-1 md:flex-none md:border-l md:border-line md:pl-6">
-          <LocationButton initial={state} loggedIn={!!user} />
-        </div>
-        <div className="hidden flex-1 md:block">
-          <SearchBar />
-        </div>
-        <Link href={user ? "/account" : "/login"} className="grid size-10 place-items-center rounded-full bg-bg-2 md:size-auto md:bg-transparent md:px-2 md:text-sm md:font-medium" aria-label="Account">
-          <User className="size-5 md:hidden" />
-          <span className="hidden md:inline">{user ? (user.name?.split(" ")[0] ?? "Account") : "Login"}</span>
-        </Link>
-        <HeaderCart />
-      </div>
-      <nav className="site-container hidden gap-6 pb-2 text-sm font-medium text-ink-2 md:flex" aria-label="Services">
-        <Link href="/medicines" className="hover:text-brand-600">Medicines</Link>
-        <Link href="/lab-tests" className="hover:text-brand-600">Lab Tests</Link>
-        <Link href="/health-packages" className="hover:text-brand-600">Health Packages</Link>
-        <Link href="/doctors" className="hover:text-brand-600">Find Doctors</Link>
-        <Link href="/wellness" className="hover:text-brand-600">Wellness</Link>
-        <Link href="/prescriptions/upload" className="hover:text-brand-600">Upload Prescription</Link>
-      </nav>
-      <div className="px-4 pb-2.5 md:hidden">
-        <SearchBar />
-      </div>
-    </header>
+    <span className={cn("grid size-10 shrink-0 place-items-center rounded-[14px] bg-gradient-to-br from-[#2bb26d] to-brand-700 text-white", className)}>
+      <HeartPulse className="size-[22px]" aria-hidden />
+    </span>
   );
 }
 
+/**
+ * Height matters: the category sidebar and filter bar stick just below this header
+ * (top-[118px] on phones, top-[106px] from tablets up), so keep it within those values.
+ */
+export async function SiteHeader() {
+  const [loc, user, { theme, preview }, checkout] = await Promise.all([getLocation(), currentUser(), getActiveTheme(), getSetting("checkout")]);
+  const svc = loc ? await checkServiceability(loc).catch(() => null) : null;
+  const state = loc ? { label: loc.label, serviceable: !!svc?.serviceable, etaMins: svc?.etaMins, reason: svc?.reason, blocked: svc?.code === "pincode" } : null;
+  const name = user?.name?.split(" ")[0];
+  const freeAbove = checkout.deliveryFee.freeAbove;
+  const auto = freeAbove > 0 ? { title: `Free delivery on orders above ${inr(freeAbove)}`, text: "" } : null;
+  const notice = theme?.notice.enabled ? (theme.notice.title ? theme.notice : auto) : null;
+  return (
+    <HeaderShell theme={theme && { from: theme.colors.from }} notice={notice && { title: notice.title, text: notice.text }}>
+      {preview && theme && (
+        <div className="flex items-center justify-center gap-3 bg-ink px-4 py-1.5 text-xs font-semibold text-white">
+          Preview: {theme.name} (only you can see this)
+          <a href="/api/v1/admin/theme-preview" className="underline">Stop</a>
+        </div>
+      )}
+      <div className="site-container flex items-center gap-2.5 py-2 md:h-16 md:gap-3 md:py-0 lg:gap-5">
+        <Link href="/" className="flex shrink-0 items-center gap-2" aria-label={`${BRAND} home`}>
+          <Logo />
+          <span className="hidden text-xl font-extrabold tracking-tight text-brand-700 lg:inline">{BRAND}</span>
+        </Link>
+        <div className="min-w-0 flex-1 md:max-w-[210px] md:flex-none md:rounded-2xl md:bg-bg-2 md:px-3.5 md:py-2 md:transition-colors md:hover:bg-brand-50 xl:max-w-[260px]">
+          <LocationButton initial={state} loggedIn={!!user} />
+        </div>
+        <div className="hidden min-w-0 flex-1 md:block">
+          <SearchBar />
+        </div>
+        <Link href={user ? "/account" : "/login"} className="flex size-10 shrink-0 items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold transition-colors md:size-11 md:bg-bg-2 md:hover:bg-brand-50 lg:w-auto lg:bg-transparent lg:pl-1 lg:pr-3" aria-label={user ? "Account" : "Login"}>
+          <span className="grid place-items-center rounded-full lg:size-9 lg:bg-brand-50 lg:text-brand-700">
+            {name ? <span className="text-[15px] font-bold uppercase text-brand-700">{name[0]}</span> : <User className="size-5" aria-hidden />}
+          </span>
+          <span className="hidden max-w-24 truncate lg:inline">{user ? (name ?? "Account") : "Login"}</span>
+        </Link>
+        <HeaderCart />
+      </div>
+      <HeaderNav />
+      <div className="px-4 pb-2.5 md:hidden">
+        <SearchBar />
+      </div>
+    </HeaderShell>
+  );
+}
+
+const PARTNER_CARDS = [
+  { title: "Own a pharmacy?", body: "Register your store and take orders from customers near you.", cta: "Register now", href: "/vendor/register", art: "pharmacy", card: "bg-[#d5eee0]", panel: "bg-[#b4dfc6]", text: "text-[#0d4a2b]", button: "bg-[#0d4a2b]" },
+  { title: "Deliver with us", body: "Become a delivery partner and deliver medicines in your area.", cta: "Join now", href: "/delivery-partner/register", art: "delivery", card: "bg-[#fff0cc]", panel: "bg-[#ffdf94]", text: "text-[#5f3a05]", button: "bg-[#5f3a05]" },
+];
+
+const FOOTER_LINKS: { title: string; links: [label: string, href: string][] }[] = [
+  { title: "Services", links: [["Medicines", "/medicines"], ["Lab tests", "/lab-tests"], ["Health packages", "/health-packages"], ["Doctors", "/doctors"], ["Upload prescription", "/prescriptions/upload"], ["Wellness", "/wellness"]] },
+  { title: "Your account", links: [["My account", "/account"], ["Orders", "/account/orders"], ["Lab bookings", "/account/lab-bookings"], ["Appointments", "/account/appointments"], ["Prescriptions", "/account/prescriptions"]] },
+  { title: "Partners", links: [["Register your pharmacy", "/vendor/register"], ["Become a delivery partner", "/delivery-partner/register"], ["Lab partner login", "/lab-partner"], ["Doctor login", "/doctor"]] },
+  { title: "Policies (drafts)", links: [["Privacy policy", "/legal/privacy-policy"], ["Terms", "/legal/terms"], ["Refunds & cancellation", "/legal/refund-policy"], ["Prescription policy", "/legal/prescription-policy"], ["Grievance redressal", "/legal/grievance"]] },
+];
+
 export function SiteFooter() {
   return (
-    <footer className="mt-10 border-t border-line bg-white pb-24 md:pb-6">
-      <div className="site-container grid gap-6 py-8 text-sm text-ink-2 sm:grid-cols-4">
-        <div>
-          <div className="font-extrabold text-brand-700">{BRAND}</div>
-          <p className="mt-2 text-xs text-ink-3">Development build with fictional demo data. Medicines are dispensed only by licensed retail pharmacies; prescription medicines require a verified prescription.</p>
+    <footer className="mt-10 rounded-t-3xl bg-[#e3f4ea] pb-24 md:rounded-t-[40px] md:pb-0">
+      <div className="site-container pt-6 md:pt-10">
+        <div className="grid gap-3 md:grid-cols-2">
+          {PARTNER_CARDS.map((p) => (
+            <Link key={p.href} href={p.href} className={cn("group relative flex min-h-44 overflow-hidden rounded-2xl transition duration-200 hover:-translate-y-0.5 hover:shadow-pop active:scale-[0.985]", p.card, p.text)}>
+              <span className={cn("absolute inset-y-0 right-0 w-[46%] rounded-tl-[45%_100%]", p.panel)} aria-hidden />
+              {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimise */}
+              <img src={`/health/partners/${p.art}.svg`} alt="" width={250} height={180} loading="lazy" decoding="async" className="absolute bottom-2 right-2 w-[42%] max-w-[230px] transition-transform duration-300 group-hover:scale-105" />
+              <div className="relative flex w-[56%] flex-col items-start p-4 md:p-6">
+                <h2 className="text-lg font-extrabold leading-tight tracking-tight md:text-xl">{p.title}</h2>
+                <p className="mb-3 mt-1.5 text-[13px] leading-snug opacity-85 md:text-sm">{p.body}</p>
+                <span className={cn("mt-auto flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-semibold text-white", p.button)}>
+                  {p.cta} <ArrowRight className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                </span>
+              </div>
+            </Link>
+          ))}
         </div>
-        <div className="space-y-1.5">
-          <div className="font-semibold text-ink">Services</div>
-          <Link className="block" href="/medicines">Medicines</Link>
-          <Link className="block" href="/lab-tests">Lab tests</Link>
-          <Link className="block" href="/doctors">Doctors</Link>
-          <Link className="block" href="/wellness">Wellness</Link>
+
+        <div className="grid gap-8 py-8 md:py-12 lg:grid-cols-[1.1fr_2.6fr] lg:gap-14">
+          <div>
+            <Link href="/" className="inline-flex items-center gap-2" aria-label={`${BRAND} home`}>
+              <Logo />
+              <span className="text-xl font-extrabold tracking-tight text-brand-700">{BRAND}</span>
+            </Link>
+            <p className="mt-3 max-w-md text-[13px] leading-relaxed text-ink-2">Medicines are dispensed only by licensed retail pharmacies. Prescription medicines require a verified prescription.</p>
+            <div className="mt-4 text-xs font-semibold text-ink-2">Ways to pay</div>
+            <ul className="mt-2 flex flex-wrap gap-1.5">
+              {["UPI", "Cards", "Net banking", "Cash on delivery"].map((m) => <li key={m} className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold">{m}</li>)}
+            </ul>
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-7 md:grid-cols-4">
+            {FOOTER_LINKS.map((c) => (
+              <nav key={c.title} aria-label={c.title}>
+                <h2 className="mb-1.5 text-sm font-bold">{c.title}</h2>
+                <ul className="text-sm text-ink-2">
+                  {c.links.map(([label, href]) => <li key={href}><Link href={href} className="block py-1.5 transition-colors hover:text-brand-700 hover:underline">{label}</Link></li>)}
+                </ul>
+              </nav>
+            ))}
+          </div>
         </div>
-        <div className="space-y-1.5">
-          <div className="font-semibold text-ink">Partners</div>
-          <Link className="block" href="/vendor/register">Register your pharmacy</Link>
-          <Link className="block" href="/delivery-partner/register">Become a delivery partner</Link>
-          <Link className="block" href="/lab-partner">Lab partner login</Link>
-          <Link className="block" href="/doctor">Doctor login</Link>
-        </div>
-        <div className="space-y-1.5">
-          <div className="font-semibold text-ink">Policies (drafts)</div>
-          <Link className="block" href="/legal/privacy-policy">Privacy policy</Link>
-          <Link className="block" href="/legal/terms">Terms</Link>
-          <Link className="block" href="/legal/refund-policy">Refunds & cancellation</Link>
-          <Link className="block" href="/legal/prescription-policy">Prescription policy</Link>
-          <Link className="block" href="/legal/grievance">Grievance redressal</Link>
+      </div>
+      <div className="border-t border-[#c5e2d1]">
+        <div className="site-container flex flex-col gap-1 py-4 text-xs text-ink-2 md:flex-row md:justify-between">
+          <span>© {new Date().getFullYear()} {BRAND}</span>
+          <span>Development build with fictional demo data.</span>
         </div>
       </div>
     </footer>

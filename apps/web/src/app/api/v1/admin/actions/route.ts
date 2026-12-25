@@ -1,10 +1,10 @@
 import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
-  AppError, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, expireVendorOffer, forbidden, notFound,
+  AppError, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, STOREFRONT_KEYS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
-import { blogPostSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema } from "@medical/validation";
+import { blogPostSchema, categorySchema, homeSchema, imagePath, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, storefrontSchema, toneSchema } from "@medical/validation";
 import {
   banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users,
   servicePincodes, vendorAssignments, vendorLicences, vendors, zones,
@@ -15,6 +15,15 @@ import { z, type ZodType } from "zod";
 const id = z.number().int().positive();
 const kyc = z.enum(["approved", "rejected", "suspended", "pending"]);
 const money = (n: number | null | undefined) => (n === null || n === undefined ? null : n.toFixed(2));
+
+/** Saves or clears (empty url) one picture override. */
+async function setImage(key: string, url: string) {
+  clearSettingsCache();
+  const images = { ...(await getSetting("images")) };
+  if (url) images[key] = url;
+  else delete images[key];
+  await setSetting("images", images);
+}
 
 type Handler<S extends ZodType> = { perm: Permission; schema: S; run: (b: z.infer<S>, actor: { id: number; role: "admin" | "support" }) => Promise<unknown> };
 const h = <S extends ZodType>(perm: Permission, schema: S, run: Handler<S>["run"]): Handler<S> => ({ perm, schema, run });
@@ -87,7 +96,7 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     }
     return calculatePayout(rule, { pickupKm: b.pickupKm, dropKm: b.dropKm, orderValue: b.orderValue, waitingMins: b.waitingMins, at: b.at ? new Date(b.at) : new Date(), badWeather: b.badWeather, tip: b.tip });
   }),
-  "setting.update": h("settings.manage", z.object({ key: z.enum(Object.keys(DEFAULT_SETTINGS) as [keyof AppSettings, ...(keyof AppSettings)[]]), value: z.record(z.string(), z.unknown()) }), async (b) => {
+  "setting.update": h("settings.manage", z.object({ key: z.enum(Object.keys(DEFAULT_SETTINGS) as [keyof AppSettings, ...(keyof AppSettings)[]]).refine((k) => !STOREFRONT_KEYS.some((s) => s === k), "Edit this in Home page & themes"), value: z.record(z.string(), z.unknown()) }), async (b) => {
     const merged = { ...(DEFAULT_SETTINGS[b.key] as object), ...b.value } as AppSettings[typeof b.key];
     await setSetting(b.key, merged);
     clearSettingsCache();
@@ -112,10 +121,47 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     const v = { description: b.description, type: b.type, value: b.value.toFixed(2), maxDiscount: money(b.maxDiscount), minOrder: b.minOrder.toFixed(2), usageLimit: b.usageLimit ?? null, active: b.active };
     await db.insert(coupons).values({ code: b.code, ...v }).onDuplicateKeyUpdate({ set: v });
   }),
-  "banner.upsert": h("coupons.manage", z.object({ id: id.optional(), title: z.string().max(120), subtitle: z.string().max(200).optional(), cta: z.string().max(40).optional(), href: z.string().regex(/^\/[a-z0-9/_-]*$/i), tone: z.enum(["green", "teal", "blue"]), sortOrder: z.number().int(), active: z.boolean() }), async (b) => {
+  "banner.upsert": h("coupons.manage", z.object({ id: id.optional(), title: z.string().max(120), subtitle: z.string().max(200).optional(), cta: z.string().max(40).optional(), href: sitePath, tone: toneSchema, sortOrder: z.number().int(), active: z.boolean(), image: imagePath.optional() }), async (b) => {
     const v = { title: b.title, subtitle: b.subtitle ?? null, cta: b.cta ?? null, href: b.href, tone: b.tone, sortOrder: b.sortOrder, active: b.active };
-    if (b.id) await db.update(banners).set(v).where(eq(banners.id, b.id));
-    else await db.insert(banners).values(v);
+    let bannerId = b.id;
+    if (bannerId) await db.update(banners).set(v).where(eq(banners.id, bannerId));
+    else bannerId = (await db.insert(banners).values(v))[0].insertId;
+    if (b.image !== undefined) await setImage(`banner:${bannerId}`, b.image);
+    return { id: bannerId };
+  }),
+  "banner.delete": h("coupons.manage", z.object({ id }), async (b) => {
+    await db.delete(banners).where(eq(banners.id, b.id));
+    await setImage(`banner:${b.id}`, "");
+  }),
+  "storefront.save": h("coupons.manage", storefrontSchema, async (b) => {
+    await setSetting("storefront", b);
+  }),
+  "home.save": h("coupons.manage", homeSchema, async (b) => {
+    await setSetting("home", b);
+  }),
+  "image.set": h("coupons.manage", z.object({ key: z.string().regex(/^(lab|specialty|article|package|offer):[a-z0-9-]{1,160}$/), url: imagePath }), async (b) => setImage(b.key, b.url)),
+  "category.save": h("catalog.manage", categorySchema, async (b) => {
+    if (b.parentId && b.parentId === b.id) throw badRequest("A category cannot be its own parent");
+    const v = { name: b.name, color: b.color, sortOrder: b.sortOrder, parentId: b.parentId };
+    let slug = b.slug;
+    if (b.id) {
+      // The address of an existing category never changes, so links and search results keep working.
+      const [c] = await db.select({ slug: categories.slug }).from(categories).where(eq(categories.id, b.id)).limit(1);
+      if (!c) throw notFound();
+      slug = c.slug;
+      await db.update(categories).set(v).where(eq(categories.id, b.id));
+    } else {
+      const [dup] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
+      if (dup) throw conflict("A category with this address already exists");
+      await db.insert(categories).values({ ...v, slug, icon: "pill" });
+    }
+    await setImage(`category:${slug}`, b.image);
+    await invalidate("categories");
+  }),
+  "post.cover": h("cms.write", z.object({ postId: id, imageUrl: imagePath }), async (b) => {
+    // Only the picture changes, so the article keeps its review status.
+    await db.update(blogPosts).set({ imageUrl: b.imageUrl || null }).where(eq(blogPosts.id, b.postId));
+    await invalidate("posts");
   }),
   "post.save": h("cms.write", blogPostSchema.extend({ id: id.optional() }), async (b, a) => {
     const v = { title: b.title, slug: b.slug, excerpt: b.excerpt, body: cleanHtml(b.body), categoryId: b.categoryId, tags: b.tags ?? null, imageUrl: b.imageUrl || null, authorName: b.authorName, seoTitle: b.seoTitle ?? null, seoDescription: b.seoDescription ?? null, publishAt: b.publishAt ? new Date(b.publishAt) : null, isDemo: false };

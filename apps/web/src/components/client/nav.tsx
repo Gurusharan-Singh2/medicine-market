@@ -55,8 +55,40 @@ export function CartPill({ total }: { total?: string }) {
 export function HeaderCart() {
   const { count } = useCart();
   return (
-    <Link href="/cart" onClick={(e) => { e.preventDefault(); openCart(); }} className="relative hidden items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white md:flex">
-      <ShoppingCart className="size-4" /> {count ? `${count} item${count > 1 ? "s" : ""}` : "My Cart"}
+    <Link href="/cart" onClick={(e) => { e.preventDefault(); openCart(); }} className="hidden h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 active:scale-95 md:flex lg:px-5">
+      <ShoppingCart className="size-[18px]" aria-hidden /> {count ? `${count} item${count > 1 ? "s" : ""}` : "My Cart"}
     </Link>
+  );
+}
+
+const SECTIONS = [
+  { href: "/medicines", label: "Medicines", art: "/health/services/medicines.svg", match: ["/medicines", "/medicine/", "/categories"] },
+  { href: "/lab-tests", label: "Lab Tests", art: "/health/labs/blood.svg", match: ["/lab-tests"] },
+  { href: "/health-packages", label: "Health Packages", art: "/categories/heart-care.svg", match: ["/health-packages"] },
+  { href: "/doctors", label: "Find Doctors", art: "/health/doctors/general-physician.svg", match: ["/doctor"] },
+  { href: "/wellness", label: "Wellness", art: "/categories/ayurveda.svg", match: ["/wellness"] },
+  { href: "/prescriptions/upload", label: "Upload Prescription", art: "/health/services/upload-rx.svg", match: ["/prescriptions"] },
+];
+
+/** Second header row on tablets and desktops: one link per section, with the current one highlighted. */
+export function HeaderNav() {
+  const path = usePathname();
+  return (
+    <nav className="hidden bg-[#edf8f1] md:block" aria-label="Services">
+      <ul className="site-container no-scrollbar flex h-10 items-center gap-0.5 overflow-x-auto lg:gap-2">
+        {SECTIONS.map((s) => {
+          const active = s.match.some((m) => path.startsWith(m));
+          return (
+            <li key={s.href} className="shrink-0">
+              <Link href={s.href} aria-current={active ? "page" : undefined} className={cn("flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[13px] font-semibold transition-colors lg:px-3 lg:text-sm", active ? "bg-brand-600 text-white" : "text-ink-2 hover:bg-white hover:text-ink")}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimise */}
+                <img src={s.art} alt="" width={24} height={24} className={cn("hidden size-6 lg:block", active && "rounded-full bg-white p-0.5")} />
+                {s.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }

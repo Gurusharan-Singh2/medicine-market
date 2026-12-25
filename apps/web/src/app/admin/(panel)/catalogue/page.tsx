@@ -2,17 +2,20 @@ import { ActionButton } from "@/components/portal/action-button";
 import { Badge, Card, Table, Td } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { inr } from "@/lib/utils";
+import { getSetting, imageFor } from "@medical/core";
 import { categories, compositions, db, products } from "@medical/database";
 import { asc, eq, like, or } from "drizzle-orm";
+import { CategoryManager } from "./category-manager";
 
 const A = "/api/v1/admin/actions";
 
 export default async function Catalogue({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   await requireUser({ roles: ["admin"], permission: "catalog.manage" });
   const q = (await searchParams).q ?? "";
-  const [rows, cats] = await Promise.all([
+  const [rows, cats, images] = await Promise.all([
     db.select({ p: products, cat: categories.name, comp: compositions.name }).from(products).innerJoin(categories, eq(categories.id, products.categoryId)).leftJoin(compositions, eq(compositions.id, products.compositionId)).where(q ? or(like(products.name, `%${q}%`), like(compositions.name, `%${q}%`)) : undefined).orderBy(asc(products.name)).limit(60),
     db.select().from(categories).orderBy(asc(categories.sortOrder)),
+    getSetting("images"),
   ]);
   return (
     <div className="space-y-4">
@@ -35,10 +38,7 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
         ))}
       </Table>
       <Card className="p-4">
-        <h2 className="mb-2 text-sm font-bold">Categories & commission</h2>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {cats.map((c) => <div key={c.id} className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-sm"><span>{c.name}</span><span className="text-xs text-ink-3">{c.commissionPct ? `${c.commissionPct}%` : "default"}</span></div>)}
-        </div>
+        <CategoryManager rows={cats.map((c) => ({ id: c.id, name: c.name, slug: c.slug, color: c.color, sortOrder: c.sortOrder, parentId: c.parentId, image: images[`category:${c.slug}`] ?? "", fallback: imageFor({}, `category:${c.slug}`), commission: c.commissionPct }))} />
       </Card>
     </div>
   );

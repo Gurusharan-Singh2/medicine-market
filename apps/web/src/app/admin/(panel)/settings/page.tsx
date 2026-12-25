@@ -1,11 +1,13 @@
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/session";
-import { getSetting, DEFAULT_SETTINGS, type AppSettings } from "@medical/core";
+import { getSetting, type AppSettings, type STOREFRONT_KEYS } from "@medical/core";
 import { cities, db, servicePincodes, zones } from "@medical/database";
 import { asc } from "drizzle-orm";
 import { PincodeManager, SettingEditor, ZoneEditor } from "./editors";
 
-const LABELS: Record<keyof AppSettings, string> = {
+type EditableKey = Exclude<keyof AppSettings, (typeof STOREFRONT_KEYS)[number]>;
+
+const LABELS: Record<EditableKey, string> = {
   service: "Serviceability (global max radius km, timezone)",
   assignment: "Order assignment (vendor accept / partner offer seconds, attempts, ranking weights)",
   checkout: "Customer charges (delivery fee, platform fee, small cart charge: fee ₹ when items total is below ₹)",
@@ -19,7 +21,7 @@ const LABELS: Record<keyof AppSettings, string> = {
 
 export default async function Settings() {
   await requireUser({ roles: ["admin"], permission: "settings.manage" });
-  const keys = Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[];
+  const keys = Object.keys(LABELS) as EditableKey[]; // themes and home page have their own editor
   const values = await Promise.all(keys.map((k) => getSetting(k)));
   const [cs, zs, pins] = await Promise.all([db.select().from(cities), db.select().from(zones), db.select().from(servicePincodes).orderBy(asc(servicePincodes.pincode))]);
   return (

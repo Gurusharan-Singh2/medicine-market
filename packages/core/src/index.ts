@@ -3,6 +3,7 @@ export * from "./money";
 export * from "./geo";
 export * from "./crypto";
 export * from "./rbac";
+export * from "./storefront";
 export * from "./settings";
 export * from "./redis";
 export * from "./queues";

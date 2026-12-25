@@ -1,5 +1,6 @@
 /**
- * Private file storage. Files live outside the public web root and are only served through
+ * File storage. Everything is private except kind "media" (storefront pictures uploaded by admins), which
+ * /api/v1/media serves to everyone. Files live outside the public web root and are only served through
  * authorised API routes. Uses S3-compatible object storage (Backblaze B2 / R2 / MinIO) when
  * S3_* env vars are set, falling back to local disk (STORAGE_DIR) in development.
  */
@@ -52,7 +53,7 @@ export function validateUpload(buf: Buffer, declaredMime: string): { ok: true; m
   return { ok: true, mime, ext: v.ext };
 }
 
-export async function saveFile(kind: "prescriptions" | "lab-reports" | "kyc" | "delivery-proof", buf: Buffer, ext: string): Promise<string> {
+export async function saveFile(kind: "prescriptions" | "lab-reports" | "kyc" | "delivery-proof" | "media", buf: Buffer, ext: string): Promise<string> {
   const now = new Date();
   const key = `${kind}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomToken(18)}.${ext}`;
   const s3 = s3Config();

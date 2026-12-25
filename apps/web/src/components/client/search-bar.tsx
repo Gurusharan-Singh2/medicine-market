@@ -58,7 +58,7 @@ export function SearchBar() {
           input.current?.blur();
         }}
       >
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-ink-2" />
+        <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-brand-600" />
         <input
           ref={input}
           value={q}
@@ -72,7 +72,7 @@ export function SearchBar() {
           }}
           placeholder={`Search "${HINTS[hint]}"`}
           enterKeyHint="search"
-          className="h-11 w-full rounded-xl border border-line bg-bg-2 pl-11 pr-10 text-[15px] focus:border-ink-3 focus:bg-white focus:outline-none"
+          className="h-11 w-full truncate rounded-full border border-transparent bg-white pl-11 pr-10 text-[15px] transition focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-100 md:bg-bg-2 md:hover:border-line"
           aria-label="Search medicines and health products"
         />
         {q && (

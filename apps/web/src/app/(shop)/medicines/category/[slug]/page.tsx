@@ -1,5 +1,5 @@
 import { Listing, type SP } from "@/components/shop/listing";
-import { CategoryIcon } from "@/components/shop/icons";
+import { CategoryArt } from "@/components/shop/category-tile";
 import { getLocation, servingVendorIds } from "@/lib/location";
 import { cn, inr, SITE_URL, BRAND } from "@/lib/utils";
 import { categoryTree, listProducts, resolveArea } from "@medical/core";
@@ -54,11 +54,9 @@ export default async function Category({ params, searchParams }: { params: Promi
                 const active = r.slug === slug;
                 return (
                   <li key={r.id}>
-                    <Link href={`/medicines/category/${r.slug}`} aria-current={active ? "page" : undefined} className={cn("relative flex flex-col items-center gap-1.5 px-1.5 py-3 text-center", active ? "bg-brand-50/60" : "hover:bg-bg-2")}>
+                    <Link href={`/medicines/category/${r.slug}`} aria-current={active ? "page" : undefined} className={cn("group relative flex flex-col items-center gap-1.5 px-1.5 py-3 text-center", active ? "bg-brand-50/60" : "hover:bg-bg-2")}>
                       {active && <span className="absolute inset-y-2 right-0 w-1 rounded-l bg-brand-600" />}
-                      <span className="grid size-12 place-items-center rounded-xl md:size-14" style={{ background: r.color }}>
-                        <CategoryIcon name={r.icon} className="size-6 text-ink-2" />
-                      </span>
+                      <CategoryArt category={r} className="size-14 rounded-xl md:size-16" />
                       <span className={cn("line-clamp-3 text-[11px] leading-tight md:text-xs", active ? "font-bold text-ink" : "text-ink-2")}>{r.name}</span>
                     </Link>
                   </li>

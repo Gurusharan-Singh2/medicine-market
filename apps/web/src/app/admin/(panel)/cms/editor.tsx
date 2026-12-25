@@ -1,6 +1,7 @@
 "use client";
 import { api } from "@/components/client/fetcher";
 import { useToast } from "@/components/client/toast";
+import { ImageField } from "@/components/portal/image-field";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { Bold, Heading2, Italic, Link2, List } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -11,7 +12,7 @@ export function PostEditor({ categories }: { categories: { id: number; name: str
   const toast = useToast();
   const router = useRouter();
   const ed = useRef<HTMLDivElement>(null);
-  const [f, setF] = useState({ title: "", slug: "", excerpt: "", categoryId: categories[0]?.id ?? 0, tags: "", authorName: "", seoTitle: "", seoDescription: "", publishAt: "" });
+  const [f, setF] = useState({ title: "", slug: "", excerpt: "", categoryId: categories[0]?.id ?? 0, tags: "", authorName: "", seoTitle: "", seoDescription: "", publishAt: "", imageUrl: "" });
   const cmd = (c: string, v?: string) => { document.execCommand(c, false, v); ed.current?.focus(); };
   return (
     <div className="space-y-3">
@@ -26,6 +27,7 @@ export function PostEditor({ categories }: { categories: { id: number; name: str
         <Field label="SEO title" className="sm:col-span-2"><Input value={f.seoTitle} onChange={(e) => setF({ ...f, seoTitle: e.target.value })} /></Field>
         <Field label="SEO description / excerpt" className="sm:col-span-2"><Textarea value={f.excerpt} onChange={(e) => setF({ ...f, excerpt: e.target.value, seoDescription: e.target.value })} /></Field>
       </div>
+      <ImageField label="Cover picture" value={f.imageUrl} onChange={(imageUrl) => setF({ ...f, imageUrl })} hint="Wide picture, about 1280 × 720. Without one, the topic picture is used." />
       <div className="rounded-xl border border-line">
         <div className="flex gap-1 border-b border-line p-1">
           {[[Bold, "bold"], [Italic, "italic"], [List, "insertUnorderedList"]].map(([I, c]) => { const Ic = I as typeof Bold; return <button key={c as string} type="button" onClick={() => cmd(c as string)} className="grid size-8 place-items-center rounded hover:bg-bg-2"><Ic className="size-4" /></button>; })}

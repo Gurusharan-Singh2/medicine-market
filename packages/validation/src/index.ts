@@ -159,6 +159,58 @@ export const payoutSimSchema = payoutRuleSchema.partial().extend({
   tip: z.coerce.number().min(0).optional(),
 });
 
+/* ---- storefront content (themes, home page, pictures) ---- */
+/** A picture on this site: a built-in file or an upload served by /api/v1/media. Empty means "use the default". */
+export const imagePath = z.string().regex(/^\/(?!\/)[\w./-]+\.(svg|png|jpe?g|webp)$/i, "Upload a picture").refine((v) => !v.includes(".."), "Invalid picture").or(z.literal(""));
+/** A page on this site, e.g. /medicines/category/heart-care?sort=discount */
+export const sitePath = z.string().max(200).regex(/^\/(?!\/)[\w/?=&%.,+-]*$/, "Links must start with / and point to a page on this site");
+const hex = z.string().regex(/^#[0-9a-f]{6}$/i, "Pick a colour");
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date");
+const slugId = z.string().regex(/^[a-z0-9-]{1,60}$/, "Use lowercase letters, digits and hyphens");
+export const toneSchema = z.enum(["green", "teal", "blue", "pink", "amber"]);
+
+export const themeSchema = z
+  .object({
+    id: slugId.refine((v) => v !== "auto" && v !== "off", "Choose another id"),
+    name: shortText(60),
+    enabled: z.boolean(),
+    startsOn: day,
+    endsOn: day,
+    colors: z.object({ from: hex, to: hex, card: hex, accent: hex }),
+    art: imagePath,
+    title: shortText(40),
+    subtitle: z.string().max(90),
+    cta: z.string().max(24),
+    href: sitePath,
+    notice: z.object({ enabled: z.boolean(), title: z.string().max(60), text: z.string().max(80) }),
+    showCoupons: z.boolean(),
+    tiles: z.array(z.object({ title: shortText(30), href: sitePath, image: imagePath, tag: z.string().max(24) })).max(5),
+    promo: z.object({ enabled: z.boolean(), title: z.string().max(50), text: z.string().max(90), cta: z.string().max(20), href: sitePath, image: imagePath }),
+  })
+  .refine((t) => t.startsOn <= t.endsOn, "The end date is before the start date");
+
+export const storefrontSchema = z
+  .object({ mode: z.string().max(60), themes: z.array(themeSchema).max(30) })
+  .refine((s) => new Set(s.themes.map((t) => t.id)).size === s.themes.length, "Two themes have the same id")
+  .refine((s) => s.mode === "auto" || s.mode === "off" || s.themes.some((t) => t.id === s.mode), "Choose a theme from the list");
+
+export const homeSchema = z.object({
+  sections: z
+    .array(z.object({ id: slugId, type: z.enum(["slider", "services", "categories", "topSelling", "products", "deals", "reorder", "frequent", "trust", "labTests", "packages", "doctors", "articles", "recent"]), title: z.string().max(60), sub: z.string().max(100), category: z.string().max(100), limit: z.number().int().min(1).max(24), enabled: z.boolean() }))
+    .max(40),
+  services: z.array(z.object({ label: shortText(20), sub: z.string().max(40), href: sitePath, image: imagePath, tone: toneSchema, enabled: z.boolean() })).max(4),
+});
+
+export const categorySchema = z.object({
+  id: id.optional(),
+  name: shortText(100),
+  slug: slugId,
+  color: hex,
+  sortOrder: z.number().int().min(0).max(9999),
+  parentId: id.nullable(),
+  image: imagePath,
+});
+
 export const blogPostSchema = z.object({
   title: shortText(200),
   slug: z.string().trim().regex(/^[a-z0-9-]{3,180}$/, "Lowercase letters, digits and hyphens"),
@@ -166,7 +218,7 @@ export const blogPostSchema = z.object({
   body: z.string().min(20).max(100000),
   categoryId: id,
   tags: z.string().max(255).optional(),
-  imageUrl: z.string().url().optional().or(z.literal("")),
+  imageUrl: imagePath.optional(),
   authorName: shortText(120),
   seoTitle: z.string().max(200).optional(),
   seoDescription: z.string().max(300).optional(),

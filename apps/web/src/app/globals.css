@@ -159,3 +159,17 @@ body {
     padding-inline: 0;
   }
 }
+
+/* Festival themes: colours come from Admin → Home page & themes as --theme-* CSS variables. */
+.theme-scallop {
+  background: radial-gradient(circle at 8px 0, #def3f0 7.5px, var(--theme-from) 8px) 0 0 / 16px 8px repeat-x;
+}
+@media (max-width: 767.98px) {
+  header[data-themed] {
+    background: var(--theme-from);
+  }
+  header[data-themed] [data-location],
+  header[data-themed] [data-location] * {
+    color: #fff;
+  }
+}

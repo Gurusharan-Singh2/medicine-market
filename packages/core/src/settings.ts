@@ -1,6 +1,7 @@
 import { db, settings } from "@medical/database";
 import { eq } from "drizzle-orm";
 import type { CheckoutConfig } from "./fees";
+import { DEFAULT_HOME, DEFAULT_THEMES, type HomeSettings, type StorefrontSettings } from "./storefront";
 
 export interface AppSettings {
   brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; grievanceOfficer: string };
@@ -20,7 +21,14 @@ export interface AppSettings {
   cod: { enabled: boolean; maxOrderValue: number };
   weather: { badWeather: boolean };
   retention: { prescriptionsDays: number; locationPingsDays: number; auditLogsDays: number };
+  /** Festival themes, home page layout and picture overrides: see storefront.ts. Edited in Admin → Home page & themes. */
+  storefront: StorefrontSettings;
+  home: HomeSettings;
+  images: Record<string, string>;
 }
+
+/** Keys with their own editor and strict validation; the generic settings editor must not write them. */
+export const STOREFRONT_KEYS = ["storefront", "home", "images"] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
@@ -56,6 +64,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cod: { enabled: true, maxOrderValue: 2000 },
   weather: { badWeather: false },
   retention: { prescriptionsDays: 1095, locationPingsDays: 90, auditLogsDays: 1825 },
+  storefront: { mode: "auto", themes: DEFAULT_THEMES },
+  home: DEFAULT_HOME,
+  images: {},
 };
 
 type Key = keyof AppSettings;
