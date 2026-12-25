@@ -1,0 +1,181 @@
+import { z } from "zod";
+
+export const phone = z.string().trim().regex(/^(\+?91)?[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number");
+export const email = z.string().trim().toLowerCase().email("Enter a valid email");
+export const latLng = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) });
+const id = z.coerce.number().int().positive();
+const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+const timeStr = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
+const shortText = (max: number) => z.string().trim().min(1).max(max);
+
+export const otpRequestSchema = z.object({ target: z.union([phone, email]) });
+export const otpVerifySchema = z.object({ target: z.union([phone, email]), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code") });
+export const passwordLoginSchema = z.object({ email, password: z.string().min(6).max(200), totp: z.string().regex(/^\d{6}$/).optional() });
+
+export const addressSchema = z.object({
+  label: z.string().trim().max(40).default("Home"),
+  recipientName: shortText(120),
+  phone,
+  line1: shortText(255),
+  line2: z.string().trim().max(255).optional().nullable(),
+  landmark: z.string().trim().max(120).optional().nullable(),
+  city: shortText(80),
+  pincode: z.string().regex(/^\d{6}$/, "Enter a 6-digit PIN code"),
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  isDefault: z.boolean().optional(),
+});
+
+export const cartItemSchema = z.object({ productId: id, qty: z.coerce.number().int().min(0).max(10) });
+export const cartSyncSchema = z.object({ items: z.array(cartItemSchema).max(50) });
+
+export const quoteSchema = z.object({
+  items: z.array(z.object({ productId: id, qty: z.coerce.number().int().min(1).max(10) })).max(50),
+  lat: z.coerce.number().optional(),
+  lng: z.coerce.number().optional(),
+  couponCode: z.string().trim().max(30).optional().nullable(),
+  tip: z.coerce.number().min(0).max(200).optional(),
+  donate: z.boolean().optional(),
+});
+
+export const placeOrderSchema = z.object({
+  addressId: id,
+  paymentMethod: z.enum(["upi", "card", "netbanking", "cod"]),
+  couponCode: z.string().trim().max(30).optional().nullable(),
+  prescriptionId: id.optional().nullable(),
+  tip: z.coerce.number().min(0).max(200).optional(),
+  donate: z.boolean().optional(),
+});
+
+export const rxReviewSchema = z.object({ action: z.enum(["approved", "rejected", "needs_clarity"]), reason: z.string().trim().max(500).optional() });
+export const vendorRespondSchema = z.object({ accept: z.boolean(), reason: z.string().trim().max(255).optional() });
+export const vendorStatusSchema = z.object({ status: z.enum(["preparing", "ready_for_pickup"]) });
+export const partnerRespondSchema = z.object({ accept: z.boolean(), reason: z.string().trim().max(255).optional() });
+export const partnerAdvanceSchema = z.object({
+  action: z.enum(["going_to_pickup", "arrived_at_pharmacy", "pickup", "arrived_at_customer", "deliver", "fail", "return_to_vendor"]),
+  otp: z.string().regex(/^\d{4,6}$/).optional(),
+  reason: z.string().trim().max(255).optional(),
+  proofNote: z.string().trim().max(255).optional(),
+});
+export const onlineSchema = z.object({ online: z.boolean(), lat: z.number().optional(), lng: z.number().optional() });
+
+export const inventoryUpdateSchema = z.object({
+  productId: id,
+  price: z.coerce.number().positive().max(100000),
+  stock: z.coerce.number().int().min(0).max(100000),
+  batchNo: z.string().trim().max(40).optional(),
+  expiry: dateStr.optional(),
+});
+
+export const vendorRegistrationSchema = z.object({
+  businessName: shortText(160),
+  ownerName: shortText(120),
+  phone,
+  email,
+  password: z.string().min(8).max(100),
+  address: shortText(255),
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  gstin: z.string().trim().regex(/^[0-9A-Z]{15}$/, "GSTIN must be 15 characters").optional().or(z.literal("")),
+  licenceType: z.enum(["retail", "wholesale"]),
+  drugLicenceNo: shortText(80),
+  licenceValidTo: dateStr,
+  pharmacistName: z.string().trim().max(120).optional(),
+  pharmacistRegNo: z.string().trim().max(80).optional(),
+  bankAccount: z.string().trim().regex(/^\d{9,18}$/, "Account number should be 9–18 digits"),
+  ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "Invalid IFSC"),
+  openTime: timeStr,
+  closeTime: timeStr,
+  serviceRadiusKm: z.coerce.number().min(1).max(10),
+});
+
+export const partnerRegistrationSchema = z.object({
+  name: shortText(120),
+  phone,
+  email,
+  password: z.string().min(8).max(100),
+  vehicleType: z.enum(["bicycle", "scooter", "motorcycle", "ev"]),
+  vehicleNo: z.string().trim().max(20).optional(),
+  drivingLicenceNo: z.string().trim().max(40).optional(),
+  upiOrAccount: z.string().trim().min(5).max(60),
+  emergencyContact: shortText(120),
+  zoneId: id.optional(),
+});
+
+export const labBookingSchema = z.object({
+  labId: id,
+  testId: id,
+  patientName: shortText(120),
+  patientAge: z.coerce.number().int().min(0).max(120),
+  patientGender: z.enum(["male", "female", "other"]),
+  mode: z.enum(["home", "visit"]),
+  slotDate: dateStr,
+  slotTime: timeStr,
+  addressId: id.optional().nullable(),
+  paymentMethod: z.enum(["upi", "card", "netbanking", "cod"]),
+});
+
+export const appointmentSchema = z.object({
+  doctorId: id,
+  date: dateStr,
+  time: timeStr,
+  patientName: shortText(120),
+  patientPhone: phone,
+  reason: z.string().trim().max(255).optional(),
+});
+
+export const payoutRuleSchema = z.object({
+  name: shortText(120),
+  cityId: id.optional().nullable(),
+  zoneId: id.optional().nullable(),
+  basePay: z.coerce.number().min(0),
+  includedKm: z.coerce.number().min(0),
+  perKm: z.coerce.number().min(0),
+  orderValuePct: z.coerce.number().min(0).max(100),
+  orderValueCap: z.coerce.number().min(0).optional().nullable(),
+  minPayout: z.coerce.number().min(0),
+  maxPayout: z.coerce.number().min(0).optional().nullable(),
+  peakMultiplier: z.coerce.number().min(1).max(5),
+  peakHours: z.array(z.object({ from: timeStr, to: timeStr })).optional().nullable(),
+  weekendBonus: z.coerce.number().min(0),
+  weatherBonus: z.coerce.number().min(0),
+  waitingFreeMins: z.coerce.number().int().min(0),
+  waitingPerMin: z.coerce.number().min(0),
+  cancellationComp: z.coerce.number().min(0),
+  returnComp: z.coerce.number().min(0),
+  distanceSlabs: z.array(z.object({ uptoKm: z.number().positive(), perKm: z.number().min(0) })).optional().nullable(),
+  orderValueSlabs: z.array(z.object({ minValue: z.number().min(0), bonus: z.number().min(0) })).optional().nullable(),
+  effectiveFrom: z.string().optional(),
+});
+
+export const payoutSimSchema = payoutRuleSchema.partial().extend({
+  ruleId: id.optional(),
+  pickupKm: z.coerce.number().min(0).max(50),
+  dropKm: z.coerce.number().min(0).max(50),
+  orderValue: z.coerce.number().min(0),
+  waitingMins: z.coerce.number().min(0).max(240).optional(),
+  at: z.string().optional(),
+  badWeather: z.boolean().optional(),
+  tip: z.coerce.number().min(0).optional(),
+});
+
+export const blogPostSchema = z.object({
+  title: shortText(200),
+  slug: z.string().trim().regex(/^[a-z0-9-]{3,180}$/, "Lowercase letters, digits and hyphens"),
+  excerpt: shortText(400),
+  body: z.string().min(20).max(100000),
+  categoryId: id,
+  tags: z.string().max(255).optional(),
+  imageUrl: z.string().url().optional().or(z.literal("")),
+  authorName: shortText(120),
+  seoTitle: z.string().max(200).optional(),
+  seoDescription: z.string().max(300).optional(),
+  publishAt: z.string().optional().nullable(),
+});
+
+export const ticketSchema = z.object({ category: z.enum(["order", "payment", "prescription", "lab", "doctor", "account", "other"]), subject: shortText(160), message: shortText(4000), orderId: id.optional().nullable() });
+
+export type AddressInput = z.infer<typeof addressSchema>;
+export type VendorRegistration = z.infer<typeof vendorRegistrationSchema>;
+export type PartnerRegistration = z.infer<typeof partnerRegistrationSchema>;
+export { z };

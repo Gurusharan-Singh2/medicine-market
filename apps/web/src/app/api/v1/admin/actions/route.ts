@@ -1,0 +1,152 @@
+import { route } from "@/lib/api";
+import { cleanHtml } from "@/lib/sanitize";
+import {
+  AppError, audit, badRequest, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, expireVendorOffer, forbidden, notFound,
+  refundOrder, reviewPrescription, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
+} from "@medical/core";
+import { blogPostSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema } from "@medical/validation";
+import {
+  banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users,
+  servicePincodes, vendorAssignments, vendorLicences, vendors, zones,
+} from "@medical/database";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { z, type ZodType } from "zod";
+
+const id = z.number().int().positive();
+const kyc = z.enum(["approved", "rejected", "suspended", "pending"]);
+const money = (n: number | null | undefined) => (n === null || n === undefined ? null : n.toFixed(2));
+
+type Handler<S extends ZodType> = { perm: Permission; schema: S; run: (b: z.infer<S>, actor: { id: number; role: "admin" | "support" }) => Promise<unknown> };
+const h = <S extends ZodType>(perm: Permission, schema: S, run: Handler<S>["run"]): Handler<S> => ({ perm, schema, run });
+
+/** Admin & support operations. Each action declares its permission; every call is audit-logged. */
+const ACTIONS: Record<string, Handler<ZodType>> = {
+  "vendor.kyc": h("vendors.verify", z.object({ vendorId: id, status: kyc, note: z.string().max(255).optional() }), async (b) => {
+    await db.update(vendors).set({ kycStatus: b.status, kycNote: b.note ?? null }).where(eq(vendors.id, b.vendorId));
+    if (b.status === "approved") await db.update(vendorLicences).set({ verified: true }).where(eq(vendorLicences.vendorId, b.vendorId));
+  }),
+  "vendor.commission": h("finance.settle", z.object({ vendorId: id, pct: z.number().min(0).max(50).nullable() }), async (b) => {
+    await db.update(vendors).set({ commissionPct: money(b.pct) }).where(eq(vendors.id, b.vendorId));
+  }),
+  "partner.kyc": h("partners.verify", z.object({ partnerId: id, status: kyc }), async (b) => {
+    await db.update(deliveryPartners).set({ kycStatus: b.status, ...(b.status !== "approved" ? { online: false } : {}) }).where(eq(deliveryPartners.id, b.partnerId));
+  }),
+  "lab.kyc": h("labs.verify", z.object({ labId: id, status: kyc }), async (b) => {
+    await db.update(laboratories).set({ kycStatus: b.status }).where(eq(laboratories.id, b.labId));
+  }),
+  "doctor.verify": h("doctors.verify", z.object({ doctorId: id, status: z.enum(["verified", "rejected", "pending"]), publish: z.boolean() }), async (b) => {
+    if (b.publish && b.status !== "verified") throw badRequest("Only verified profiles can be published");
+    await db.update(doctors).set({ verificationStatus: b.status, published: b.publish }).where(eq(doctors.id, b.doctorId));
+  }),
+  "rx.review": h("prescriptions.review", z.object({ prescriptionId: id, decision: rxReviewSchema.shape.action, reason: rxReviewSchema.shape.reason }), async (b, a) => reviewPrescription(a, b.prescriptionId, b.decision, b.reason)),
+  "order.cancel": h("orders.manage", z.object({ orderId: id, reason: z.string().min(3).max(200) }), async (b, a) => cancelOrder(a, b.orderId, b.reason)),
+  "order.refund": h("orders.manage", z.object({ orderId: id, amount: z.number().positive(), reason: z.string().min(3).max(200) }), async (b, a) => {
+    const [o] = await db.select({ total: orders.total }).from(orders).where(eq(orders.id, b.orderId)).limit(1);
+    if (!o) throw notFound();
+    if (b.amount > Number(o.total)) throw badRequest("Refund exceeds order total");
+    const r = await refundOrder(a, b.orderId, b.amount.toFixed(2), b.reason);
+    if (!r) throw badRequest("No captured online payment to refund (COD orders are refunded offline)");
+    return r;
+  }),
+  "order.reassign_vendor": h("orders.manage", z.object({ orderId: id }), async (b) => {
+    const [va] = await db.select().from(vendorAssignments).where(and(eq(vendorAssignments.orderId, b.orderId), eq(vendorAssignments.status, "offered"))).limit(1);
+    if (!va) throw conflict("No open pharmacy offer for this order");
+    await db.update(vendorAssignments).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(vendorAssignments.id, va.id));
+    await expireVendorOffer(va.id);
+  }),
+  "order.search_partner": h("orders.manage", z.object({ orderId: id }), async (b) => ({ assignmentId: await searchPartner(b.orderId) })),
+  "product.update": h("catalog.manage", z.object({ productId: id, restricted: z.boolean().optional(), active: z.boolean().optional(), verified: z.boolean().optional(), reviewer: z.string().max(120).optional() }), async (b) => {
+    await db.update(products).set({ ...(b.restricted !== undefined ? { restricted: b.restricted } : {}), ...(b.active !== undefined ? { active: b.active } : {}), ...(b.verified !== undefined ? { verified: b.verified, reviewedBy: b.verified ? (b.reviewer ?? "Admin") : null, reviewedAt: b.verified ? new Date() : null } : {}) }).where(eq(products.id, b.productId));
+  }),
+  "category.commission": h("finance.settle", z.object({ categoryId: id, pct: z.number().min(0).max(50).nullable() }), async (b) => {
+    await db.update(categories).set({ commissionPct: money(b.pct) }).where(eq(categories.id, b.categoryId));
+  }),
+  "payout.create": h("payouts.configure", payoutRuleSchema, async (b, a) => {
+    // New version: close the currently active rule with the same scope; past assignments keep their snapshot.
+    const scope = and(b.cityId ? eq(payoutRules.cityId, b.cityId) : isNull(payoutRules.cityId), b.zoneId ? eq(payoutRules.zoneId, b.zoneId) : isNull(payoutRules.zoneId), eq(payoutRules.active, true));
+    const [prev] = await db.select().from(payoutRules).where(scope).orderBy(desc(payoutRules.version)).limit(1);
+    const from = b.effectiveFrom ? new Date(b.effectiveFrom) : new Date();
+    if (prev) await db.update(payoutRules).set({ effectiveTo: from }).where(eq(payoutRules.id, prev.id));
+    const [r] = await db.insert(payoutRules).values({
+      name: b.name, cityId: b.cityId ?? null, zoneId: b.zoneId ?? null, version: (prev?.version ?? 0) + 1, basePay: b.basePay.toFixed(2), includedKm: b.includedKm.toFixed(2), perKm: b.perKm.toFixed(2),
+      distanceSlabs: b.distanceSlabs ?? null, orderValuePct: b.orderValuePct.toFixed(2), orderValueCap: money(b.orderValueCap), orderValueSlabs: b.orderValueSlabs ?? null, minPayout: b.minPayout.toFixed(2),
+      maxPayout: money(b.maxPayout), peakMultiplier: b.peakMultiplier.toFixed(2), peakHours: b.peakHours ?? null, weekendBonus: b.weekendBonus.toFixed(2), weatherBonus: b.weatherBonus.toFixed(2),
+      waitingFreeMins: b.waitingFreeMins, waitingPerMin: b.waitingPerMin.toFixed(2), cancellationComp: b.cancellationComp.toFixed(2), returnComp: b.returnComp.toFixed(2), effectiveFrom: from, createdBy: a.id,
+    });
+    return { id: r.insertId, version: (prev?.version ?? 0) + 1 };
+  }),
+  "payout.simulate": h("payouts.configure", payoutSimSchema, async (b) => {
+    let rule: PayoutRule;
+    if (b.ruleId) {
+      const [r] = await db.select().from(payoutRules).where(eq(payoutRules.id, b.ruleId)).limit(1);
+      if (!r) throw notFound();
+      rule = r as unknown as PayoutRule;
+    } else {
+      const s = (n: number | null | undefined, d = 0) => (n ?? d).toFixed(2);
+      rule = { name: b.name ?? "Draft", version: 0, basePay: s(b.basePay), includedKm: s(b.includedKm), perKm: s(b.perKm), orderValuePct: s(b.orderValuePct), orderValueCap: b.orderValueCap ? s(b.orderValueCap) : null, minPayout: s(b.minPayout), maxPayout: b.maxPayout ? s(b.maxPayout) : null, peakMultiplier: s(b.peakMultiplier, 1), peakHours: b.peakHours ?? null, weekendBonus: s(b.weekendBonus), weatherBonus: s(b.weatherBonus), waitingFreeMins: b.waitingFreeMins ?? 0, waitingPerMin: s(b.waitingPerMin), cancellationComp: s(b.cancellationComp), returnComp: s(b.returnComp), distanceSlabs: b.distanceSlabs ?? null, orderValueSlabs: b.orderValueSlabs ?? null };
+    }
+    return calculatePayout(rule, { pickupKm: b.pickupKm, dropKm: b.dropKm, orderValue: b.orderValue, waitingMins: b.waitingMins, at: b.at ? new Date(b.at) : new Date(), badWeather: b.badWeather, tip: b.tip });
+  }),
+  "setting.update": h("settings.manage", z.object({ key: z.enum(Object.keys(DEFAULT_SETTINGS) as [keyof AppSettings, ...(keyof AppSettings)[]]), value: z.record(z.string(), z.unknown()) }), async (b) => {
+    const merged = { ...(DEFAULT_SETTINGS[b.key] as object), ...b.value } as AppSettings[typeof b.key];
+    await setSetting(b.key, merged);
+    clearSettingsCache();
+  }),
+  "zone.update": h("settings.manage", z.object({ zoneId: id, radiusKm: z.number().min(0.5).max(20), maxRadiusKm: z.number().min(0.5).max(20).nullable(), active: z.boolean() }), async (b) => {
+    await db.update(zones).set({ radiusKm: b.radiusKm.toFixed(2), maxRadiusKm: money(b.maxRadiusKm), active: b.active }).where(eq(zones.id, b.zoneId));
+  }),
+  "pincode.upsert": h("settings.manage", z.object({ pincode: z.string().regex(/^\d{6}$/, "Enter a 6-digit PIN code"), areaName: z.string().trim().min(2).max(120), cityId: id, zoneId: id.nullable().optional(), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), active: z.boolean() }), async (b) => {
+    const v = { areaName: b.areaName, cityId: b.cityId, zoneId: b.zoneId ?? null, lat: String(b.lat), lng: String(b.lng), active: b.active };
+    await db.insert(servicePincodes).values({ pincode: b.pincode, ...v }).onDuplicateKeyUpdate({ set: v });
+  }),
+  "pincode.toggle": h("settings.manage", z.object({ pincode: z.string().regex(/^\d{6}$/), active: z.boolean() }), async (b) => {
+    await db.update(servicePincodes).set({ active: b.active }).where(eq(servicePincodes.pincode, b.pincode));
+  }),
+  "city.update": h("settings.manage", z.object({ cityId: id, maxRadiusKm: z.number().min(0.5).max(30).nullable(), active: z.boolean() }), async (b) => {
+    await db.update(cities).set({ maxRadiusKm: money(b.maxRadiusKm), active: b.active }).where(eq(cities.id, b.cityId));
+  }),
+  settle: h("finance.settle", z.object({ partyType: z.enum(["vendor", "delivery"]), partyId: id }), async (b, a) => (await settleParty(a, b.partyType, b.partyId)) ?? { amount: "0.00" }),
+  "coupon.upsert": h("coupons.manage", z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,30}$/), description: z.string().max(160), type: z.enum(["percent", "flat"]), value: z.number().positive(), maxDiscount: z.number().positive().nullable().optional(), minOrder: z.number().min(0), usageLimit: z.number().int().positive().nullable().optional(), active: z.boolean() }), async (b) => {
+    const v = { description: b.description, type: b.type, value: b.value.toFixed(2), maxDiscount: money(b.maxDiscount), minOrder: b.minOrder.toFixed(2), usageLimit: b.usageLimit ?? null, active: b.active };
+    await db.insert(coupons).values({ code: b.code, ...v }).onDuplicateKeyUpdate({ set: v });
+  }),
+  "banner.upsert": h("coupons.manage", z.object({ id: id.optional(), title: z.string().max(120), subtitle: z.string().max(200).optional(), cta: z.string().max(40).optional(), href: z.string().regex(/^\/[a-z0-9/_-]*$/i), tone: z.enum(["green", "teal", "blue"]), sortOrder: z.number().int(), active: z.boolean() }), async (b) => {
+    const v = { title: b.title, subtitle: b.subtitle ?? null, cta: b.cta ?? null, href: b.href, tone: b.tone, sortOrder: b.sortOrder, active: b.active };
+    if (b.id) await db.update(banners).set(v).where(eq(banners.id, b.id));
+    else await db.insert(banners).values(v);
+  }),
+  "post.save": h("cms.write", blogPostSchema.extend({ id: id.optional() }), async (b, a) => {
+    const v = { title: b.title, slug: b.slug, excerpt: b.excerpt, body: cleanHtml(b.body), categoryId: b.categoryId, tags: b.tags ?? null, imageUrl: b.imageUrl || null, authorName: b.authorName, seoTitle: b.seoTitle ?? null, seoDescription: b.seoDescription ?? null, publishAt: b.publishAt ? new Date(b.publishAt) : null, isDemo: false };
+    if (b.id) {
+      // Editing content sends it back through medical review.
+      await db.update(blogPosts).set({ ...v, status: "draft", medicallyReviewedAt: null }).where(eq(blogPosts.id, b.id));
+      return { id: b.id };
+    }
+    const [r] = await db.insert(blogPosts).values({ ...v, status: "draft", createdBy: a.id });
+    return { id: r.insertId };
+  }),
+  "post.transition": h("cms.write", z.object({ postId: id, to: z.enum(["in_review", "approved", "published", "draft", "archived"]), reviewerName: z.string().max(120).optional(), reason: z.string().max(120).optional(), reviewerCredentials: z.string().max(160).optional() }), async (b, a) => {
+    const name = b.reviewerName ?? b.reason;
+    return transitionPost(a, b.postId, b.to, name ? { name, credentials: b.reviewerCredentials ?? "" } : undefined);
+  }),
+  "ticket.update": h("support.handle", z.object({ ticketId: id, status: z.enum(["open", "in_progress", "resolved", "closed"]), resolution: z.string().max(500).optional() }), async (b, a) => {
+    await db.update(supportTickets).set({ status: b.status, resolution: b.resolution ?? null, assignedTo: a.id }).where(eq(supportTickets.id, b.ticketId));
+  }),
+  "user.status": h("users.manage", z.object({ userId: id, status: z.enum(["active", "suspended", "deleted"]) }), async (b, a) => {
+    if (b.userId === a.id) throw badRequest("You cannot change your own status");
+    await db.update(users).set({ status: b.status, ...(b.status === "deleted" ? { name: "Deleted user", email: null, phone: null } : {}) }).where(eq(users.id, b.userId));
+  }),
+};
+
+export const POST = route({ roles: ["admin", "support"] }, async ({ req, user, ip }) => {
+  const raw = (await req.json().catch(() => ({}))) as { action?: string } & Record<string, unknown>;
+  const a = ACTIONS[raw.action ?? ""];
+  if (!a) throw notFound("Unknown action");
+  if (!can(user!.role, a.perm)) throw forbidden();
+  const { action, ...rest } = raw;
+  const parsed = a.schema.safeParse(rest);
+  if (!parsed.success) throw new AppError(400, "validation", parsed.error.issues[0]?.message ?? "Invalid input");
+  const result = await a.run(parsed.data, { id: user!.id, role: user!.role as "admin" | "support" });
+  if (action !== "payout.simulate") await audit({ id: user!.id, role: user!.role }, `admin.${action}`, action!.split(".")[0]!, null, rest, ip);
+  return result ?? { ok: true };
+});

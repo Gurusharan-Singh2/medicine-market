@@ -1,0 +1,99 @@
+/** Customer-facing charges. Independent from delivery partner earnings (payout.ts). */
+import { fromPaise, includedGst, pct, toPaise, type Paise } from "./money";
+
+export interface DeliveryFeeConfig {
+  base: number; // ₹ for the first includedKm
+  includedKm: number;
+  perKm: number; // ₹ per km after includedKm
+  freeAbove: number; // order value (₹) for free delivery; 0 = never free
+  maxFee: number;
+}
+
+export interface CheckoutConfig {
+  deliveryFee: DeliveryFeeConfig;
+  platformFee: number; // ₹ per order
+  platformFeeGstPct: number;
+  /** Small orders are allowed but pay a small cart charge (₹fee) when the items total is below ₹below. */
+  smallCart: { below: number; fee: number };
+  /** @deprecated orders are no longer blocked below a minimum; kept so older saved settings still parse. */
+  minOrderValue?: number;
+}
+
+export function deliveryFee(cfg: DeliveryFeeConfig, roadKm: number, itemsTotal: Paise): Paise {
+  if (cfg.freeAbove > 0 && itemsTotal >= cfg.freeAbove * 100) return 0;
+  const extra = Math.max(0, roadKm - cfg.includedKm);
+  const fee = cfg.base * 100 + Math.round(extra * cfg.perKm * 100);
+  return Math.min(fee, cfg.maxFee * 100);
+}
+
+export interface PricedLine {
+  qty: number;
+  unitPrice: string;
+  mrp: string;
+  gstPct: string;
+}
+
+export interface CouponLike {
+  type: "percent" | "flat";
+  value: string;
+  maxDiscount: string | null;
+  minOrder: string;
+}
+
+export function couponDiscount(c: CouponLike, itemsTotal: Paise): { discount: Paise; error?: string } {
+  if (itemsTotal < toPaise(c.minOrder)) return { discount: 0, error: `Minimum order value is ₹${Number(c.minOrder)}` };
+  let d = c.type === "percent" ? pct(itemsTotal, c.value) : toPaise(c.value);
+  if (c.maxDiscount) d = Math.min(d, toPaise(c.maxDiscount));
+  return { discount: Math.min(d, itemsTotal) };
+}
+
+export interface Totals {
+  smallCartFee: string;
+  /** ₹ more needed to avoid the small cart charge (0 when none applies) */
+  smallCartGap: string;
+  itemsTotal: string;
+  mrpTotal: string;
+  savings: string;
+  discount: string;
+  deliveryFee: string;
+  platformFee: string;
+  taxIncluded: string;
+  tip: string;
+  donation: string;
+  total: string;
+}
+
+export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; roadKm: number; coupon?: CouponLike | null; tip?: number; donation?: number }): Totals & { couponError?: string } {
+  let items = 0, mrp = 0, gst = 0;
+  for (const l of lines) {
+    const lineTotal = toPaise(l.unitPrice) * l.qty;
+    items += lineTotal;
+    mrp += toPaise(l.mrp) * l.qty;
+    gst += includedGst(lineTotal, l.gstPct);
+  }
+  const c = opts.coupon ? couponDiscount(opts.coupon, items) : { discount: 0 };
+  const del = deliveryFee(opts.cfg.deliveryFee, opts.roadKm, items);
+  const plat = Math.round(opts.cfg.platformFee * 100);
+  gst += includedGst(plat, opts.cfg.platformFeeGstPct);
+  const sc = opts.cfg.smallCart ?? { below: 0, fee: 0 };
+  const small = sc.below > 0 && items < sc.below * 100 ? Math.round(sc.fee * 100) : 0;
+  gst += includedGst(small, opts.cfg.platformFeeGstPct);
+  const tip = Math.round((opts.tip ?? 0) * 100);
+  const donation = Math.round((opts.donation ?? 0) * 100);
+  const total = items - c.discount + del + plat + small + tip + donation;
+  return {
+    itemsTotal: fromPaise(items),
+    mrpTotal: fromPaise(mrp),
+    savings: fromPaise(mrp - items + c.discount),
+    discount: fromPaise(c.discount),
+    deliveryFee: fromPaise(del),
+    platformFee: fromPaise(plat),
+    taxIncluded: fromPaise(gst),
+    smallCartFee: fromPaise(small),
+    smallCartGap: fromPaise(small ? sc.below * 100 - items : 0),
+    tip: fromPaise(tip),
+    donation: fromPaise(donation),
+    total: fromPaise(total),
+    couponError: "error" in c ? c.error : undefined,
+  };
+}

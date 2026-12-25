@@ -1,0 +1,161 @@
+@import "tailwindcss";
+
+/* ---------- Design tokens (original healthcare brand) ---------- */
+:root {
+  --brand-50: #ecf8f1;
+  --brand-100: #d2efdf;
+  --brand-200: #a6dfc0;
+  --brand-500: #1f9d5c;
+  --brand-600: #168048;
+  --brand-700: #10663a;
+  --teal-50: #e7f6f6;
+  --teal-500: #0f9b9b;
+  --teal-600: #0b7f80;
+  --ink: #12211a;
+  --ink-2: #44544c;
+  --ink-3: #6f7d76;
+  --line: #e4e9e6;
+  --bg: #ffffff;
+  --bg-2: #f5f7f6;
+  --warn: #b45309;
+  --warn-bg: #fff7e6;
+  --danger: #c0352b;
+  --danger-bg: #fdecea;
+  --info: #1d63b8;
+  --info-bg: #e8f1fd;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --shadow-1: 0 1px 2px rgb(16 40 28 / 0.06), 0 1px 3px rgb(16 40 28 / 0.05);
+  --shadow-2: 0 6px 24px rgb(16 40 28 / 0.1);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+@theme inline {
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-teal-50: var(--teal-50);
+  --color-teal-500: var(--teal-500);
+  --color-teal-600: var(--teal-600);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-bg-2: var(--bg-2);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --radius-card: var(--radius);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --shadow-card: var(--shadow-1);
+  --shadow-pop: var(--shadow-2);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  text-size-adjust: 100%;
+}
+body {
+  background: var(--bg-2);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+* {
+  scrollbar-width: thin;
+}
+:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+}
+
+.pb-safe {
+  padding-bottom: calc(var(--safe-bottom) + 0.5rem);
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.skeleton {
+  background: linear-gradient(90deg, #eef1ef 25%, #f6f8f7 50%, #eef1ef 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite;
+  border-radius: var(--radius-sm);
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.sheet-enter {
+  animation: sheet 0.22s ease-out;
+}
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+.prose-article h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 1.25rem 0 0.5rem;
+}
+.prose-article p {
+  margin: 0.6rem 0;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+.prose-article ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+  color: var(--ink-2);
+}
+.prose-article li {
+  margin: 0.25rem 0;
+}
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
+
+.drawer-enter {
+  animation: drawer 0.24s ease-out;
+}
+@keyframes drawer {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+/* Shop pages use 90% of the viewport width on tablets and desktops. */
+.site-container {
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+@media (min-width: 768px) {
+  .site-container {
+    max-width: 90vw;
+    padding-inline: 0;
+  }
+}
+/* Edge-to-edge rows (-mx-4 px-4) only bleed on phones; on wider screens they align with the 90vw container. */
+@media (min-width: 768px) {
+  .site-container .\-mx-4:not([class*="md:mx-auto"]) {
+    margin-inline: 0;
+  }
+  .site-container .\-mx-4.px-4 {
+    padding-inline: 0;
+  }
+}

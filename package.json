@@ -1,0 +1,35 @@
+{
+  "name": "medical",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Hyperlocal healthcare and medicine delivery platform (local development build)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @medical/web",
+    "dev:realtime": "npm run dev -w @medical/realtime",
+    "dev:worker": "npm run dev -w @medical/worker",
+    "build": "npm run build -w @medical/web",
+    "start": "npm run start -w @medical/web",
+    "db:generate": "npm run generate -w @medical/database",
+    "db:migrate": "npm run migrate -w @medical/database",
+    "db:seed": "npm run seed -w @medical/database",
+    "db:reset": "npm run reset -w @medical/database",
+    "admin:totp": "npm run totp -w @medical/database",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "db:patch": "npm run patch -w @medical/database"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "@types/node": "^22"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

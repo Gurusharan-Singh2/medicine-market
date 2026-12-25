@@ -1,0 +1,380 @@
+import { brands, categories, compositions, db, inventoryBatches, manufacturers, orderItems, orders, products, vendorInventory } from "@medical/database";
+import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
+import { cached } from "./redis";
+
+export interface ProductCard {
+  id: number;
+  slug: string;
+  name: string;
+  packSize: string;
+  form: string;
+  mrp: string;
+  price: string | null;
+  discountPct: number;
+  rxRequired: boolean;
+  imageUrl: string | null;
+  brand: string | null;
+  composition: string | null;
+  available: boolean;
+  categorySlug: string;
+}
+
+export async function listCategories() {
+  return cached("categories:v2", 300, () => db.select().from(categories).orderBy(asc(categories.sortOrder), asc(categories.name)));
+}
+
+/** Sellable stock = stock - reserved, only counting inventory with at least one unexpired batch. */
+const sellable = sql`(${vendorInventory.stock} - ${vendorInventory.reserved})`;
+const hasValidBatch = sql`EXISTS (SELECT 1 FROM ${inventoryBatches} b WHERE b.inventory_id = ${vendorInventory.id} AND b.expiry > CURRENT_DATE AND b.qty > 0)`;
+
+/** Lowest available price per product among the given vendors (or all vendors when none provided). */
+export async function availability(productIds: number[], vendorIds?: number[]) {
+  const out = new Map<number, { price: string; stock: number }>();
+  if (!productIds.length || (vendorIds && !vendorIds.length)) return out;
+  const rows = await db
+    .select({ productId: vendorInventory.productId, price: sql<string>`MIN(${vendorInventory.price})`, stock: sql<number>`SUM(${sellable})` })
+    .from(vendorInventory)
+    .where(and(inArray(vendorInventory.productId, productIds), eq(vendorInventory.active, true), sql`${sellable} > 0`, hasValidBatch, vendorIds ? inArray(vendorInventory.vendorId, vendorIds) : undefined))
+    .groupBy(vendorInventory.productId);
+  for (const r of rows) out.set(r.productId, { price: String(r.price), stock: Number(r.stock) });
+  return out;
+}
+
+export interface ProductQuery {
+  q?: string;
+  category?: string;
+  brand?: string;
+  manufacturer?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  rx?: "rx" | "otc";
+  sort?: "popular" | "price_asc" | "price_desc" | "discount" | "name";
+  page?: number;
+  pageSize?: number;
+  vendorIds?: number[];
+  ids?: number[];
+}
+
+export async function listProducts(qy: ProductQuery) {
+  const page = Math.max(1, qy.page ?? 1);
+  const pageSize = Math.min(48, Math.max(1, qy.pageSize ?? 24));
+  const conds: (SQL | undefined)[] = [eq(products.active, true), eq(products.restricted, false)];
+  if (qy.ids) conds.push(inArray(products.id, qy.ids.length ? qy.ids : [0]));
+  if (qy.q) {
+    // Every word must match the name, composition, brand, dosage form or category (incl. parent category).
+    for (const w of searchWords(qy.q)) {
+      const term = `%${w}%`;
+      conds.push(
+        or(
+          like(products.name, term),
+          like(compositions.name, term),
+          like(brands.name, term),
+          like(products.form, term),
+          sql`${products.categoryId} IN (SELECT c.id FROM categories c LEFT JOIN categories pc ON pc.id = c.parent_id WHERE c.name LIKE ${term} OR pc.name LIKE ${term})`,
+        ),
+      );
+    }
+  }
+  if (qy.category) {
+    const [cat] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, qy.category)).limit(1);
+    if (!cat) return { items: [], total: 0, page, pageSize };
+    const children = await db.select({ id: categories.id }).from(categories).where(eq(categories.parentId, cat.id));
+    conds.push(inArray(products.categoryId, [cat.id, ...children.map((c) => c.id)]));
+  }
+  if (qy.brand) conds.push(eq(brands.slug, qy.brand));
+  if (qy.manufacturer) conds.push(eq(manufacturers.name, qy.manufacturer));
+  if (qy.rx) conds.push(eq(products.rxRequired, qy.rx === "rx"));
+  if (qy.minPrice !== undefined) conds.push(sql`${products.mrp} >= ${qy.minPrice}`);
+  if (qy.maxPrice !== undefined) conds.push(sql`${products.mrp} <= ${qy.maxPrice}`);
+  const where = and(...conds);
+  const order =
+    qy.sort === "price_asc" ? [asc(products.mrp)] : qy.sort === "price_desc" ? [desc(products.mrp)] : qy.sort === "name" ? [asc(products.name)] : [desc(products.popularity), asc(products.id)];
+
+  const base = db
+    .select({
+      id: products.id,
+      slug: products.slug,
+      name: products.name,
+      packSize: products.packSize,
+      form: products.form,
+      mrp: products.mrp,
+      rxRequired: products.rxRequired,
+      imageUrl: products.imageUrl,
+      brand: brands.name,
+      composition: compositions.name,
+      categorySlug: categories.slug,
+    })
+    .from(products)
+    .innerJoin(categories, eq(categories.id, products.categoryId))
+    .leftJoin(brands, eq(brands.id, products.brandId))
+    .leftJoin(manufacturers, eq(manufacturers.id, products.manufacturerId))
+    .leftJoin(compositions, eq(compositions.id, products.compositionId))
+    .where(where);
+  const [rows, [{ total } = { total: 0 }]] = await Promise.all([
+    base.orderBy(...order).limit(pageSize).offset((page - 1) * pageSize),
+    db
+      .select({ total: sql<number>`COUNT(*)` })
+      .from(products)
+      .innerJoin(categories, eq(categories.id, products.categoryId))
+      .leftJoin(brands, eq(brands.id, products.brandId))
+      .leftJoin(manufacturers, eq(manufacturers.id, products.manufacturerId))
+      .leftJoin(compositions, eq(compositions.id, products.compositionId))
+      .where(where),
+  ]);
+  const avail = await availability(
+    rows.map((r) => r.id),
+    qy.vendorIds,
+  );
+  const items: ProductCard[] = rows.map((r) => {
+    const a = avail.get(r.id);
+    const price = a?.price ?? null;
+    return { ...r, price, available: !!a, discountPct: price ? Math.max(0, Math.round((1 - Number(price) / Number(r.mrp)) * 100)) : 0 };
+  });
+  if (qy.sort === "discount") items.sort((a, b) => b.discountPct - a.discountPct);
+  return { items, total: Number(total), page, pageSize };
+}
+
+/** Normalised search words (max 5, wildcard characters removed, singular "tablets" → "tablet"). */
+export function searchWords(q: string): string[] {
+  return q
+    .toLowerCase()
+    .replace(/[%_]/g, "")
+    .split(/[^a-z0-9.+-]+/)
+    .filter((w) => w.length >= 2)
+    .map((w) => (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+    .slice(0, 5);
+}
+
+export interface SearchSuggestion {
+  text: string;
+  kind: "keyword" | "category" | "product";
+  href: string;
+  icon?: string;
+  form?: string;
+}
+
+/** Keyword suggestions for the search page: matching categories, compositions/brands with their dosage forms, then products. */
+export async function searchSuggestions(q: string, limit = 7): Promise<SearchSuggestion[]> {
+  const words = searchWords(q);
+  if (!words.length) return [];
+  const term = `%${words[0]}%`;
+  const out: SearchSuggestion[] = [];
+  const seen = new Set<string>();
+  const push = (x: SearchSuggestion) => {
+    const k = x.text.toLowerCase();
+    if (!seen.has(k) && out.length < limit) {
+      seen.add(k);
+      out.push(x);
+    }
+  };
+  const [cats, comps, brs, prods] = await Promise.all([
+    db.select({ name: categories.name, slug: categories.slug, icon: categories.icon }).from(categories).where(like(categories.name, term)).limit(3),
+    db
+      .select({ name: compositions.name, form: products.form, n: sql<number>`COUNT(*)` })
+      .from(products)
+      .innerJoin(compositions, eq(compositions.id, products.compositionId))
+      .where(and(eq(products.active, true), eq(products.restricted, false), like(compositions.name, term)))
+      .groupBy(compositions.name, products.form)
+      .orderBy(desc(sql`COUNT(*)`))
+      .limit(4),
+    db.select({ name: brands.name }).from(brands).where(like(brands.name, term)).limit(2),
+    listProducts({ q, pageSize: 6, sort: "popular" }),
+  ]);
+  // Dosage forms present in the matching products ("fever tablet", "fever syrup" …).
+  const forms = [...new Set(prods.items.map((p) => p.form))].slice(0, 3);
+  for (const c of comps) push({ text: `${c.name.split(" + ")[0]} ${c.form.toLowerCase()}`, kind: "keyword", href: `/search?q=${encodeURIComponent(`${c.name.split(" + ")[0]} ${c.form.toLowerCase()}`)}`, form: c.form });
+  for (const c of cats) push({ text: c.name, kind: "category", href: `/medicines/category/${c.slug}`, icon: c.icon });
+  // Main compositions behind the results ("fever" → "Paracetamol tablet").
+  for (const p of prods.items) {
+    if (!p.composition) continue;
+    const t = `${p.composition.split(/[\s+]/)[0]} ${p.form.toLowerCase()}`;
+    if (!t.toLowerCase().includes(words[0]!)) push({ text: t, kind: "keyword", href: `/search?q=${encodeURIComponent(t)}`, form: p.form });
+    if (out.length >= 3) break;
+  }
+  for (const f of forms) if (!q.toLowerCase().includes(f.toLowerCase())) push({ text: `${q.trim()} ${f.toLowerCase()}`, kind: "keyword", href: `/search?q=${encodeURIComponent(`${q.trim()} ${f.toLowerCase()}`)}`, form: f });
+  for (const b of brs) push({ text: b.name, kind: "keyword", href: `/search?q=${encodeURIComponent(b.name)}` });
+  for (const p of prods.items.slice(0, 3)) push({ text: p.name, kind: "product", href: `/medicine/${p.slug}`, form: p.form });
+  return out;
+}
+
+export async function autocomplete(q: string, limit = 8) {
+  if (q.trim().length < 2) return [];
+  const term = `%${q.trim().replace(/[%_]/g, "")}%`;
+  const rows = await db
+    .select({ slug: products.slug, name: products.name, packSize: products.packSize, composition: compositions.name, rxRequired: products.rxRequired })
+    .from(products)
+    .leftJoin(compositions, eq(compositions.id, products.compositionId))
+    .where(and(eq(products.active, true), eq(products.restricted, false), or(like(products.name, term), like(compositions.name, term))))
+    .orderBy(desc(products.popularity))
+    .limit(limit);
+  return rows;
+}
+
+export async function getProductBySlug(slug: string) {
+  const [p] = await db
+    .select({
+      product: products,
+      category: { name: categories.name, slug: categories.slug },
+      brand: brands.name,
+      manufacturer: manufacturers.name,
+      composition: compositions.name,
+      compositionId: compositions.id,
+      brandSlug: brands.slug,
+    })
+    .from(products)
+    .innerJoin(categories, eq(categories.id, products.categoryId))
+    .leftJoin(brands, eq(brands.id, products.brandId))
+    .leftJoin(manufacturers, eq(manufacturers.id, products.manufacturerId))
+    .leftJoin(compositions, eq(compositions.id, products.compositionId))
+    .where(and(eq(products.slug, slug), eq(products.active, true)))
+    .limit(1);
+  return p ?? null;
+}
+
+/** Products with the same composition (shown as information only — never auto-substituted for Rx items). */
+export async function sameComposition(compositionId: number, excludeId: number) {
+  return db
+    .select({ slug: products.slug, name: products.name, mrp: products.mrp, packSize: products.packSize, brand: brands.name })
+    .from(products)
+    .leftJoin(brands, eq(brands.id, products.brandId))
+    .where(and(eq(products.compositionId, compositionId), sql`${products.id} <> ${excludeId}`, eq(products.active, true), eq(products.restricted, false)))
+    .limit(6);
+}
+
+export async function nearestBatchInfo(productId: number, vendorIds?: number[]) {
+  const rows = await db
+    .select({ batchNo: inventoryBatches.batchNo, expiry: inventoryBatches.expiry })
+    .from(inventoryBatches)
+    .innerJoin(vendorInventory, eq(vendorInventory.id, inventoryBatches.inventoryId))
+    .where(and(eq(vendorInventory.productId, productId), sql`${inventoryBatches.expiry} > CURRENT_DATE`, vendorIds?.length ? inArray(vendorInventory.vendorId, vendorIds) : undefined))
+    .orderBy(asc(inventoryBatches.expiry))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function listBrands() {
+  return cached("brands:v1", 300, () => db.select().from(brands).orderBy(asc(brands.name)));
+}
+export async function listManufacturers() {
+  return cached("manufacturers:v1", 300, () => db.select().from(manufacturers).orderBy(asc(manufacturers.name)));
+}
+
+/* ------------------------------------------------------------------ cross-selling */
+
+/** Complementary categories used when there isn't enough order history (e.g. fever → thermometers, first aid). */
+const COMPLEMENTS: Record<string, string[]> = {
+  "pain-fever": ["healthcare-devices", "first-aid", "vitamins-supplements"],
+  "cold-cough": ["vitamins-supplements", "ayurveda", "healthcare-devices"],
+  "diabetes-care": ["healthcare-devices", "fitness-nutrition", "elderly-care"],
+  "heart-care": ["healthcare-devices", "vitamins-supplements", "fitness-nutrition"],
+  antibiotics: ["stomach-digestion", "vitamins-supplements"],
+  "stomach-digestion": ["vitamins-supplements", "ayurveda"],
+  "vitamins-supplements": ["fitness-nutrition", "ayurveda"],
+  "personal-care": ["skin-care", "oral-care"],
+  "skin-care": ["personal-care", "vitamins-supplements"],
+  "baby-mother-care": ["personal-care", "first-aid"],
+  ayurveda: ["vitamins-supplements", "stomach-digestion"],
+  "healthcare-devices": ["diabetes-care", "first-aid"],
+  "first-aid": ["pain-fever", "healthcare-devices"],
+  "eye-ear-care": ["personal-care", "allergy"],
+  "oral-care": ["personal-care"],
+  allergy: ["cold-cough", "eye-ear-care"],
+  "thyroid-care": ["vitamins-supplements", "healthcare-devices"],
+  "womens-health": ["intimate-hygiene", "vitamins-supplements", "personal-care"],
+  "elderly-care": ["healthcare-devices", "vitamins-supplements"],
+  "fitness-nutrition": ["vitamins-supplements"],
+  "sexual-wellness": ["womens-health", "personal-care"],
+  condoms: ["lubricants-gels", "intimate-hygiene"],
+  "lubricants-gels": ["condoms", "intimate-hygiene"],
+  "pregnancy-ovulation-tests": ["womens-health", "vitamins-supplements"],
+  "intimate-hygiene": ["womens-health", "personal-care"],
+};
+
+export interface CrossSellRow {
+  key: string;
+  title: string;
+  href?: string;
+  items: ProductCard[];
+}
+
+/**
+ * Cross-selling rows for a product page: similar products, frequently bought together (order co-occurrence,
+ * falling back to complementary categories), more from the brand, and picks from related categories.
+ * Information only — prescription medicines are never substituted automatically.
+ */
+export async function crossSell(p: { id: number; categoryId: number; brandId: number | null }, vendorIds?: number[]): Promise<CrossSellRow[]> {
+  const [cat] = await db.select({ slug: categories.slug, name: categories.name, parentId: categories.parentId }).from(categories).where(eq(categories.id, p.categoryId)).limit(1);
+  if (!cat) return [];
+  const [brand] = p.brandId ? await db.select({ slug: brands.slug, name: brands.name }).from(brands).where(eq(brands.id, p.brandId)).limit(1) : [];
+  const not = (items: ProductCard[], ex: Set<number>) => items.filter((i) => !ex.has(i.id));
+  const used = new Set<number>([p.id]);
+  const rows: CrossSellRow[] = [];
+
+  const similar = not((await listProducts({ category: cat.slug, vendorIds, pageSize: 14 })).items, used).slice(0, 12);
+  similar.forEach((i) => used.add(i.id));
+  if (similar.length) rows.push({ key: "similar", title: "Similar products", href: `/medicines/category/${cat.slug}`, items: similar });
+
+  const co = (await db.execute(sql`SELECT oi2.product_id AS id, COUNT(*) AS n FROM order_items oi1 JOIN order_items oi2 ON oi2.order_id = oi1.order_id AND oi2.product_id <> oi1.product_id WHERE oi1.product_id = ${p.id} GROUP BY oi2.product_id ORDER BY n DESC LIMIT 12`)) as unknown as [{ id: number }[]];
+  let together = co[0]?.length ? not((await listProducts({ ids: co[0].map((r) => Number(r.id)), vendorIds, pageSize: 12 })).items, used) : [];
+  const comps = COMPLEMENTS[cat.slug] ?? [];
+  if (together.length < 4 && comps[0]) together = [...together, ...not((await listProducts({ category: comps[0], vendorIds, pageSize: 10 })).items, used)].slice(0, 12);
+  together.forEach((i) => used.add(i.id));
+  if (together.length) rows.push({ key: "together", title: "Frequently bought together", items: together });
+
+  if (brand) {
+    const more = not((await listProducts({ brand: brand.slug, vendorIds, pageSize: 14 })).items, used).slice(0, 12);
+    more.forEach((i) => used.add(i.id));
+    if (more.length >= 3) rows.push({ key: "brand", title: `More from ${brand.name}`, items: more });
+  }
+
+  for (const c of comps.slice(1, 3)) {
+    const [cc] = await db.select({ name: categories.name }).from(categories).where(eq(categories.slug, c)).limit(1);
+    if (!cc) continue;
+    const items = not((await listProducts({ category: c, vendorIds, pageSize: 12 })).items, used);
+    items.forEach((i) => used.add(i.id));
+    if (items.length) rows.push({ key: `cat-${c}`, title: `You may also need: ${cc.name}`, href: `/medicines/category/${c}`, items });
+  }
+  return rows;
+}
+
+/** Top-level categories (for home & category switcher) and the children of a parent. */
+export async function categoryTree() {
+  const all = await listCategories();
+  const top = all.filter((c) => !c.parentId);
+  return { all, top, childrenOf: (id: number) => all.filter((c) => c.parentId === id) };
+}
+
+/** Units sold per product in the last `hours` (non-cancelled orders) — real data only, for "bought recently" badges. */
+export async function recentPurchaseCounts(ids: number[], hours = 24): Promise<Map<number, number>> {
+  if (!ids.length) return new Map();
+  const since = new Date(Date.now() - hours * 3600_000);
+  const rows = await db
+    .select({ productId: orderItems.productId, n: sql<number>`SUM(${orderItems.qty})` })
+    .from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .where(and(inArray(orderItems.productId, ids), sql`${orders.createdAt} >= ${since}`, sql`${orders.status} <> 'cancelled'`))
+    .groupBy(orderItems.productId);
+  return new Map(rows.map((r) => [r.productId, Number(r.n)]));
+}
+
+/** "999+", "500+", "100+", "50+", "10+" or the exact count below 10. */
+export function boughtLabel(n: number): string | null {
+  if (!n) return null;
+  for (const b of [999, 500, 100, 50, 10]) if (n >= b) return `${b}+`;
+  return String(n);
+}
+
+/** Best sellers by units sold in the last `days` days (non-cancelled orders), most sold first. */
+export async function topSellingIds(limit = 12, days = 30): Promise<number[]> {
+  const since = new Date(Date.now() - days * 86400_000);
+  const rows = await db
+    .select({ productId: orderItems.productId, n: sql<number>`SUM(${orderItems.qty})` })
+    .from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .innerJoin(products, eq(products.id, orderItems.productId))
+    .where(and(sql`${orders.createdAt} >= ${since}`, sql`${orders.status} <> 'cancelled'`, eq(products.active, true), eq(products.restricted, false)))
+    .groupBy(orderItems.productId)
+    .orderBy(desc(sql`SUM(${orderItems.qty})`))
+    .limit(limit);
+  return rows.map((r) => r.productId);
+}

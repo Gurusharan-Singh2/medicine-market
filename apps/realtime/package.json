@@ -1,0 +1,8 @@
+{
+  "name": "@medical/realtime",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": { "dev": "tsx watch src/index.ts", "start": "tsx src/index.ts", "typecheck": "tsc --noEmit -p ." },
+  "dependencies": { "@medical/core": "*", "socket.io": "^4.8.0", "ioredis": "^5.6.0" }
+}

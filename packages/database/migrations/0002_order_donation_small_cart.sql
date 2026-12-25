@@ -1,0 +1,3 @@
+ALTER TABLE `ledger_entries` MODIFY COLUMN `account` enum('customer_payments','cod_receivable','vendor_payable','platform_commission','platform_fee_revenue','delivery_fee_revenue','delivery_partner_payable','delivery_expense','lab_payable','doctor_payable','tax_payable','discount_expense','donations_payable','refunds','settlements_paid','adjustments') NOT NULL;--> statement-breakpoint
+ALTER TABLE `orders` ADD `small_cart_fee` decimal(12,2) DEFAULT '0.00' NOT NULL;--> statement-breakpoint
+ALTER TABLE `orders` ADD `donation` decimal(12,2) DEFAULT '0.00' NOT NULL;

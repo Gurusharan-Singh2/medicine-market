@@ -1,0 +1,71 @@
+# Medical platform — local stack.
+# Uses your EXISTING MySQL 8 container (mysql80, published on host port 3307) and phpMyAdmin (localhost:8081)
+# from ../docker-compose.yml. Data lives in a separate database named `medical`; nothing else is touched.
+#   docker compose up -d --build        → http://localhost:3100
+name: medical
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: infrastructure/Dockerfile
+    args:
+      NEXT_PUBLIC_BRAND_NAME: ${NEXT_PUBLIC_BRAND_NAME:-Nearwell}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3100}
+  image: medical-app:local
+  env_file: .env
+  environment:
+    DATABASE_URL: ${DATABASE_URL:-mysql://root:root@host.docker.internal:3307/medical}
+    REDIS_URL: redis://redis:6379
+    STORAGE_DIR: /data/private
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    - private_files:/data/private
+  depends_on:
+    redis:
+      condition: service_started
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+
+  # One-shot: creates the `medical` database, applies migrations and seeds demo data (skips if already seeded).
+  migrate:
+    <<: *app
+    command: sh -c "npm run db:migrate && npm run db:seed && npm run db:patch"
+    restart: "no"
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  realtime:
+    <<: *app
+    restart: unless-stopped
+    command: npm run start -w @medical/realtime
+    ports:
+      - "3101:3101"
+
+  worker:
+    <<: *app
+    restart: unless-stopped
+    command: npm run start -w @medical/worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  private_files:
+  redis_data:
