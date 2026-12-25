@@ -12,6 +12,7 @@ export const maxDuration = 60;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 const rowSchema = z.object({
+  category_id: z.union([z.string(), z.number()]).optional().default(""),
   category: z.string().optional().default(""),
   name: z.string().optional().default(""),
   brand: z.string().optional().default(""),
@@ -25,6 +26,7 @@ const rowSchema = z.object({
 });
 
 const batchSchema = z.object({
+  categoryId: z.number().int().positive().optional(),
   rows: z.array(rowSchema).min(1).max(25),
 });
 
@@ -127,6 +129,31 @@ async function upsertBrand(rawName: string): Promise<number | null> {
   return refetched?.id ?? null;
 }
 
+async function resolveCategoryId(
+  rowCategoryId: string | number,
+  fallbackCategoryId: number | undefined,
+  rowCategoryName: string,
+  validIds: Set<number>,
+): Promise<number> {
+  const raw = String(rowCategoryId ?? "").trim();
+  if (raw !== "") {
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed <= 0 || !validIds.has(parsed)) {
+      throw new Error(`invalid category_id "${raw}"`);
+    }
+    return parsed;
+  }
+  if (fallbackCategoryId !== undefined) {
+    if (!validIds.has(fallbackCategoryId)) {
+      throw new Error(`invalid selected category ID ${fallbackCategoryId}`);
+    }
+    return fallbackCategoryId;
+  }
+  const id = await upsertCategory(rowCategoryName);
+  validIds.add(id);
+  return id;
+}
+
 export const POST = route(
   { roles: ["admin"], permission: "catalog.manage", body: batchSchema },
   async ({ body }) => {
@@ -134,6 +161,9 @@ export const POST = route(
     let skipped = 0;
     let failed = 0;
     const errors: string[] = [];
+
+    const existingCats = await db.select({ id: categories.id }).from(categories);
+    const validCatIds = new Set(existingCats.map((c) => c.id));
 
     for (const [idx, row] of body.rows.entries()) {
       const name = truncate(row.name, 180);
@@ -149,7 +179,7 @@ export const POST = route(
       }
 
       try {
-        const categoryId = await upsertCategory(row.category);
+        const categoryId = await resolveCategoryId(row.category_id, body.categoryId, row.category, validCatIds);
         const brandId = await upsertBrand(row.brand);
         const baseSlug = slugify(name, 140);
         const slug = row.product_url.trim() ? `${baseSlug}-${shortHash(row.product_url.trim())}` : baseSlug;

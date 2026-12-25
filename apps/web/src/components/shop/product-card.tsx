@@ -6,7 +6,15 @@ import type { ProductCard as P } from "@medical/core";
 
 const FORM_TINT: Record<string, string> = { Tablet: "#eaf6ef", Capsule: "#eef0fb", Syrup: "#fff3e3", Device: "#e8f4fb", Cream: "#fdeff6", Gel: "#e6f7f8", Condom: "#fdeef6", "Test Kit": "#eef3fb" };
 
-export function ProductThumb({ name, form, className = "h-28" }: { name: string; form: string; className?: string }) {
+export function ProductThumb({ name, form, imageUrl, className = "h-28" }: { name: string; form: string; imageUrl?: string | null; className?: string }) {
+  if (imageUrl) {
+    return (
+      <div className={`relative grid w-full place-items-center overflow-hidden rounded-[10px] bg-white ${className}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- dynamic B2/proxied product image */}
+        <img src={imageUrl} alt={name} loading="lazy" className="size-full object-contain p-1.5" />
+      </div>
+    );
+  }
   return (
     <div className={`relative grid w-full place-items-center rounded-[10px] ${className}`} style={{ background: FORM_TINT[form] ?? "#f1f5f3" }} aria-hidden>
       <Pill className="size-10 text-brand-600/70" />
@@ -40,7 +48,7 @@ export function ProductCard({ p, eta }: { p: P; eta?: number }) {
       {p.discountPct > 0 && <OffBadge pct={p.discountPct} />}
       <Link href={`/medicine/${p.slug}`} className="block">
         <div className="relative">
-          <ProductThumb name={p.name} form={p.form} className="h-32 sm:h-36" />
+          <ProductThumb name={p.name} form={p.form} imageUrl={p.imageUrl} className="h-32 sm:h-36" />
           {p.rxRequired && (
             <span className="absolute right-1 top-1 flex items-center gap-0.5 rounded bg-warn-bg px-1 py-0.5 text-[10px] font-bold text-warn" title="Prescription required">
               <FileText className="size-3" /> Rx
