@@ -70,7 +70,7 @@ async function listProductsUncached(qy: ProductQuery) {
           like(compositions.name, term),
           like(brands.name, term),
           like(products.form, term),
-          sql`${products.categoryId} IN (SELECT c.id FROM categories c LEFT JOIN categories pc ON pc.id = c.parent_id WHERE c.name LIKE ${term} OR pc.name LIKE ${term})`,
+          sql`(${products.categoryId} IN (SELECT c.id FROM categories c LEFT JOIN categories pc ON pc.id = c.parent_id WHERE c.name LIKE ${term} OR pc.name LIKE ${term}) OR EXISTS (SELECT 1 FROM product_categories x JOIN categories c ON c.id = x.category_id LEFT JOIN categories pc ON pc.id = c.parent_id WHERE x.product_id = ${products.id} AND (c.name LIKE ${term} OR pc.name LIKE ${term})))`,
         ),
       );
     }
@@ -79,7 +79,13 @@ async function listProductsUncached(qy: ProductQuery) {
     const [cat] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, qy.category)).limit(1);
     if (!cat) return { items: [], total: 0, page, pageSize };
     const children = await db.select({ id: categories.id }).from(categories).where(eq(categories.parentId, cat.id));
-    conds.push(inArray(products.categoryId, [cat.id, ...children.map((c) => c.id)]));
+    const catIds = [cat.id, ...children.map((c) => c.id)];
+    conds.push(
+      or(
+        inArray(products.categoryId, catIds),
+        sql`EXISTS (SELECT 1 FROM product_categories x WHERE x.product_id = ${products.id} AND x.category_id IN (${sql.join(catIds.map((id) => sql`${id}`), sql`, `)}))`,
+      ),
+    );
   }
   if (qy.brand) conds.push(eq(brands.slug, qy.brand));
   if (qy.manufacturer) conds.push(eq(manufacturers.name, qy.manufacturer));
