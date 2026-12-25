@@ -207,7 +207,7 @@ export function OrderTracker({ code }: { code: string }) {
             <div className="text-sm text-ink-2">
               {row("MRP total", inr(o.mrpTotal))}
               {Number(o.mrpTotal) > Number(o.itemsTotal) && row("Product discount", `− ${inr(Number(o.mrpTotal) - Number(o.itemsTotal))}`, "text-brand-600")}
-              {Number(o.discount) > 0 && row(`Coupon${o.couponCode ? ` (${o.couponCode})` : ""}`, `− ${inr(o.discount)}`, "text-brand-600")}
+              {Number(o.discount) > 0 && row(o.couponCode ? `Coupon (${o.couponCode})` : "Refill discount", `− ${inr(o.discount)}`, "text-brand-600")}
               {row("Delivery fee", Number(o.deliveryFee) ? inr(o.deliveryFee) : "FREE")}
               {row("Platform fee", inr(o.platformFee))}
               {Number(o.smallCartFee ?? 0) > 0 && row("Small cart charge", inr(o.smallCartFee!))}

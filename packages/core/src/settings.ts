@@ -28,10 +28,12 @@ export interface AppSettings {
   images: Record<string, string>;
   /** Surge charge and order stop: see operations.ts. Edited in Admin → Surge & orders. */
   operations: OperationsSettings;
+  /** Refill reminders: see refills.ts. Edited in Admin → Refill reminders. */
+  refills: { enabled: boolean; daysBefore: number; lastDaysBefore: number };
 }
 
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
-export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations"] as const;
+export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills"] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
@@ -71,6 +73,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   home: DEFAULT_HOME,
   images: {},
   operations: DEFAULT_OPERATIONS,
+  refills: { enabled: true, daysBefore: 5, lastDaysBefore: 1 },
 };
 
 type Key = keyof AppSettings;

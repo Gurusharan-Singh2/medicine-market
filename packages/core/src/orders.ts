@@ -42,6 +42,7 @@ import { publish } from "./redis";
 import { isOpenNow, nearbyRetailVendors, resolveArea, type NearbyVendor } from "./serviceability";
 import { pincodeReason, resolvePincode } from "./pincodes";
 import { currentOperations, type OrdersPaused, type Surge } from "./operations";
+import { refillDiscount } from "./refills";
 import { getSetting } from "./settings";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -149,6 +150,8 @@ export interface Quote {
   totals: Totals | null;
   rxRequired: boolean;
   couponError?: string;
+  /** Set when the discount is the customer's refill discount. */
+  refillPct?: number;
   vendorPreview?: { distanceKm: number; etaMins: number };
   /** Donation offered in the cart (null when switched off by the admin). */
   donationOffer?: { title: string; description: string; amount: string } | null;
@@ -191,7 +194,7 @@ export async function quote(...args: Parameters<typeof priceCart>): Promise<Quot
   return { ...q, paused: ops.paused, surge: ops.surge };
 }
 
-async function priceCart(point: (LatLng & { pincode?: string | null }) | null, items: CartLine[], opts: { couponCode?: string | null; tip?: number; donate?: boolean } = {}): Promise<Quote> {
+async function priceCart(point: (LatLng & { pincode?: string | null }) | null, items: CartLine[], opts: { couponCode?: string | null; tip?: number; donate?: boolean; userId?: number | null } = {}): Promise<Quote> {
   const prods = await loadProducts(items.map((i) => i.productId));
   const pmap = new Map(prods.map((p) => [p.id, p]));
   const valid = items.filter((i) => {
@@ -254,10 +257,10 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
   const route = await roadProvider().route({ lat: best.lat, lng: best.lng }, point);
   const cfg = await getSetting("checkout");
   const donation = await getSetting("donation");
-  const coupon = await loadCoupon(opts.couponCode);
+  const [coupon, refill] = await Promise.all([loadCoupon(opts.couponCode), refillDiscount(opts.userId)]);
   const totals = computeTotals(
-    lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice!, mrp: l.mrp, gstPct: pmap.get(l.productId)!.gstPct })),
-    { cfg, roadKm: route.km, coupon, tip: opts.tip, donation: await donationAmount(opts.donate), surge: (await currentOperations()).surge },
+    lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice!, mrp: l.mrp, gstPct: pmap.get(l.productId)!.gstPct, refill: refill?.productIds.has(l.productId) })),
+    { cfg, roadKm: route.km, coupon, refillPct: refill?.pct, tip: opts.tip, donation: await donationAmount(opts.donate), surge: (await currentOperations()).surge },
   );
   const couponError = opts.couponCode && !coupon ? "Invalid or expired coupon" : totals.couponError;
   return {
@@ -267,6 +270,7 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
     donationOffer: donation.enabled ? { title: donation.title, description: donation.description, amount: Math.min(donation.maxAmount, Math.max(0, donation.amount)).toFixed(2) } : null,
     rxRequired,
     couponError,
+    refillPct: totals.discountKind === "refill" ? refill!.pct : undefined,
     vendorPreview: { distanceKm: route.km, etaMins: best.avgPrepMins + 5 + route.minutes },
     codAllowed: cod.enabled && Number(totals.total) <= cod.maxOrderValue,
     unavailable: [],
@@ -368,7 +372,7 @@ export async function placeOrder(input: PlaceOrderInput) {
     if (!rx || rx.status === "rejected") throw new AppError(422, "prescription_invalid", "The selected prescription is not valid");
     rxStatus = rx.status;
   }
-  const q = await quote(point, input.items, { couponCode: input.couponCode, tip: input.tip, donate: input.donate });
+  const q = await quote(point, input.items, { couponCode: input.couponCode, tip: input.tip, donate: input.donate, userId: input.userId });
   const donation = await donationAmount(input.donate);
   if (!q.serviceable || !q.totals) throw new AppError(422, "not_serviceable", q.reason ?? "Delivery is not available for this address");
   if (q.couponError && input.couponCode) throw badRequest(q.couponError);
@@ -379,28 +383,30 @@ export async function placeOrder(input: PlaceOrderInput) {
   const area = await resolveArea(point);
   const pmap = new Map(prods.map((p) => [p.id, p]));
 
-  const coupon = input.couponCode ? await loadCoupon(input.couponCode) : null;
+  const [coupon, refill] = await Promise.all([loadCoupon(input.couponCode), refillDiscount(input.userId)]);
   for (const vendor of ranked) {
     try {
       // Everything that needs other queries is computed before the transaction, so a transaction never
       // waits on a second pool connection (which could exhaust the pool under load).
       const route = await roadProvider().route({ lat: vendor.lat, lng: vendor.lng }, point);
       const totals = computeTotals(
-        vendor.lines.map((l) => ({ qty: l.qty, unitPrice: l.price, mrp: pmap.get(l.productId)!.mrp, gstPct: pmap.get(l.productId)!.gstPct })),
-        { cfg, roadKm: route.km, coupon, tip: input.tip, donation, surge: ops.surge },
+        vendor.lines.map((l) => ({ qty: l.qty, unitPrice: l.price, mrp: pmap.get(l.productId)!.mrp, gstPct: pmap.get(l.productId)!.gstPct, refill: refill?.productIds.has(l.productId) })),
+        { cfg, roadKm: route.km, coupon, refillPct: refill?.pct, tip: input.tip, donation, surge: ops.surge },
       );
       if (input.surgeFee !== undefined && Number(totals.surgeFee) > input.surgeFee) throw new AppError(409, "surge_changed", "Delivery charges have just gone up due to high demand. Please check the new total and try again.");
       const commission = await commissionFor(
         vendor.id,
         vendor.lines.map((l) => ({ productId: l.productId, total: toPaise(l.price) * l.qty })),
       );
+      // A coupon that lost to a better refill discount is not used up.
+      const couponCode = totals.discountKind === "refill" ? null : (input.couponCode?.toUpperCase() ?? null);
       const result = await db.transaction(async (tx) => {
         if (!(await reserve(tx, vendor.id, input.items))) throw new AppError(409, "stock_changed", "retry");
-        if (input.couponCode) {
+        if (couponCode) {
           const r = await tx
             .update(coupons)
             .set({ used: sql`${coupons.used} + 1` })
-            .where(and(eq(coupons.code, input.couponCode.toUpperCase()), or(isNull(coupons.usageLimit), sql`${coupons.used} < ${coupons.usageLimit}`)));
+            .where(and(eq(coupons.code, couponCode), or(isNull(coupons.usageLimit), sql`${coupons.used} < ${coupons.usageLimit}`)));
           if (affected(r) !== 1) throw badRequest("Coupon usage limit reached");
         }
         const online = input.paymentMethod !== "cod";
@@ -421,7 +427,7 @@ export async function placeOrder(input: PlaceOrderInput) {
           itemsTotal: totals.itemsTotal,
           mrpTotal: totals.mrpTotal,
           discount: totals.discount,
-          couponCode: input.couponCode?.toUpperCase() ?? null,
+          couponCode,
           deliveryFee: totals.deliveryFee,
           platformFee: totals.platformFee,
           smallCartFee: totals.smallCartFee,

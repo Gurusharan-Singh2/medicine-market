@@ -19,6 +19,7 @@ const NAV: (NavItem & { perm?: Permission })[] = [
   { href: "/admin/payouts", label: "Payout rules", icon: "Banknote", perm: "payouts.configure" },
   { href: "/admin/finance", label: "Finance", icon: "Wallet", perm: "finance.view" },
   { href: "/admin/marketing", label: "Coupons", icon: "Megaphone", perm: "coupons.manage" },
+  { href: "/admin/refills", label: "Refill reminders", icon: "CalendarClock", perm: "coupons.manage" },
   { href: "/admin/storefront", label: "Home page & themes", icon: "Palette", perm: "coupons.manage" },
   { href: "/admin/cms", label: "Wellness CMS", icon: "BookOpen", perm: "cms.write" },
   { href: "/admin/settings", label: "Zones, PIN codes & settings", icon: "Settings", perm: "settings.manage" },

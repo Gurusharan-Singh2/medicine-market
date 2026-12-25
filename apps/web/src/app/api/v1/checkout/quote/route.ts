@@ -12,5 +12,5 @@ export const POST = route({ body: quoteSchema.extend({ addressId: z.coerce.numbe
     const [a] = await db.select().from(addresses).where(and(eq(addresses.id, body.addressId), eq(addresses.userId, user.id))).limit(1);
     if (a) point = { lat: Number(a.lat), lng: Number(a.lng), pincode: a.pincode };
   }
-  return quote(point ? { lat: point.lat, lng: point.lng, pincode: point.pincode } : null, body.items, { couponCode: body.couponCode, tip: body.tip, donate: body.donate });
+  return quote(point ? { lat: point.lat, lng: point.lng, pincode: point.pincode } : null, body.items, { couponCode: body.couponCode, tip: body.tip, donate: body.donate, userId: user?.id });
 });

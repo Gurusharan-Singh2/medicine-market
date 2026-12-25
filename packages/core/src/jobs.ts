@@ -6,11 +6,13 @@ import { db, deliveryPartnerLocations, notifications, otpCodes, sessions } from 
 import { eq, lt, sql } from "drizzle-orm";
 import { expireDeliveryOffer, expireVendorOffer } from "./orders";
 import { getSetting } from "./settings";
+import { sendPush, pushReady } from "./push";
 import type { NotificationJob, TimeoutJob } from "./queues";
+import nodemailer, { type Transporter } from "nodemailer";
 
 export interface Provider {
   name: string;
-  send(to: string, title: string, body: string): Promise<void>;
+  send(to: string, title: string, body: string, job: NotificationJob): Promise<void>;
 }
 
 const maskTo = (to: string) => to.replace(/.(?=.{3})/g, "•");
@@ -25,11 +27,12 @@ const mock = (channel: string): Provider => ({
 function msg91Sms(): Provider {
   return {
     name: "msg91",
-    async send(to, _title, body) {
+    async send(to, _title, body, job) {
+      const template = job.template === "refill_due" ? process.env.MSG91_REFILL_TEMPLATE_ID || process.env.MSG91_TEMPLATE_ID : process.env.MSG91_TEMPLATE_ID;
       const res = await fetch("https://control.msg91.com/api/v5/flow/", {
         method: "POST",
         headers: { authkey: process.env.MSG91_AUTH_KEY!, "Content-Type": "application/json" },
-        body: JSON.stringify({ template_id: process.env.MSG91_TEMPLATE_ID, short_url: "0", recipients: [{ mobiles: `91${to}`, message: body }] }),
+        body: JSON.stringify({ template_id: template, short_url: "0", recipients: [{ mobiles: `91${to}`, message: job.template === "refill_due" && job.link ? `${body} ${siteUrl(job.link)}` : body }] }),
       });
       if (!res.ok) throw new Error(`MSG91 ${res.status}`);
     },
@@ -39,8 +42,51 @@ function msg91Sms(): Provider {
 function smtpEmail(): Provider {
   return {
     name: "smtp",
-    async send(to, title) {
-      console.info(`[email] would send "${title}" to ${maskTo(to)} via ${process.env.SMTP_HOST}`);
+    async send(to, title, body, job) {
+      const port = Number(process.env.SMTP_PORT || 587);
+      mailer ??= nodemailer.createTransport({ host: process.env.SMTP_HOST, port, secure: port === 465, auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined, connectionTimeout: 10_000 });
+      const brand = process.env.NEXT_PUBLIC_BRAND_NAME ?? "Nearwell";
+      const url = job.link && !body.includes("http") ? `\n\n${siteUrl(job.link)}` : "";
+      await mailer.sendMail({ from: process.env.SMTP_FROM || `"${brand}" <${process.env.SMTP_USER}>`, to, subject: title, text: `${body}${url}\n\n${brand}` });
+    },
+  };
+}
+
+let mailer: Transporter | undefined;
+
+/** Address of a page of the site, for messages that are read outside the browser. */
+export function siteUrl(path: string) {
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const base = process.env.NEXT_PUBLIC_SITE_URL || (host ? `https://${host}` : "http://localhost:3100");
+  return `${base.replace(/\/+$/, "")}${path}`;
+}
+
+/** Push to every browser of the customer that allowed it. */
+function webPush(): Provider {
+  return {
+    name: "web-push",
+    async send(_to, title, body, job) {
+      if (job.userId) await sendPush(job.userId, { title, body, link: job.link ?? "/account/notifications" });
+    },
+  };
+}
+
+/** WhatsApp Cloud API. Businesses may start a chat only with an approved template, so only messages that have one are sent. */
+const WHATSAPP_TEMPLATES: Record<string, { env: string; params: string[] }> = { refill_due: { env: "WHATSAPP_REFILL_TEMPLATE", params: ["when"] } };
+
+function whatsappCloud(): Provider {
+  return {
+    name: "whatsapp-cloud",
+    async send(to, _title, _body, job) {
+      const t = job.template ? WHATSAPP_TEMPLATES[job.template] : undefined;
+      const name = t && process.env[t.env];
+      if (!t || !name) throw new Error(`No WhatsApp template for ${job.template}`);
+      const res = await fetch(`https://graph.facebook.com/${process.env.WHATSAPP_API_VERSION || "v23.0"}/${process.env.WHATSAPP_PHONE_ID}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", to: `91${to}`, type: "template", template: { name, language: { code: process.env.WHATSAPP_LANG || "en" }, components: [{ type: "body", parameters: t.params.map((k) => ({ type: "text", text: String(job.vars?.[k] ?? "") })) }] } }),
+      });
+      if (!res.ok) throw new Error(`WhatsApp ${res.status}`);
     },
   };
 }
@@ -48,14 +94,22 @@ function smtpEmail(): Provider {
 export const notificationProviders: Record<"sms" | "email" | "push" | "whatsapp", Provider> = {
   sms: process.env.MSG91_AUTH_KEY ? msg91Sms() : mock("sms"),
   email: process.env.SMTP_HOST ? smtpEmail() : mock("email"),
-  push: mock("push"),
-  whatsapp: mock("whatsapp"),
+  push: pushReady() ? webPush() : mock("push"),
+  whatsapp: process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID ? whatsappCloud() : mock("whatsapp"),
 };
+
+/** Which services are connected, for the admin page. */
+export const channelStatus = () => ({
+  push: pushReady(),
+  sms: !!process.env.MSG91_AUTH_KEY,
+  email: !!process.env.SMTP_HOST,
+  whatsapp: !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID && process.env.WHATSAPP_REFILL_TEMPLATE),
+});
 
 /** Deliver a queued notification and update its status in the database. */
 export async function processNotificationJob(job: NotificationJob): Promise<void> {
   const provider = notificationProviders[job.channel];
-  await provider.send(job.to, job.title, job.body);
+  await provider.send(job.to, job.title, job.body, job);
   await db
     .update(notifications)
     .set({ status: "sent", attempts: sql`${notifications.attempts} + 1` })

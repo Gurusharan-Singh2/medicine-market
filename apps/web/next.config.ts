@@ -13,7 +13,7 @@ const privatePrefixes = ["/admin", "/vendor", "/delivery-partner", "/lab-partner
 const nextConfig: NextConfig = {
   output: "standalone",
   transpilePackages: ["@medical/core", "@medical/database", "@medical/validation"],
-  serverExternalPackages: ["mysql2", "ioredis", "bullmq", "sharp", "pino"],
+  serverExternalPackages: ["mysql2", "ioredis", "bullmq", "sharp", "pino", "web-push", "nodemailer"],
   poweredByHeader: false,
   images: { unoptimized: true },
   turbopack: {

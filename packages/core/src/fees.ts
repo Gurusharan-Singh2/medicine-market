@@ -31,6 +31,8 @@ export interface PricedLine {
   unitPrice: string;
   mrp: string;
   gstPct: string;
+  /** The customer's refill discount applies to this line. */
+  refill?: boolean;
 }
 
 export interface CouponLike {
@@ -54,7 +56,9 @@ export interface Totals {
   itemsTotal: string;
   mrpTotal: string;
   savings: string;
+  /** The better one of the coupon and the refill discount; they do not add up. */
   discount: string;
+  discountKind: "coupon" | "refill" | null;
   /** What the customer pays for delivery, surge included. */
   deliveryFee: string;
   /** The part of deliveryFee that is surge ("0.00" when none applies). */
@@ -68,15 +72,18 @@ export interface Totals {
   total: string;
 }
 
-export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; roadKm: number; coupon?: CouponLike | null; tip?: number; donation?: number; surge?: { fee: number; avoidAbove: number } | null }): Totals & { couponError?: string } {
-  let items = 0, mrp = 0, gst = 0;
+export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; roadKm: number; coupon?: CouponLike | null; tip?: number; donation?: number; surge?: { fee: number; avoidAbove: number } | null; refillPct?: number }): Totals & { couponError?: string } {
+  let items = 0, mrp = 0, gst = 0, refillItems = 0;
   for (const l of lines) {
     const lineTotal = toPaise(l.unitPrice) * l.qty;
     items += lineTotal;
+    if (l.refill) refillItems += lineTotal;
     mrp += toPaise(l.mrp) * l.qty;
     gst += includedGst(lineTotal, l.gstPct);
   }
   const c = opts.coupon ? couponDiscount(opts.coupon, items) : { discount: 0 };
+  const refill = pct(refillItems, opts.refillPct ?? 0);
+  const discount = Math.max(c.discount, refill);
   const avoid = opts.surge?.avoidAbove ?? 0;
   const surge = opts.surge && !(avoid > 0 && items >= avoid * 100) ? Math.round(opts.surge.fee * 100) : 0;
   const del = deliveryFee(opts.cfg.deliveryFee, opts.roadKm, items) + surge;
@@ -87,12 +94,13 @@ export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; 
   gst += includedGst(small, opts.cfg.platformFeeGstPct);
   const tip = Math.round((opts.tip ?? 0) * 100);
   const donation = Math.round((opts.donation ?? 0) * 100);
-  const total = items - c.discount + del + plat + small + tip + donation;
+  const total = items - discount + del + plat + small + tip + donation;
   return {
     itemsTotal: fromPaise(items),
     mrpTotal: fromPaise(mrp),
-    savings: fromPaise(mrp - items + c.discount),
-    discount: fromPaise(c.discount),
+    savings: fromPaise(mrp - items + discount),
+    discount: fromPaise(discount),
+    discountKind: !discount ? null : refill > c.discount ? "refill" : "coupon",
     deliveryFee: fromPaise(del),
     surgeFee: fromPaise(surge),
     surgeGap: fromPaise(surge && avoid > 0 ? avoid * 100 - items : 0),

@@ -2,8 +2,23 @@
 import { migrate } from "drizzle-orm/mysql2/migrator";
 import mysql from "mysql2/promise";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { closeDb, connectionExtras, databaseUrl } from "./index";
+
+/**
+ * Migrations 0003 and 0004 were first published without an entry in the journal, so some databases got them by hand.
+ * MySQL cannot create an index "if not exists": when the indexes are already there, record both migrations as done.
+ */
+async function markManualIndexes(conn: mysql.Connection) {
+  const journal = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "migrations", "meta", "_journal.json"), "utf8")) as { entries: { tag: string; when: number }[] };
+  const when = (tag: string) => journal.entries.find((e) => e.tag === tag)!.when;
+  const [found] = await conn.query<mysql.RowDataPacket[]>("SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND index_name = 'coupons_active_valid_idx' LIMIT 1");
+  if (!found.length) return;
+  const [last] = await conn.query<mysql.RowDataPacket[]>("SELECT MAX(created_at) AS at FROM `__drizzle_migrations`");
+  const at = Number(last[0]?.at ?? 0);
+  if (at >= when("0002_order_donation_small_cart") && at < when("0004_catalogue_indexes")) await conn.query("INSERT INTO `__drizzle_migrations` (hash, created_at) VALUES ('applied-by-hand', ?)", [when("0004_catalogue_indexes")]);
+}
 
 async function main() {
   const url = new URL(databaseUrl());
@@ -32,6 +47,7 @@ async function main() {
   const conn = await mysql.createConnection({ uri: databaseUrl(), multipleStatements: true, ...connectionExtras() });
   const { drizzle } = await import("drizzle-orm/mysql2");
   const here = path.dirname(fileURLToPath(import.meta.url));
+  await markManualIndexes(conn);
   await migrate(drizzle(conn), { migrationsFolder: path.join(here, "..", "migrations") });
   await conn.end();
   console.log(`Migrations applied to ${dbName}`);

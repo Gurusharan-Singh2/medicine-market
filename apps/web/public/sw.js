@@ -33,9 +33,18 @@ self.addEventListener("fetch", (e) => {
 });
 self.addEventListener("push", (e) => {
   const d = e.data ? e.data.json() : { title: "Update", body: "" };
-  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: "/icons/icon-192.png", data: { link: d.link } }));
+  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", data: { link: d.link } }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  e.waitUntil(clients.openWindow(e.notification.data?.link || "/"));
+  const url = new URL(e.notification.data?.link || "/", self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  e.waitUntil(
+    (async () => {
+      const open = (await clients.matchAll({ type: "window", includeUncontrolled: true }))[0];
+      if (!open) return clients.openWindow(url.href);
+      await open.focus();
+      return open.navigate(url.href).catch(() => clients.openWindow(url.href));
+    })(),
+  );
 });

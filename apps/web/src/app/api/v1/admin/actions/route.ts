@@ -2,7 +2,7 @@ import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
   AppError, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
-  refundOrder, reviewPrescription, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
+  refundOrder, reviewPrescription, runRefillReminders, setRefillDiscount, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
 import { blogPostSchema, categorySchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, storefrontSchema, toneSchema } from "@medical/validation";
 import {
@@ -139,6 +139,13 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   "operations.save": h("orders.manage", operationsSchema, async (b) => {
     await setSetting("operations", b);
   }),
+  "refills.save": h("coupons.manage", z.object({ enabled: z.boolean(), daysBefore: z.number().int().min(1).max(15), lastDaysBefore: z.number().int().min(0).max(14) }).refine((s) => s.lastDaysBefore < s.daysBefore, "The last reminder must be closer to the finish date than the first"), async (b) => {
+    await setSetting("refills", b);
+  }),
+  "refills.discount": h("coupons.manage", z.object({ userId: id, pct: z.number().min(0).max(50) }), async (b) => {
+    await setRefillDiscount(b.userId, b.pct);
+  }),
+  "refills.run": h("coupons.manage", z.object({}), async () => runRefillReminders()),
   "home.save": h("coupons.manage", homeSchema, async (b) => {
     await setSetting("home", b);
   }),

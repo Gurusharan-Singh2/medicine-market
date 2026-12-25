@@ -1,13 +1,15 @@
 "use client";
 import { api } from "@/components/client/fetcher";
+import { disablePush } from "@/components/client/push";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Bell, Calendar, ChevronRight, FileText, FlaskConical, Heart, LifeBuoy, LogOut, MapPin, Package, ShieldCheck, User } from "lucide-react";
+import { ArrowLeft, Bell, Calendar, CalendarClock, ChevronRight, FileText, FlaskConical, Heart, LifeBuoy, LogOut, MapPin, Package, ShieldCheck, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 export const ACCOUNT_NAV = [
   { href: "/account", label: "Profile details", icon: User, exact: true },
   { href: "/account/orders", label: "My orders", icon: Package },
+  { href: "/account/refills", label: "Refill reminders", icon: CalendarClock },
   { href: "/account/addresses", label: "My addresses", icon: MapPin },
   { href: "/account/prescriptions", label: "My prescriptions", icon: FileText },
   { href: "/account/lab-bookings", label: "Lab tests & reports", icon: FlaskConical },
@@ -28,6 +30,7 @@ function Logout({ className }: { className?: string }) {
   return (
     <button
       onClick={async () => {
+        await disablePush();
         await api("/api/v1/auth/logout", { method: "POST" });
         router.push("/");
         router.refresh();

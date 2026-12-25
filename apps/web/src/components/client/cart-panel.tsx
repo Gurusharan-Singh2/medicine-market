@@ -237,6 +237,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
               <button className="rounded-[10px] border border-brand-600 px-4 text-sm font-semibold text-brand-600">Apply</button>
             </form>
           )}
+          {applied && !q?.couponError && t?.discountKind === "refill" && <p className="px-4 pb-3 text-xs text-ink-2">Your refill discount is higher than this coupon, so you get the refill discount.</p>}
           {applied && q?.couponError && <p className="px-4 pb-3 text-xs text-danger">{q.couponError}</p>}
         </section>
 
@@ -248,7 +249,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
               {mrpSaved > 0 && <span className="mr-1.5 text-xs text-ink-3 line-through">{inr(t.mrpTotal)}</span>}
               {inr(t.itemsTotal)}
             </BillRow>
-            {Number(t.discount) > 0 && <BillRow icon={<Tag />} label="Coupon discount"><span className="text-brand-600">− {inr(t.discount)}</span></BillRow>}
+            {Number(t.discount) > 0 && <BillRow icon={<Tag />} label={t.discountKind === "refill" ? `Refill discount (${q?.refillPct}%)` : "Coupon discount"}><span className="text-brand-600">− {inr(t.discount)}</span></BillRow>}
             <BillRow icon={<Bike />} label="Delivery charge" info="Based on the road distance from the pharmacy to you. Free above the free-delivery order value.">
               {Number(t.deliveryFee) - Number(t.surgeFee) > 0 ? inr(Number(t.deliveryFee) - Number(t.surgeFee)) : <span className="font-semibold text-brand-600">FREE</span>}
             </BillRow>
