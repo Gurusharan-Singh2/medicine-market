@@ -13,7 +13,7 @@ interface ImportSummary {
   errors: string[];
 }
 
-interface CategoryOption {
+interface Option {
   id: number;
   name: string;
 }
@@ -72,11 +72,14 @@ function parseCsv(text: string): CsvRow[] {
   });
 }
 
-export function ImportCsvCard({ categories }: { categories: CategoryOption[] }) {
+export function ImportCsvCard({ categories, vendors }: { categories: Option[]; vendors: Option[] }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [categoryId, setCategoryId] = useState<string>("");
+  const [addStock, setAddStock] = useState(true);
+  const [defaultStock, setDefaultStock] = useState("50");
+  const [vendorId, setVendorId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +110,9 @@ export function ImportCsvCard({ categories }: { categories: CategoryOption[] }) 
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...(categoryId ? { categoryId: Number(categoryId) } : {}),
+            addStock,
+            defaultStock: Math.max(1, Number(defaultStock) || 50),
+            ...(vendorId ? { vendorId: Number(vendorId) } : {}),
             rows: chunk,
           }),
         });
@@ -142,8 +148,47 @@ export function ImportCsvCard({ categories }: { categories: CategoryOption[] }) 
           <h2 className="text-sm font-bold">Import products from CSV</h2>
           <p className="text-xs text-ink-3">
             Converts images to WebP, uploads to Backblaze B2, and upserts brands &amp; products in batches of {BATCH_SIZE}.
-            Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>.
+            Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>. Optional <code className="rounded bg-slate-100 px-1">stock</code> column overrides the default qty.
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-ink-2">
+            <label className="flex cursor-pointer items-center gap-1.5 font-medium">
+              <input
+                type="checkbox"
+                checked={addStock}
+                onChange={(e) => setAddStock(e.target.checked)}
+                className="size-4 accent-brand-600"
+              />
+              Add stock to approved pharmacies (creates batch expiry +2 yrs)
+            </label>
+            {addStock && (
+              <>
+                <select
+                  value={vendorId}
+                  onChange={(e) => setVendorId(e.target.value)}
+                  aria-label="Target pharmacy"
+                  className="h-7 rounded-md border border-line bg-white px-2 text-xs"
+                >
+                  <option value="">All approved pharmacies</option>
+                  {vendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      #{v.id} — {v.name}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1.5">
+                  Qty
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={defaultStock}
+                    onChange={(e) => setDefaultStock(e.target.value)}
+                    className="h-7 w-20 rounded-md border border-line bg-white px-2 text-xs"
+                  />
+                </label>
+              </>
+            )}
+          </div>
         </div>
         <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
           <select

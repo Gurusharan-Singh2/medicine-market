@@ -3,7 +3,7 @@ import { Badge, Card, Table, Td } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { inr } from "@/lib/utils";
 import { getSetting, imageFor } from "@medical/core";
-import { categories, compositions, db, products } from "@medical/database";
+import { categories, compositions, db, products, vendors } from "@medical/database";
 import { asc, eq, like, or } from "drizzle-orm";
 import { CategoryManager } from "./category-manager";
 import { ImportCsvCard } from "./import-form";
@@ -13,16 +13,17 @@ const A = "/api/v1/admin/actions";
 export default async function Catalogue({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   await requireUser({ roles: ["admin"], permission: "catalog.manage" });
   const q = (await searchParams).q ?? "";
-  const [rows, cats, images] = await Promise.all([
+  const [rows, cats, approvedVendors, images] = await Promise.all([
     db.select({ p: products, cat: categories.name, comp: compositions.name }).from(products).innerJoin(categories, eq(categories.id, products.categoryId)).leftJoin(compositions, eq(compositions.id, products.compositionId)).where(q ? or(like(products.name, `%${q}%`), like(compositions.name, `%${q}%`)) : undefined).orderBy(asc(products.name)).limit(60),
     db.select().from(categories).orderBy(asc(categories.sortOrder)),
+    db.select({ id: vendors.id, name: vendors.businessName }).from(vendors).where(eq(vendors.kycStatus, "approved")).orderBy(asc(vendors.id)),
     getSetting("images"),
   ]);
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Medicine catalogue</h1>
       <p className="text-sm text-ink-3">Product information must come from verified sources and be reviewed by a qualified pharmacist before it is marked “reviewed”. Restricted items can never be ordered online.</p>
-      <ImportCsvCard categories={cats.map((c) => ({ id: c.id, name: c.name }))} />
+      <ImportCsvCard categories={cats.map((c) => ({ id: c.id, name: c.name }))} vendors={approvedVendors} />
       <form><input name="q" defaultValue={q} placeholder="Search name or composition" className="h-10 w-full max-w-md rounded-xl border border-line px-3 text-sm" /></form>
       <Table head={["Product", "Category", "MRP", "Flags", ""]}>
         {rows.map(({ p, cat, comp }) => (
