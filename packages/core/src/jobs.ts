@@ -18,7 +18,7 @@ const maskTo = (to: string) => to.replace(/.(?=.{3})/g, "•");
 const mock = (channel: string): Provider => ({
   name: `mock-${channel}`,
   async send(to, title, body) {
-    console.info(`[${channel}:mock] to=${maskTo(to)} | ${title} — ${body}`);
+    console.info(`[${channel}:mock] to=${maskTo(to)} | ${title}${process.env.NODE_ENV === "production" ? "" : ` — ${body}`}`);
   },
 });
 

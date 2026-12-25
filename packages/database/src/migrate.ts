@@ -3,7 +3,7 @@ import { migrate } from "drizzle-orm/mysql2/migrator";
 import mysql from "mysql2/promise";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { connectionExtras, databaseUrl } from "./index";
+import { closeDb, connectionExtras, databaseUrl } from "./index";
 
 async function main() {
   const url = new URL(databaseUrl());
@@ -37,7 +37,8 @@ async function main() {
   console.log(`Migrations applied to ${dbName}`);
 }
 
-main().catch((e) => {
+// Importing ./index opens the shared pool, whose idle timer would keep this process running.
+main().then(closeDb).catch((e) => {
   console.error(e);
   process.exit(1);
 });

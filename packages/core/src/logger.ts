@@ -28,6 +28,23 @@ export const logger = pino({
   timestamp: pino.stdTimeFunctions.isoTime,
 });
 
+/** Database errors repeat the values of the query ("params: 98765…", "Duplicate entry 'a@b.c'"): keep the kind of error, drop the values. */
+const withoutValues = (message: string) => message.split(/\n\s*params:/)[0]!.replace(/'[^']*'/g, "'…'").slice(0, 500);
+
+/** What is safe to log about an error: its kind, the message without customer values, and where it happened. */
+export function describeError(e: unknown): Record<string, unknown> {
+  if (!(e instanceof Error)) return { message: "Unknown error" };
+  const code = (e as { code?: unknown }).code;
+  return {
+    name: e.name,
+    ...(typeof code === "string" ? { code } : {}),
+    message: withoutValues(e.message),
+    // Only the lines with a place in the code: the first lines of a stack repeat the message.
+    stack: e.stack?.split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 8).join("\n"),
+    ...(e.cause instanceof Error ? { cause: describeError(e.cause) } : {}),
+  };
+}
+
 /** Recursively redact sensitive keys and truncate large strings/arrays before storing or logging. */
 export function sanitizeForLog(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined) return value;
@@ -37,7 +54,7 @@ export function sanitizeForLog(value: unknown, depth = 0): unknown {
   }
   if (typeof value === "number" || typeof value === "boolean") return value;
   if (value instanceof Error) {
-    return { name: value.name, message: value.message, stack: value.stack?.split("\n").slice(0, 8).join("\n") };
+    return describeError(value);
   }
   if (Array.isArray(value)) {
     const slice = value.slice(0, 20).map((item) => sanitizeForLog(item, depth + 1));
