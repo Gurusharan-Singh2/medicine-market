@@ -23,7 +23,7 @@ export function PlusCard({ p, bought }: { p: P; bought?: string | null }) {
     <article className="w-[160px] shrink-0 snap-start sm:w-[196px]">
       <Link href={`/medicine/${p.slug}`} className="group block">
         <div className="relative">
-          <ProductThumb name={p.name} form={p.form} className="h-40 sm:h-48" />
+          <ProductThumb name={p.name} form={p.form} imageUrl={p.imageUrl} className="h-40 sm:h-48" />
           <div className="absolute right-2 top-2">
             <AddPill productId={p.id} disabled={!p.available} />
           </div>
