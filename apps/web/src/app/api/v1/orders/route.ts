@@ -12,7 +12,7 @@ export const GET = route({ auth: true }, async ({ user }) => ({
 export const POST = route({ auth: true, body: placeOrderSchema }, async ({ user, body }) => {
   const { cartId } = await getOrCreateCart(user!.id, null);
   const items = await cartLines(cartId);
-  const placed = await placeOrder({ userId: user!.id, addressId: body.addressId, items, paymentMethod: body.paymentMethod, couponCode: body.couponCode, prescriptionId: body.prescriptionId, tip: body.tip, donate: body.donate, surgeFee: body.surgeFee });
+  const placed = await placeOrder({ userId: user!.id, addressId: body.addressId, items, paymentMethod: body.paymentMethod, couponCode: body.couponCode, prescriptionId: body.prescriptionId, tip: body.tip, donate: body.donate, instructions: [...new Set(body.instructions ?? []), ...(body.note ? [body.note] : [])].join(" · ") || undefined, surgeFee: body.surgeFee });
   await clearCart(cartId);
   if (body.paymentMethod !== "cod") {
     const [o] = await db.select({ total: orders.total }).from(orders).where(eq(orders.id, placed.orderId)).limit(1);

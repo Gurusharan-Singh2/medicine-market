@@ -16,7 +16,7 @@ export function CardSkeleton() {
   );
 }
 
-export function GridSkeleton({ n = 12, className = "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6" }: { n?: number; className?: string }) {
+export function GridSkeleton({ n = 12, className = "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7" }: { n?: number; className?: string }) {
   return <div className={`grid gap-3 ${className}`}>{Array.from({ length: n }, (_, i) => <CardSkeleton key={i} />)}</div>;
 }
 
@@ -69,7 +69,7 @@ export function CategorySkeleton() {
       <div className="flex">
         <div className="hidden w-48 shrink-0 space-y-3 border-r border-line p-3 sm:block md:w-60">{Array.from({ length: 7 }, (_, i) => <S key={i} className="h-12" />)}</div>
         <div className="w-[76px] shrink-0 space-y-3 border-r border-line p-2 sm:hidden">{Array.from({ length: 6 }, (_, i) => <S key={i} className="h-16" />)}</div>
-        <div className="min-w-0 flex-1 p-3"><GridSkeleton n={10} className="grid-cols-2 lg:grid-cols-4 xl:grid-cols-5" /></div>
+        <div className="min-w-0 flex-1 p-3"><GridSkeleton n={10} className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7" /></div>
       </div>
     </div>
   );

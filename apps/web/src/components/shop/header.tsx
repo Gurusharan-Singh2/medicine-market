@@ -1,3 +1,4 @@
+import { SocialLinks } from "@/components/shop/social-links";
 import { HeaderCart, HeaderNav } from "@/components/client/nav";
 import { HeaderShell, type HeaderNotice } from "@/components/client/header-shell";
 import { LocationButton } from "@/components/client/location-picker";
@@ -84,7 +85,7 @@ const FOOTER_LINKS: { title: string; links: [label: string, href: string][] }[] 
 
 export function SiteFooter() {
   return (
-    <footer className="mt-10 rounded-t-3xl bg-[#e3f4ea] pb-24 md:rounded-t-[40px] md:pb-0">
+    <footer className="mt-10 rounded-t-3xl bg-[#e3f4ea] pb-44 md:rounded-t-[40px] md:pb-0">
       <div className="site-container pt-6 md:pt-10">
         <div className="grid gap-3 md:grid-cols-2">
           {PARTNER_CARDS.map((p) => (
@@ -114,6 +115,7 @@ export function SiteFooter() {
             <ul className="mt-2 flex flex-wrap gap-1.5">
               {["UPI", "Cards", "Net banking", "Cash on delivery"].map((m) => <li key={m} className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold">{m}</li>)}
             </ul>
+            <SocialLinks brand={BRAND} />
           </div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-7 md:grid-cols-4">
             {FOOTER_LINKS.map((c) => (

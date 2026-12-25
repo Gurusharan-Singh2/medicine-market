@@ -1,7 +1,7 @@
 import { Listing, type SP } from "@/components/shop/listing";
-import { CategoryArt } from "@/components/shop/category-tile";
+import { CategoryLayout } from "@/components/shop/category-layout";
 import { getLocation, servingVendorIds } from "@/lib/location";
-import { cn, inr, SITE_URL, BRAND } from "@/lib/utils";
+import { inr, SITE_URL, BRAND } from "@/lib/utils";
 import { categoryTree, listProducts, resolveArea } from "@medical/core";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -40,35 +40,9 @@ export default async function Category({ params, searchParams }: { params: Promi
   return (
     <div className="-mx-4 md:mx-0">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(crumbs) }} />
-      <div className="border-y border-line bg-white md:rounded-card md:border">
-        <div className="flex items-center justify-between rounded-t-card border-b border-line px-4 py-3">
-          <h1 className="text-base font-bold sm:text-lg">{group.name}</h1>
-          <nav className="hidden text-xs text-ink-3 sm:block" aria-label="Breadcrumb">
-            <Link href="/medicines">Medicines</Link>{parent && <> / <Link href={`/medicines/category/${parent.slug}`}>{parent.name}</Link></>} / <span className="text-ink-2">{c.name}</span>
-          </nav>
-        </div>
-        <div className="grid grid-cols-[84px_1fr] md:grid-cols-[150px_1fr]">
-          <nav aria-label="Categories" className="no-scrollbar sticky top-[118px] max-h-[calc(100dvh-118px)] self-start overflow-y-auto border-r border-line md:top-[106px] md:max-h-[calc(100dvh-106px)]">
-            <ul>
-              {rail.map((r) => {
-                const active = r.slug === slug;
-                return (
-                  <li key={r.id}>
-                    <Link href={`/medicines/category/${r.slug}`} aria-current={active ? "page" : undefined} className={cn("group relative flex flex-col items-center gap-1.5 px-1.5 py-3 text-center", active ? "bg-brand-50/60" : "hover:bg-bg-2")}>
-                      {active && <span className="absolute inset-y-2 right-0 w-1 rounded-l bg-brand-600" />}
-                      <CategoryArt category={r} className="size-14 rounded-xl md:size-16" />
-                      <span className={cn("line-clamp-3 text-[11px] leading-tight md:text-xs", active ? "font-bold text-ink" : "text-ink-2")}>{r.name}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-          <div className="min-w-0 bg-bg-2/60 p-2.5 md:p-4">
-            <Listing base={`/medicines/category/${slug}`} sp={sp} fixed={{ category: slug }} grid="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" stickyTop="top-[118px] md:top-[106px]" />
-          </div>
-        </div>
-      </div>
+      <CategoryLayout title={group.name} rail={rail} active={slug} showAll={!children.length} crumbs={<><Link href="/medicines">Medicines</Link>{parent && <> / <Link href={`/medicines/category/${parent.slug}`}>{parent.name}</Link></>} / <span className="text-ink-2">{c.name}</span></>}>
+        <Listing base={`/medicines/category/${slug}`} sp={sp} fixed={{ category: slug }} />
+      </CategoryLayout>
 
       <section className="mt-6 grid gap-6 px-4 md:grid-cols-2 md:px-0">
         <div>

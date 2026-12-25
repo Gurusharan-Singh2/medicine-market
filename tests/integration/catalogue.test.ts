@@ -41,4 +41,14 @@ describe("category tree & cross-selling", () => {
     expect(all).not.toContain(p!.id);
     expect(new Set(all).size).toBe(all.length); // no duplicates across rows
   });
+  it("counts for every brand of a category exactly what the list shows, and filters by several brands", async () => {
+    for (const category of [undefined, "sexual-wellness"]) {
+      const brands = await core.shopBrands(category);
+      expect(brands.length).toBeGreaterThan(1);
+      for (const b of brands) expect((await core.listProducts({ category, brands: [b.slug] })).total).toBe(b.count);
+      const two = brands.slice(0, 2);
+      expect((await core.listProducts({ category, brands: two.map((b) => b.slug) })).total).toBe(two[0]!.count + two[1]!.count);
+    }
+    expect(await core.shopBrands("no-such-category")).toEqual([]);
+  });
 });

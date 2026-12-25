@@ -29,7 +29,7 @@ function Price({ price, mrp, from }: { price: string | null; mrp: string; from?:
       <div className="flex flex-wrap items-baseline gap-x-1.5">
         {from && price && <span className="text-xs text-ink-3">From</span>}
         <span className="text-base font-extrabold">{inr(now)}</span>
-        {off > 0 && <span className="text-xs text-ink-3 line-through">{inr(mrp)}</span>}
+        {off > 0 && <span className="text-xs text-danger line-through">{inr(mrp)}</span>}
       </div>
       {off > 0 && <div className="text-xs font-bold text-brand-600">{off}% off</div>}
     </div>

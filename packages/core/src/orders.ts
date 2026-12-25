@@ -31,14 +31,14 @@ import { audit, type Actor } from "./audit";
 import { humanCode } from "./codes";
 import { numericCode } from "./crypto";
 import { AppError, badRequest, conflict, forbidden, notFound } from "./errors";
-import { computeTotals, type CouponLike, type Totals } from "./fees";
+import { computeTotals, couponDiscount, type CouponLike, type Totals } from "./fees";
 import { haversineKm, roadProvider, type LatLng } from "./geo";
 import { postLedger } from "./ledger";
 import { fromPaise, pct, toPaise } from "./money";
 import { notify } from "./notifications";
 import { calculatePayout, snapshotRule, type PayoutBreakdown, type PayoutRule } from "./payout";
 import { scheduleTimeout } from "./queues";
-import { publish } from "./redis";
+import { cached, publish } from "./redis";
 import { isOpenNow, nearbyRetailVendors, resolveArea, type NearbyVendor } from "./serviceability";
 import { pincodeReason, resolvePincode } from "./pincodes";
 import { currentOperations, type OrdersPaused, type Surge } from "./operations";
@@ -143,6 +143,21 @@ export interface QuoteLine {
   available: boolean;
 }
 
+/** A coupon as shown to the customer, worked out for the cart they have. */
+export interface CouponOffer {
+  code: string;
+  description: string;
+  type: "percent" | "flat";
+  value: string;
+  maxDiscount: string | null;
+  minOrder: string;
+  validTo: Date | null;
+  /** ₹ off this cart ("0.00" when the cart is too small for it). */
+  discount: string;
+  /** ₹ of items still to add before the coupon can be used ("0.00" when it can). */
+  gap: string;
+}
+
 export interface Quote {
   serviceable: boolean;
   reason?: string;
@@ -150,6 +165,8 @@ export interface Quote {
   totals: Totals | null;
   rxRequired: boolean;
   couponError?: string;
+  /** Coupons that can be used now, best discount for this cart first. */
+  coupons?: CouponOffer[];
   /** Set when the discount is the customer's refill discount. */
   refillPct?: number;
   vendorPreview?: { distanceKm: number; etaMins: number };
@@ -179,6 +196,21 @@ async function loadCoupon(code?: string | null): Promise<(CouponLike & { id: num
     .limit(1);
   if (!c || (c.usageLimit !== null && c.used >= c.usageLimit)) return null;
   return { id: c.id, code: c.code, type: c.type, value: c.value, maxDiscount: c.maxDiscount, minOrder: c.minOrder };
+}
+
+/** Active coupons that have not expired or run out, with what each takes off a cart of `itemsTotal` paise. */
+async function couponOffers(itemsTotal: number): Promise<CouponOffer[]> {
+  const rows = await cached("coupons:open", 30, () =>
+    db
+      .select({ code: coupons.code, description: coupons.description, type: coupons.type, value: coupons.value, maxDiscount: coupons.maxDiscount, minOrder: coupons.minOrder, validTo: coupons.validTo })
+      .from(coupons)
+      .where(and(eq(coupons.active, true), or(isNull(coupons.validTo), gt(coupons.validTo, new Date())), or(isNull(coupons.usageLimit), sql`${coupons.used} < ${coupons.usageLimit}`)))
+      .limit(30),
+  );
+  return rows
+    .map((c) => ({ ...c, off: couponDiscount(c, itemsTotal).discount, missing: Math.max(0, toPaise(c.minOrder) - itemsTotal) }))
+    .sort((a, b) => b.off - a.off || a.missing - b.missing)
+    .map(({ off, missing, ...c }) => ({ ...c, discount: fromPaise(off), gap: fromPaise(missing) }));
 }
 
 /** Donation amount (₹) for this order: the admin-configured amount when the customer opts in and donations are on. */
@@ -270,6 +302,7 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
     donationOffer: donation.enabled ? { title: donation.title, description: donation.description, amount: Math.min(donation.maxAmount, Math.max(0, donation.amount)).toFixed(2) } : null,
     rxRequired,
     couponError,
+    coupons: await couponOffers(toPaise(totals.itemsTotal)),
     refillPct: totals.discountKind === "refill" ? refill!.pct : undefined,
     vendorPreview: { distanceKm: route.km, etaMins: best.avgPrepMins + 5 + route.minutes },
     codAllowed: cod.enabled && Number(totals.total) <= cod.maxOrderValue,
@@ -342,6 +375,8 @@ export interface PlaceOrderInput {
   prescriptionId?: number | null;
   tip?: number;
   donate?: boolean;
+  /** What the delivery partner should know, in words. */
+  instructions?: string;
   /** Surge charge (₹) the customer was shown. If a higher one applies by now, the order is refused so they can see the new total. */
   surgeFee?: number;
 }
@@ -415,7 +450,7 @@ export async function placeOrder(input: PlaceOrderInput) {
           code,
           userId: input.userId,
           addressId: addr.id,
-          addressSnapshot: { recipientName: addr.recipientName, phone: addr.phone, line1: addr.line1, line2: addr.line2, landmark: addr.landmark, city: addr.city, pincode: addr.pincode, label: addr.label },
+          addressSnapshot: { recipientName: addr.recipientName, phone: addr.phone, line1: addr.line1, line2: addr.line2, landmark: addr.landmark, city: addr.city, pincode: addr.pincode, label: addr.label, ...(input.instructions ? { instructions: input.instructions } : {}) },
           deliveryLat: addr.lat,
           deliveryLng: addr.lng,
           cityId: area?.city.id ?? null,

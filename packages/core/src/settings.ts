@@ -4,8 +4,13 @@ import type { CheckoutConfig } from "./fees";
 import { DEFAULT_OPERATIONS, type OperationsSettings } from "./operations";
 import { DEFAULT_HOME, DEFAULT_THEMES, type HomeSettings, type StorefrontSettings } from "./storefront";
 
+export const SOCIAL_NETWORKS = ["facebook", "instagram", "snapchat", "linkedin"] as const;
+export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
+
 export interface AppSettings {
   brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; grievanceOfficer: string };
+  /** Links to the social media pages, shown as icons in the footer ("" = no icon). Edited in Admin → settings. */
+  social: Record<SocialNetwork, string>;
   service: { maxRadiusKm: number; defaultCity: string; timeZone: string };
   assignment: {
     vendorAcceptSeconds: number;
@@ -33,7 +38,7 @@ export interface AppSettings {
 }
 
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
-export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills"] as const;
+export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "social"] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
@@ -43,6 +48,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     supportEmail: "support@example.com",
     grievanceOfficer: "Grievance Officer (to be appointed)",
   },
+  social: { facebook: "", instagram: "", snapchat: "", linkedin: "" },
   service: { maxRadiusKm: 6, defaultCity: "lucknow", timeZone: "Asia/Kolkata" },
   assignment: {
     vendorAcceptSeconds: 120,

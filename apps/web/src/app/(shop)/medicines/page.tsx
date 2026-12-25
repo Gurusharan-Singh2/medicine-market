@@ -1,24 +1,18 @@
+import { CategoryLayout } from "@/components/shop/category-layout";
 import { Listing, type SP } from "@/components/shop/listing";
-import { CategoryIcon } from "@/components/shop/icons";
 import { categoryTree } from "@medical/core";
 import Link from "next/link";
 
 export const metadata = { title: "Buy medicines online", description: "Medicines and healthcare products from licensed pharmacies near you.", alternates: { canonical: "/medicines" } };
 
+/** All products, in the same layout as a category page. */
 export default async function Medicines({ searchParams }: { searchParams: Promise<SP> }) {
   const [sp, tree] = await Promise.all([searchParams, categoryTree()]);
-  const cats = tree.top;
   return (
-    <div>
-      <h1 className="mb-3 text-xl font-bold">Medicines & health products</h1>
-      <div className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4">
-        {cats.map((c) => (
-          <Link key={c.id} href={`/medicines/category/${c.slug}`} className="flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium">
-            <CategoryIcon name={c.icon} className="size-3.5" /> {c.name}
-          </Link>
-        ))}
-      </div>
-      <Listing base="/medicines" sp={sp} />
+    <div className="-mx-4 md:mx-0">
+      <CategoryLayout title="Medicines & health products" rail={tree.top} active={null} showAll crumbs={<><Link href="/">Home</Link> / <span className="text-ink-2">Medicines</span></>}>
+        <Listing base="/medicines" sp={sp} />
+      </CategoryLayout>
     </div>
   );
 }

@@ -34,7 +34,7 @@ export function PlusCard({ p, bought }: { p: P; bought?: string | null }) {
           {p.price ? (
             <>
               <span className={sale ? "rounded bg-[#ffe14d] px-1" : ""}><PriceTag value={p.price} /></span>
-              {sale && <span className="text-sm text-ink-3 line-through">{inr(p.mrp)}</span>}
+              {sale && <span className="text-sm text-danger line-through">{inr(p.mrp)}</span>}
             </>
           ) : (
             <span className="text-sm text-ink-3">MRP {inr(p.mrp)}</span>

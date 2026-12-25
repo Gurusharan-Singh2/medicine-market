@@ -38,6 +38,9 @@ export const quoteSchema = z.object({
   donate: z.boolean().optional(),
 });
 
+/** Choices for the delivery partner, as shown at checkout. The order needs a code at the door, so there is no "leave at the door". */
+export const DELIVERY_INSTRUCTIONS = ["Call when you arrive", "Don't ring the bell", "I'll collect it at the gate", "Pet at home"] as const;
+
 export const placeOrderSchema = z.object({
   addressId: id,
   paymentMethod: z.enum(["upi", "card", "netbanking", "cod"]),
@@ -45,6 +48,8 @@ export const placeOrderSchema = z.object({
   prescriptionId: id.optional().nullable(),
   tip: z.coerce.number().min(0).max(200).optional(),
   donate: z.boolean().optional(),
+  instructions: z.array(z.enum(DELIVERY_INSTRUCTIONS)).max(4).optional(),
+  note: z.string().trim().max(120).optional(),
   /** Surge charge shown to the customer, so a surge that starts later never surprises them. */
   surgeFee: z.number().min(0).max(1000).optional(),
 });

@@ -1,9 +1,15 @@
-import { BottomNav, CartPill } from "@/components/client/nav";
+import { CartBar } from "@/components/client/cart-bar";
+import { BottomNav } from "@/components/client/nav";
 import { CartDrawer } from "@/components/client/cart-panel";
 import { NavProgress } from "@/components/client/nav-progress";
 import { Suspense } from "react";
 import { Providers } from "@/components/client/providers";
 import { SiteFooter, SiteHeader } from "@/components/shop/header";
+import { getSetting } from "@medical/core";
+
+async function MiniCart() {
+  return <CartBar freeAbove={(await getSetting("checkout")).deliveryFee.freeAbove} />;
+}
 
 export default function ShopLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -11,7 +17,7 @@ export default function ShopLayout({ children }: { children: React.ReactNode }) 
       <SiteHeader />
       <main className="site-container min-h-[60vh] pb-28 pt-4 md:pb-10">{children}</main>
       <SiteFooter />
-      <CartPill />
+      <Suspense><MiniCart /></Suspense>
       <BottomNav />
       <CartDrawer />
       <Suspense>

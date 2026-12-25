@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as core from "../../packages/core/src";
-import { closeDb, deliveryAssignments, deliveryEarnings, ledgerEntries, orders, payments, vendorAssignments } from "../../packages/database/src";
+import { addresses, closeDb, coupons, deliveryAssignments, deliveryEarnings, ledgerEntries, orders, payments, vendorAssignments } from "../../packages/database/src";
 import { and, eq, sql } from "drizzle-orm";
 import { db, inventory, makeCustomer, openDeliveryOffer, openVendorOffer, order, otcProducts, partnersOnline, rxProduct, uploadRx } from "./helpers";
 
@@ -86,6 +86,39 @@ describe("medicine order end to end", () => {
     expect(second!.vendorId).not.toBe(first!.vendorId);
     expect((await inventory(first!.vendorId, items[0]!.productId)).reserved).toBe(invBefore.reserved - 1);
     expect((await order(placed.orderId)).vendorId).toBe(second!.vendorId);
+  });
+
+  it("shows usable coupons with their exact discount, and counts free delivery as saved", async () => {
+    const c = await makeCustomer();
+    const [a] = await db.select().from(addresses).where(eq(addresses.id, c.addressId));
+    const point = { lat: Number(a!.lat), lng: Number(a!.lng), pincode: a!.pincode };
+    await db.insert(coupons).values([
+      { code: "TOLDTEST", description: "Expired", type: "flat", value: "10.00", validTo: new Date(Date.now() - 1000) },
+      { code: "TUSEDTEST", description: "Used up", type: "flat", value: "10.00", usageLimit: 1, used: 1 },
+      { code: "TBIGTEST", description: "Large orders", type: "flat", value: "10.00", minOrder: "90000.00" },
+    ]);
+    await core.invalidate("coupons:");
+    const items = (await otcProducts(1)).map((productId) => ({ productId, qty: 5 }));
+    const q = await core.quote(point, items);
+    const codes = q.coupons!.map((o) => o.code);
+    expect(codes).not.toContain("TOLDTEST");
+    expect(codes).not.toContain("TUSEDTEST");
+    const big = q.coupons!.find((o) => o.code === "TBIGTEST")!;
+    expect(big.discount).toBe("0.00");
+    expect(Number(big.gap)).toBeCloseTo(90000 - Number(q.totals!.itemsTotal), 2);
+    for (const o of q.coupons!.filter((x) => Number(x.discount) > 0)) expect((await core.quote(point, items, { couponCode: o.code })).totals!.discount).toBe(o.discount);
+    expect(Number(q.totals!.deliverySaved) > 0).toBe(Number(q.totals!.deliveryFee) === 0);
+  });
+
+  it("suggests available products that are not in the cart and need no prescription, and passes on delivery instructions", async () => {
+    const c = await makeCustomer();
+    const ids = await otcProducts(2);
+    const list = await core.cartSuggestions(ids);
+    expect(list.length).toBeGreaterThan(3);
+    expect(list.every((p) => p.available && !p.rxRequired && !ids.includes(p.id))).toBe(true);
+    expect(new Set(list.map((p) => p.id)).size).toBe(list.length);
+    const placed = await core.placeOrder({ userId: c.userId, addressId: c.addressId, items: [{ productId: ids[0]!, qty: 1 }], paymentMethod: "cod", instructions: "Call when you arrive" });
+    expect((await order(placed.orderId)).addressSnapshot).toMatchObject({ instructions: "Call when you arrive" });
   });
 
   it("vendor timeout expires the offer and reassigns", async () => {
