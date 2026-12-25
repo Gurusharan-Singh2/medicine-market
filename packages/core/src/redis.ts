@@ -73,19 +73,85 @@ export async function rateLimit(key: string, limit: number, windowSec: number): 
   return b.n <= limit;
 }
 
-/** Small JSON cache helper (Redis). */
-export async function cached<T>(key: string, ttlSec: number, fn: () => Promise<T>): Promise<T> {
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const revive = (_k: string, v: unknown) => (typeof v === "string" && ISO.test(v) ? new Date(v) : v);
+
+/** Per-instance memory cache (JSON strings, so callers can never mutate a cached value). */
+const mem = new Map<string, { exp: number; json: string }>();
+const inflight = new Map<string, Promise<unknown>>();
+const MEM_MAX = 1000;
+
+function memGet(key: string): string | null {
+  const e = mem.get(key);
+  if (!e) return null;
+  if (e.exp < Date.now()) {
+    mem.delete(key);
+    return null;
+  }
+  return e.json;
+}
+function memSet(key: string, json: string, ttlSec: number) {
+  if (mem.size >= MEM_MAX) mem.delete(mem.keys().next().value!);
+  mem.set(key, { exp: Date.now() + ttlSec * 1000, json });
+}
+
+/** Drops cached entries whose key starts with `prefix` (memory and Redis), e.g. after an admin edit. */
+export async function invalidate(prefix: string) {
+  for (const k of mem.keys()) if (k.startsWith(prefix)) mem.delete(k);
   const r = getRedis();
   if (r && r.status === "ready") {
     try {
-      const hit = await r.get(`c:${key}`);
-      if (hit) return JSON.parse(hit) as T;
-      const v = await fn();
-      await r.set(`c:${key}`, JSON.stringify(v), "EX", ttlSec);
-      return v;
+      const keys = await r.keys(`c:${prefix}*`);
+      if (keys.length) await r.del(...keys);
     } catch {
-      /* fall through */
+      /* best effort */
     }
   }
-  return fn();
+}
+
+/**
+ * Two-level JSON cache: per-instance memory first, then Redis (when connected), then `fn`.
+ * Concurrent misses for the same key share one call. Values must be plain JSON (Dates are revived).
+ */
+export async function cached<T>(key: string, ttlSec: number, fn: () => Promise<T>): Promise<T> {
+  const m = memGet(key);
+  if (m !== null) return JSON.parse(m, revive) as T;
+  const running = inflight.get(key);
+  if (running) return JSON.parse(JSON.stringify(await running), revive) as T;
+  const job = (async () => {
+    const r = getRedis();
+    if (r && r.status === "ready") {
+      try {
+        const hit = await r.get(`c:${key}`);
+        if (hit) {
+          memSet(key, hit, Math.min(ttlSec, 30));
+          return JSON.parse(hit, revive) as T;
+        }
+      } catch {
+        /* fall through to fn */
+      }
+    }
+    const v = await fn();
+    const json = JSON.stringify(v);
+    memSet(key, json, ttlSec);
+    if (r && r.status === "ready") r.set(`c:${key}`, json, "EX", ttlSec).catch(() => {});
+    return v;
+  })();
+  inflight.set(key, job);
+  try {
+    const v = await job;
+    return JSON.parse(JSON.stringify(v), revive) as T;
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+/** Stable cache key for function arguments (coordinates rounded to ~100 m). */
+export function argKey(args: unknown[]): string {
+  return JSON.stringify(args, (_k, v) => (typeof v === "number" && !Number.isInteger(v) ? Number(v.toFixed(3)) : v));
+}
+
+/** Wraps an async function with `cached` (key = prefix + arguments). */
+export function memoize<A extends unknown[], R>(prefix: string, ttlSec: number, fn: (...a: A) => Promise<R>): (...a: A) => Promise<R> {
+  return (...a: A) => cached(`${prefix}:${argKey(a)}`, ttlSec, () => fn(...a));
 }

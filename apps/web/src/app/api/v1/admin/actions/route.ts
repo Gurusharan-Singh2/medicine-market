@@ -1,7 +1,7 @@
 import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
-  AppError, audit, badRequest, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, expireVendorOffer, forbidden, notFound,
+  AppError, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
 import { blogPostSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema } from "@medical/validation";
@@ -98,9 +98,11 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   "pincode.upsert": h("settings.manage", z.object({ pincode: z.string().regex(/^\d{6}$/, "Enter a 6-digit PIN code"), areaName: z.string().trim().min(2).max(120), cityId: id, zoneId: id.nullable().optional(), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), active: z.boolean() }), async (b) => {
     const v = { areaName: b.areaName, cityId: b.cityId, zoneId: b.zoneId ?? null, lat: String(b.lat), lng: String(b.lng), active: b.active };
     await db.insert(servicePincodes).values({ pincode: b.pincode, ...v }).onDuplicateKeyUpdate({ set: v });
+    await invalidate("svc");
   }),
   "pincode.toggle": h("settings.manage", z.object({ pincode: z.string().regex(/^\d{6}$/), active: z.boolean() }), async (b) => {
     await db.update(servicePincodes).set({ active: b.active }).where(eq(servicePincodes.pincode, b.pincode));
+    await invalidate("svc");
   }),
   "city.update": h("settings.manage", z.object({ cityId: id, maxRadiusKm: z.number().min(0.5).max(30).nullable(), active: z.boolean() }), async (b) => {
     await db.update(cities).set({ maxRadiusKm: money(b.maxRadiusKm), active: b.active }).where(eq(cities.id, b.cityId));

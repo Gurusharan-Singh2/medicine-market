@@ -1,3 +1,4 @@
+import { memoize } from "./redis";
 import { db, laboratories, labBookings, labReports, labTestPrices, labTests, sampleCollections } from "@medical/database";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { audit, type Actor } from "./audit";
@@ -9,7 +10,7 @@ import { postLedger } from "./ledger";
 import { pct, toPaise } from "./money";
 import { getSetting } from "./settings";
 
-export async function listLabTests(opts: { q?: string; category?: string; packages?: boolean } = {}) {
+async function listLabTestsUncached(opts: { q?: string; category?: string; packages?: boolean } = {}) {
   const rows = await db
     .select({ test: labTests, minPrice: sql<string | null>`(SELECT MIN(p.price) FROM ${labTestPrices} p JOIN ${laboratories} l ON l.id = p.lab_id WHERE p.test_id = ${labTests.id} AND p.active = 1 AND l.kyc_status = 'approved')` })
     .from(labTests)
@@ -170,3 +171,6 @@ export async function labIdsForTests(testIds: number[]) {
   if (!testIds.length) return [];
   return db.select().from(labTestPrices).where(inArray(labTestPrices.testId, testIds));
 }
+
+/** Cached for 300s (memory + Redis). */
+export const listLabTests = memoize("labs", 300, listLabTestsUncached);

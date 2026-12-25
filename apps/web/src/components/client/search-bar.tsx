@@ -40,6 +40,7 @@ export function SearchBar() {
     const run = () => {
       const t = text.trim();
       const url = t ? `/search?q=${encodeURIComponent(t)}` : "/search";
+      window.dispatchEvent(new Event("nav-start"));
       if (location.pathname === "/search") router.replace(url, { scroll: false });
       else router.push(url);
     };

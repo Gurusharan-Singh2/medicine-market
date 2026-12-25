@@ -1,3 +1,4 @@
+import { memoize } from "./redis";
 /**
  * Location & serviceability engine.
  * 0. The location must be in an active serviceable PIN code (service_pincodes).
@@ -26,7 +27,7 @@ export interface Serviceability {
   vendorCount: number;
 }
 
-export async function resolveArea(p: LatLng) {
+async function resolveAreaUncached(p: LatLng) {
   const cityRows = await db.select().from(cities).where(eq(cities.active, true));
   const svc = await getSetting("service");
   let best: { city: (typeof cityRows)[number]; km: number } | null = null;
@@ -73,7 +74,7 @@ export function isOpenNow(v: { openTime: string; closeTime: string; open24x7: bo
 }
 
 /** Approved, retail-licensed, accepting vendors whose own radius and the area radius cover the point. */
-export async function nearbyRetailVendors(p: LatLng, maxRadiusKm: number): Promise<NearbyVendor[]> {
+async function nearbyRetailVendorsUncached(p: LatLng, maxRadiusKm: number): Promise<NearbyVendor[]> {
   const bb = boundingBox(p, maxRadiusKm);
   const dist = sql<number>`ST_Distance_Sphere(POINT(${vendors.lng}, ${vendors.lat}), POINT(${p.lng}, ${p.lat})) / 1000`;
   const rows = await db
@@ -108,7 +109,7 @@ export async function nearbyRetailVendors(p: LatLng, maxRadiusKm: number): Promi
     .filter((r) => r.straightKm <= Math.min(maxRadiusKm, r.radiusKm));
 }
 
-export async function checkServiceability(p: LatLng & { pincode?: string | null }): Promise<Serviceability> {
+async function checkServiceabilityUncached(p: LatLng & { pincode?: string | null }): Promise<Serviceability> {
   const pc = await resolvePincode(p);
   if (!pc.active) return { serviceable: false, code: "pincode", pincode: pc.pincode, reason: pincodeReason(pc.pincode), maxRadiusKm: 0, vendorCount: 0 };
   const area = await resolveArea(p);
@@ -124,3 +125,12 @@ export async function checkServiceability(p: LatLng & { pincode?: string | null 
   const etaMins = nearest.avgPrepMins + 5 + route.minutes;
   return { ...base, serviceable: true, nearestVendorKm: Math.round(nearest.straightKm * 10) / 10, etaMins, vendorCount: vs.length };
 }
+
+/** Cached for 300s (memory + Redis). */
+export const resolveArea = memoize("area", 300, resolveAreaUncached);
+
+/** Cached for 60s (memory + Redis). */
+export const nearbyRetailVendors = memoize("nearby", 60, nearbyRetailVendorsUncached);
+
+/** Cached for 60s (memory + Redis). */
+export const checkServiceability = memoize("svc", 60, checkServiceabilityUncached);
