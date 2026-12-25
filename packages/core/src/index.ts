@@ -6,6 +6,7 @@ export * from "./rbac";
 export * from "./settings";
 export * from "./redis";
 export * from "./queues";
+export * from "./jobs";
 export * from "./audit";
 export * from "./notifications";
 export * from "./storage";

@@ -28,7 +28,14 @@ export function getRedis(): Redis | null {
 
 export function bullConnection() {
   const u = new URL(redisUrl());
-  return { host: u.hostname, port: Number(u.port || 6379), password: u.password || undefined, maxRetriesPerRequest: null as null };
+  return {
+    host: u.hostname,
+    port: Number(u.port || 6379),
+    username: u.username ? decodeURIComponent(u.username) : undefined,
+    password: u.password ? decodeURIComponent(u.password) : undefined,
+    tls: u.protocol === "rediss:" ? {} : undefined,
+    maxRetriesPerRequest: null as null,
+  };
 }
 
 /** Publish an event to Socket.IO rooms via the realtime service (Redis pub/sub channel "rt"). */
