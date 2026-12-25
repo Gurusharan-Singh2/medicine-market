@@ -6,7 +6,7 @@ import { currentUser } from "@/lib/api";
 import { getLocation } from "@/lib/location";
 import { getActiveTheme } from "@/lib/storefront";
 import { BRAND, cn, inr } from "@/lib/utils";
-import { checkServiceability, currentOperations, getSetting } from "@medical/core";
+import { checkServiceability, currentOperations, getSetting, themeLook } from "@medical/core";
 import { ArrowRight, HeartPulse, User } from "lucide-react";
 import Link from "next/link";
 
@@ -35,7 +35,7 @@ export async function SiteHeader() {
   // The most important message wins: orders stopped, then surge, then the theme's own strip.
   const notice: HeaderNotice | null = ops.paused ? { kind: "paused", ...pickText(ops.paused) } : ops.surge ? { kind: "surge", ...pickText(ops.surge) } : promo ? { kind: "theme", ...pickText(promo) } : null;
   return (
-    <HeaderShell theme={theme && { from: theme.colors.from }} notice={notice}>
+    <HeaderShell theme={theme && { from: theme.colors.from, snow: themeLook(theme).snow }} notice={notice}>
       {preview && theme && (
         <div className="flex items-center justify-center gap-3 bg-ink px-4 py-1.5 text-xs font-semibold text-white">
           Preview: {theme.name} (only you can see this)

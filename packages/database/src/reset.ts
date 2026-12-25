@@ -1,6 +1,6 @@
 /** Drops and recreates ONLY the configured medical database. Refuses to run in production. */
 import mysql from "mysql2/promise";
-import { connectionExtras, databaseUrl } from "./index";
+import { closeDb, connectionExtras, databaseUrl } from "./index";
 
 async function main() {
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_DB_RESET !== "yes") throw new Error("Refusing to reset a production database");
@@ -13,7 +13,8 @@ async function main() {
   await c.end();
   console.log(`Database ${dbName} recreated`);
 }
-main().catch((e) => {
+// Importing ./index opens the shared pool, whose idle timer would keep this process running.
+main().then(closeDb).catch((e) => {
   console.error(e);
   process.exit(1);
 });

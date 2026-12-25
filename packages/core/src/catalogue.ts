@@ -23,6 +23,18 @@ export async function listCategories() {
   return cached("categories:v2", 300, () => db.select().from(categories).orderBy(asc(categories.sortOrder), asc(categories.name)));
 }
 
+/** Categories to show to customers: those with at least one product on sale, in the category itself or in a sub-category. */
+export async function shopCategories() {
+  return cached("categories:shop", 60, async () => {
+    const [all, used] = await Promise.all([
+      listCategories(),
+      db.selectDistinct({ id: products.categoryId }).from(products).where(and(eq(products.active, true), eq(products.restricted, false))),
+    ]);
+    const has = new Set(used.map((u) => u.id));
+    return all.filter((c) => has.has(c.id) || all.some((s) => s.parentId === c.id && has.has(s.id)));
+  });
+}
+
 /** Sellable stock = stock - reserved, only counting inventory with at least one unexpired batch. */
 const sellable = sql`(${vendorInventory.stock} - ${vendorInventory.reserved})`;
 const hasValidBatch = sql`EXISTS (SELECT 1 FROM ${inventoryBatches} b WHERE b.inventory_id = ${vendorInventory.id} AND b.expiry > CURRENT_DATE AND b.qty > 0)`;
@@ -38,6 +50,13 @@ export async function availability(productIds: number[], vendorIds?: number[]) {
     .groupBy(vendorInventory.productId);
   for (const r of rows) out.set(r.productId, { price: String(r.price), stock: Number(r.stock) });
   return out;
+}
+
+/** The price `availability` would return, as a subquery, so that the database can sort the whole list by discount (no price sorts last). */
+function bestPrice(vendorIds?: number[]) {
+  if (vendorIds && !vendorIds.length) return sql`NULL`;
+  const near = vendorIds ? sql` AND vi.vendor_id IN (${sql.join(vendorIds.map((id) => sql`${id}`), sql`, `)})` : sql``;
+  return sql`(SELECT MIN(vi.price) FROM vendor_inventory vi WHERE vi.product_id = products.id AND vi.active = 1 AND vi.stock - vi.reserved > 0 AND EXISTS (SELECT 1 FROM inventory_batches b WHERE b.inventory_id = vi.id AND b.expiry > CURRENT_DATE AND b.qty > 0)${near})`;
 }
 
 export interface ProductQuery {
@@ -93,8 +112,13 @@ async function listProductsUncached(qy: ProductQuery) {
   if (qy.minPrice !== undefined) conds.push(sql`${products.mrp} >= ${qy.minPrice}`);
   if (qy.maxPrice !== undefined) conds.push(sql`${products.mrp} <= ${qy.maxPrice}`);
   const where = and(...conds);
+  // Every order ends with the id, so that pages loaded one after another never repeat or skip a product.
   const order =
-    qy.sort === "price_asc" ? [asc(products.mrp)] : qy.sort === "price_desc" ? [desc(products.mrp)] : qy.sort === "name" ? [asc(products.name)] : [desc(products.popularity), asc(products.id)];
+    qy.sort === "price_asc" ? [asc(products.mrp), asc(products.id)]
+    : qy.sort === "price_desc" ? [desc(products.mrp), asc(products.id)]
+    : qy.sort === "name" ? [asc(products.name), asc(products.id)]
+    : qy.sort === "discount" ? [desc(sql`ROUND((1 - ${bestPrice(qy.vendorIds)} / products.mrp) * 100)`), desc(products.popularity), asc(products.id)]
+    : [desc(products.popularity), asc(products.id)];
 
   const base = db
     .select({
@@ -136,7 +160,6 @@ async function listProductsUncached(qy: ProductQuery) {
     const price = a?.price ?? null;
     return { ...r, price, available: !!a, discountPct: price ? Math.max(0, Math.round((1 - Number(price) / Number(r.mrp)) * 100)) : 0 };
   });
-  if (qy.sort === "discount") items.sort((a, b) => b.discountPct - a.discountPct);
   return { items, total: Number(total), page, pageSize };
 }
 
@@ -174,7 +197,7 @@ async function searchSuggestionsUncached(q: string, limit = 7): Promise<SearchSu
     }
   };
   const [cats, comps, brs, prods] = await Promise.all([
-    db.select({ name: categories.name, slug: categories.slug, icon: categories.icon }).from(categories).where(like(categories.name, term)).limit(3),
+    shopCategories().then((all) => all.filter((c) => c.name.toLowerCase().includes(words[0]!)).slice(0, 3)),
     db
       .select({ name: compositions.name, form: products.form, n: sql<number>`COUNT(*)` })
       .from(products)
@@ -344,10 +367,10 @@ async function crossSellUncached(p: { id: number; categoryId: number; brandId: n
 }
 
 /** Top-level categories (for home & category switcher) and the children of a parent. */
+/** `top` and `childrenOf` leave out categories without products; `all` has every category, so that an old link still opens. */
 export async function categoryTree() {
-  const all = await listCategories();
-  const top = all.filter((c) => !c.parentId);
-  return { all, top, childrenOf: (id: number) => all.filter((c) => c.parentId === id) };
+  const [all, shown] = await Promise.all([listCategories(), shopCategories()]);
+  return { all, top: shown.filter((c) => !c.parentId), childrenOf: (id: number) => shown.filter((c) => c.parentId === id) };
 }
 
 /** Units sold per product in the last `hours` (non-cancelled orders) — real data only, for "bought recently" badges. */

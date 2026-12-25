@@ -1,14 +1,14 @@
 export const dynamic = "force-dynamic";
 import { SITE_URL } from "@/lib/utils";
-import { listPosts } from "@medical/core";
-import { cities, categories, db, doctors, labTests, products, specializations } from "@medical/database";
+import { listPosts, shopCategories } from "@medical/core";
+import { cities, db, doctors, labTests, products, specializations } from "@medical/database";
 import { and, eq } from "drizzle-orm";
 import type { MetadataRoute } from "next";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [p, c, t, d, posts, sp, ct] = await Promise.all([
     db.select({ slug: products.slug }).from(products).where(and(eq(products.active, true), eq(products.restricted, false))),
-    db.select({ slug: categories.slug }).from(categories),
+    shopCategories(),
     db.select({ slug: labTests.slug }).from(labTests),
     db.select({ slug: doctors.slug }).from(doctors).where(eq(doctors.published, true)),
     listPosts({ limit: 1000 }),

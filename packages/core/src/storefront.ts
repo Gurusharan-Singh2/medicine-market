@@ -14,6 +14,9 @@ export interface ThemeTile {
   tag: string;
 }
 
+/** Festival block on phones: category tags hanging under the title and picture, or white tags that each show their discount. */
+export type ThemeLayout = "picture" | "tags";
+
 export interface StoreTheme {
   id: string;
   name: string;
@@ -21,16 +24,23 @@ export interface StoreTheme {
   /** Inclusive dates, YYYY-MM-DD in the business time zone. */
   startsOn: string;
   endsOn: string;
+  /** `card` is not used by the website; kept for the mobile apps. */
   colors: { from: string; to: string; card: string; accent: string };
-  /** Decoration shown on the left of the title and mirrored on the right. */
+  /** Read these two through `themeLook`: themes saved before they existed do not have them. */
+  layout?: ThemeLayout;
+  /** Snow falling behind the header and the festival block. */
+  snow?: boolean;
+  /** Festival picture beside the title ("picture" layout). */
   art: string;
   title: string;
+  /** Shown under the title when there is no discount to show ("picture" layout). */
   subtitle: string;
   /** Not shown on the website (the whole banner is a link); kept for the mobile apps. */
   cta: string;
   href: string;
   /** Strip above the header on phones. Empty title: the free delivery threshold from Settings. */
   notice: { enabled: boolean; title: string; text: string };
+  /** Not shown on the website; kept for the mobile apps, like `promo`. */
   showCoupons: boolean;
   tiles: ThemeTile[];
   promo: { enabled: boolean; title: string; text: string; cta: string; href: string; image: string };
@@ -42,7 +52,7 @@ export interface StorefrontSettings {
   themes: StoreTheme[];
 }
 
-export const HOME_SECTION_TYPES = ["slider", "services", "categories", "topSelling", "products", "deals", "reorder", "frequent", "trust", "labTests", "packages", "doctors", "articles", "recent"] as const;
+export const HOME_SECTION_TYPES = ["slider", "services", "categories", "topSelling", "products", "deals", "reorder", "frequent", "trust", "labTests", "packages", "doctors", "articles", "recent", "feed"] as const;
 export type HomeSectionType = (typeof HOME_SECTION_TYPES)[number];
 
 export interface HomeSection {
@@ -79,27 +89,27 @@ const base = { enabled: true, notice: { enabled: true, title: "", text: "" }, sh
 
 export const DEFAULT_THEMES: StoreTheme[] = [
   {
-    ...base, id: "christmas", name: "Christmas", startsOn: "2026-12-18", endsOn: "2026-12-26", colors: { from: "#8c0a14", to: "#5e060d", card: "#0f4a35", accent: "#f3c969" }, art: "/themes/christmas.svg",
+    ...base, id: "christmas", name: "Christmas", layout: "picture", snow: true, startsOn: "2026-12-18", endsOn: "2026-12-26", colors: { from: "#8c0a14", to: "#5e060d", card: "#0f4a35", accent: "#f3c969" }, art: "/themes/christmas.svg",
     title: "Merry Christmas", subtitle: "Stay warm and well this festive season", cta: "Shop now", href: "/medicines?sort=discount",
     tiles: [tile("Vitamins", "vitamins-supplements"), tile("Cold & cough", "cold-cough"), tile("Skin care", "skin-care"), tile("Baby care", "baby-mother-care"), tile("Digestion", "stomach-digestion")],
   },
   {
-    ...base, id: "new-year", name: "New Year", startsOn: "2026-12-27", endsOn: "2027-01-05", colors: { from: "#20246b", to: "#131643", card: "#2f3590", accent: "#f3c969" }, art: "/themes/new-year.svg",
+    ...base, id: "new-year", name: "New Year", layout: "picture", snow: false, startsOn: "2026-12-27", endsOn: "2027-01-05", colors: { from: "#20246b", to: "#131643", card: "#2f3590", accent: "#f3c969" }, art: "/themes/new-year.svg",
     title: "Happy New Year", subtitle: "Start the year with a healthy routine", cta: "Book a checkup", href: "/health-packages",
     tiles: [tile("Fitness & nutrition", "fitness-nutrition"), tile("Vitamins", "vitamins-supplements"), tile("Health devices", "healthcare-devices"), tile("Personal care", "personal-care"), tile("Ayurveda", "ayurveda")],
   },
   {
-    ...base, id: "winter-care", name: "Winter care", startsOn: "2027-01-06", endsOn: "2027-02-15", colors: { from: "#1f629f", to: "#143f6b", card: "#2f7cc0", accent: "#ffffff" }, art: "/themes/winter-care.svg",
+    ...base, id: "winter-care", name: "Winter care", layout: "picture", snow: true, startsOn: "2027-01-06", endsOn: "2027-02-15", colors: { from: "#1f629f", to: "#143f6b", card: "#2f7cc0", accent: "#ffffff" }, art: "/themes/winter-care.svg",
     title: "Winter care", subtitle: "Everyday essentials for the cold months", cta: "Shop now", href: "/medicines/category/cold-cough",
     tiles: [tile("Cold & cough", "cold-cough"), tile("Skin care", "skin-care"), tile("Vitamins", "vitamins-supplements"), tile("Pain & fever", "pain-fever"), tile("Elderly care", "elderly-care")],
   },
   {
-    ...base, id: "monsoon", name: "Monsoon", startsOn: "2027-07-01", endsOn: "2027-08-31", colors: { from: "#0e6573", to: "#08414b", card: "#178292", accent: "#bdf0e6" }, art: "/themes/monsoon.svg",
+    ...base, id: "monsoon", name: "Monsoon", layout: "picture", snow: false, startsOn: "2027-07-01", endsOn: "2027-08-31", colors: { from: "#0e6573", to: "#08414b", card: "#178292", accent: "#bdf0e6" }, art: "/themes/monsoon.svg",
     title: "Monsoon ready", subtitle: "Essentials for the rainy season", cta: "Shop now", href: "/medicines/category/first-aid",
     tiles: [tile("First aid", "first-aid"), tile("Cold & cough", "cold-cough"), tile("Digestion", "stomach-digestion"), tile("Allergy", "allergy"), tile("Personal care", "personal-care")],
   },
   {
-    ...base, id: "diwali", name: "Diwali", startsOn: "2027-10-22", endsOn: "2027-10-31", colors: { from: "#581a68", to: "#35103f", card: "#7a2a86", accent: "#ffcf5c" }, art: "/themes/diwali.svg",
+    ...base, id: "diwali", name: "Diwali", layout: "tags", snow: false, startsOn: "2027-10-22", endsOn: "2027-10-31", colors: { from: "#581a68", to: "#35103f", card: "#7a2a86", accent: "#ffcf5c" }, art: "/themes/diwali.svg",
     title: "Happy Diwali", subtitle: "Light up the season with good health", cta: "Shop now", href: "/medicines?sort=discount",
     tiles: [tile("Skin care", "skin-care"), tile("Eye & ear care", "eye-ear-care"), tile("Digestion", "stomach-digestion"), tile("First aid", "first-aid"), tile("Personal care", "personal-care")],
   },
@@ -107,6 +117,8 @@ export const DEFAULT_THEMES: StoreTheme[] = [
 
 const section = (id: string, type: HomeSectionType, title = "", sub = "", extra: Partial<HomeSection> = {}): HomeSection => ({ id, type, title, sub, category: "", limit: 12, enabled: true, ...extra });
 const products = (category: string, title: string, sub = "") => section(`products-${category}`, "products", title, sub, { category });
+
+const FEED = section("feed", "feed", "More for you", "Popular medicines and health products");
 
 export const DEFAULT_HOME: HomeSettings = {
   sections: [
@@ -130,6 +142,7 @@ export const DEFAULT_HOME: HomeSettings = {
     section("doctors", "doctors", "Find doctors near you", "", { limit: 8 }),
     section("articles", "articles", "Wellness reads", "", { limit: 4 }),
     section("recent", "recent"),
+    FEED,
   ],
   services: [
     { label: "Medicines", sub: "From pharmacies near you", href: "/medicines", image: "/health/services/medicines.svg", tone: "green", enabled: true },
@@ -139,7 +152,18 @@ export const DEFAULT_HOME: HomeSettings = {
   ],
 };
 
+/** All sections in order. The product feed never ends, so it is always last; home pages saved before it existed get it too. */
+export function homeSections(home: HomeSettings): HomeSection[] {
+  return [...home.sections.filter((s) => s.type !== "feed"), home.sections.find((s) => s.type === "feed") ?? FEED];
+}
+
 /* ------------------------------------------------------------------- themes */
+
+/** Layout and snow of a theme. A theme saved without them gets those of the built-in theme with the same id. */
+export function themeLook(t: StoreTheme): { layout: ThemeLayout; snow: boolean } {
+  const base = DEFAULT_THEMES.find((d) => d.id === t.id);
+  return { layout: t.layout ?? base?.layout ?? "picture", snow: t.snow ?? base?.snow ?? false };
+}
 
 /** The theme to show today, or null. Overlapping dates: the theme that started last wins. */
 export function pickTheme(s: StorefrontSettings, now = new Date(), timeZone = "Asia/Kolkata"): StoreTheme | null {

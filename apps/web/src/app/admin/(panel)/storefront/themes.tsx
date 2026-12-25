@@ -3,7 +3,7 @@ import { ImageField } from "@/components/portal/image-field";
 import { useAdminSave } from "@/components/portal/use-admin-save";
 import { Badge, Button, Field, Input, Select } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import type { StorefrontSettings, StoreTheme, ThemeTile } from "@medical/core";
+import type { StorefrontSettings, StoreTheme, ThemeLayout, ThemeTile } from "@medical/core";
 import { useState } from "react";
 
 export interface CategoryOption {
@@ -12,7 +12,8 @@ export interface CategoryOption {
   image: string | null;
 }
 
-const COLORS: [keyof StoreTheme["colors"], string][] = [["from", "Background top"], ["to", "Background bottom"], ["card", "Banner"], ["accent", "Highlight"]];
+const COLORS: [keyof StoreTheme["colors"], string][] = [["from", "Background top"], ["to", "Background bottom"], ["accent", "Highlight"]];
+const LAYOUTS: [ThemeLayout, string][] = [["picture", "Tags with festival picture"], ["tags", "Tags with discount on each"]];
 const catHref = (slug: string) => `/medicines/category/${slug}`;
 
 export function ThemeManager({ initial, liveId, today, categories }: { initial: StorefrontSettings; liveId: string | null; today: string; categories: CategoryOption[] }) {
@@ -64,7 +65,7 @@ export function ThemeManager({ initial, liveId, today, categories }: { initial: 
             <div className="relative flex h-20 items-center justify-center" style={{ background: `linear-gradient(${t.colors.from}, ${t.colors.to})` }}>
               {/* eslint-disable-next-line @next/next/no-img-element -- preview */}
               {t.art && <img src={t.art} alt="" className="absolute bottom-0 left-1 h-[90%]" />}
-              <b className="ml-20 font-serif text-lg" style={{ color: t.colors.accent }}>{t.title}</b>
+              <b className="ml-20 text-lg font-extrabold" style={{ color: t.colors.accent }}>{t.title}</b>
             </div>
             <div className="space-y-2 p-3 text-sm">
               <div className="flex items-center justify-between gap-2">
@@ -110,8 +111,12 @@ function ThemeForm({ t, categories, onChange }: { t: StoreTheme; categories: Cat
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Big title"><Input value={t.title} maxLength={40} onChange={(e) => onChange({ title: e.target.value })} /></Field>
-        <Field label="Line below the title"><Input value={t.subtitle} maxLength={90} onChange={(e) => onChange({ subtitle: e.target.value })} /></Field>
+        <Field label="Line below the title" hint="Shown when there is no discount to show"><Input value={t.subtitle} maxLength={90} onChange={(e) => onChange({ subtitle: e.target.value })} /></Field>
         <Field label="Opens page"><Input value={t.href} onChange={(e) => onChange({ href: e.target.value })} /></Field>
+      </div>
+      <div className="flex flex-wrap items-end gap-5">
+        <Field label="Layout" className="w-64"><Select value={t.layout} onChange={(e) => onChange({ layout: e.target.value as ThemeLayout })}>{LAYOUTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
+        <div className="pb-3"><Check label="Falling snow" checked={!!t.snow} onChange={(snow) => onChange({ snow })} /></div>
       </div>
       <div className="flex flex-wrap items-center gap-5">
         {COLORS.map(([k, label]) => (
@@ -119,12 +124,13 @@ function ThemeForm({ t, categories, onChange }: { t: StoreTheme; categories: Cat
             <input type="color" value={t.colors[k]} onChange={(e) => onChange({ colors: { ...t.colors, [k]: e.target.value } })} className="h-9 w-12 cursor-pointer rounded border border-line bg-white" /> {label}
           </label>
         ))}
-        <ImageField label="Side decoration" hint="Transparent PNG or WEBP, about 560 × 400" value={t.art} onChange={(art) => onChange({ art })} />
+        {t.layout === "picture" && <ImageField label="Festival picture" hint="Transparent PNG or WEBP, about 560 × 400" value={t.art} onChange={(art) => onChange({ art })} />}
       </div>
-      <p className="text-xs text-ink-3">Text on the background is white, so choose dark colours for the two backgrounds and the banner, and a light highlight.</p>
+      <p className="text-xs text-ink-3">Text on the background is white, so choose dark colours for the two backgrounds and a light highlight.{t.snow && " Snow also needs a dark background to be seen."}</p>
 
       <div>
-        <h4 className="mb-2 text-sm font-bold">Tiles (up to 5)</h4>
+        <h4 className="mb-2 text-sm font-bold">Hanging tags</h4>
+        <p className="-mt-1 mb-2 text-xs text-ink-3">The first 4 are shown. A category without products is skipped, so a 5th can be kept as a spare.</p>
         <ul className="space-y-3">
           {t.tiles.map((x, i) => {
             const slug = categories.find((c) => x.href === catHref(c.slug))?.slug ?? "";
@@ -132,14 +138,14 @@ function ThemeForm({ t, categories, onChange }: { t: StoreTheme; categories: Cat
               <li key={i} className="grid items-end gap-3 rounded-lg border border-line bg-white p-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1.2fr_auto]">
                 <Field label="Category"><Select value={slug} onChange={(e) => pick(i, e.target.value)}><option value="" disabled>Other page</option>{categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</Select></Field>
                 <Field label="Title"><Input value={x.title} maxLength={30} onChange={(e) => tile(i, { title: e.target.value })} /></Field>
-                <Field label="Tag"><Input value={x.tag} maxLength={24} placeholder="Automatic: best discount" onChange={(e) => tile(i, { tag: e.target.value })} /></Field>
+                <Field label="Discount text"><Input value={x.tag} maxLength={24} placeholder="Automatic: best discount" onChange={(e) => tile(i, { tag: e.target.value })} /></Field>
                 <ImageField value={x.image} fallback={categories.find((c) => c.slug === slug)?.image} onChange={(image) => tile(i, { image })} />
                 <Button size="sm" variant="ghost" onClick={() => onChange({ tiles: t.tiles.filter((_, n) => n !== i) })}>Remove</Button>
               </li>
             );
           })}
         </ul>
-        {t.tiles.length < 5 && categories[0] && <Button size="sm" variant="outline" className="mt-2" onClick={() => onChange({ tiles: [...t.tiles, { title: categories[0]!.name.slice(0, 30), href: catHref(categories[0]!.slug), image: "", tag: "" }] })}>Add tile</Button>}
+        {t.tiles.length < 5 && categories[0] && <Button size="sm" variant="outline" className="mt-2" onClick={() => onChange({ tiles: [...t.tiles, { title: categories[0]!.name.slice(0, 30), href: catHref(categories[0]!.slug), image: "", tag: "" }] })}>Add tag</Button>}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -147,17 +153,6 @@ function ThemeForm({ t, categories, onChange }: { t: StoreTheme; categories: Cat
           <Check label="Strip above the phone header" checked={t.notice.enabled} onChange={(enabled) => onChange({ notice: { ...t.notice, enabled } })} />
           <Field label="Text" hint="Leave empty to show your free delivery amount from Settings"><Input value={t.notice.title} maxLength={60} onChange={(e) => onChange({ notice: { ...t.notice, title: e.target.value } })} /></Field>
           <Field label="Second line (optional)"><Input value={t.notice.text} maxLength={80} onChange={(e) => onChange({ notice: { ...t.notice, text: e.target.value } })} /></Field>
-          <Check label="Show active coupons" checked={t.showCoupons} onChange={(showCoupons) => onChange({ showCoupons })} />
-        </div>
-        <div className="space-y-2 rounded-lg border border-line bg-white p-3">
-          <Check label="Bottom strip" checked={t.promo.enabled} onChange={(enabled) => onChange({ promo: { ...t.promo, enabled } })} />
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Field label="Title"><Input value={t.promo.title} maxLength={50} onChange={(e) => onChange({ promo: { ...t.promo, title: e.target.value } })} /></Field>
-            <Field label="Text"><Input value={t.promo.text} maxLength={90} onChange={(e) => onChange({ promo: { ...t.promo, text: e.target.value } })} /></Field>
-            <Field label="Button"><Input value={t.promo.cta} maxLength={20} onChange={(e) => onChange({ promo: { ...t.promo, cta: e.target.value } })} /></Field>
-            <Field label="Opens page"><Input value={t.promo.href} onChange={(e) => onChange({ promo: { ...t.promo, href: e.target.value } })} /></Field>
-          </div>
-          <ImageField value={t.promo.image} onChange={(image) => onChange({ promo: { ...t.promo, image } })} />
         </div>
       </div>
       <p className="text-sm text-ink-3">Use <b>Save themes</b> above to publish these changes.</p>

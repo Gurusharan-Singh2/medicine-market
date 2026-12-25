@@ -1,6 +1,8 @@
 import { DoctorList } from "@/components/shop/doctor-list";
+import { listKey } from "@/lib/lists/key";
+import { loadDoctors } from "@/lib/lists/shop";
 import { getLocation } from "@/lib/location";
-import { listSpecializations, searchDoctors } from "@medical/core";
+import { listSpecializations } from "@medical/core";
 import Link from "next/link";
 
 export const metadata = { title: "Find doctors near you", description: "Search doctors by specialty, location and availability. Book clinic appointments.", alternates: { canonical: "/doctors" } };
@@ -8,7 +10,8 @@ export const metadata = { title: "Find doctors near you", description: "Search d
 export default async function Doctors({ searchParams }: { searchParams: Promise<{ spec?: string; q?: string; km?: string }> }) {
   const sp = await searchParams;
   const loc = await getLocation();
-  const [specs, docs] = await Promise.all([listSpecializations(), searchDoctors({ specialization: sp.spec, q: sp.q, point: loc, maxKm: sp.km ? Number(sp.km) : undefined })]);
+  const filter = { spec: sp.spec, q: sp.q, km: sp.km, near: true };
+  const [specs, first] = await Promise.all([listSpecializations(), loadDoctors(filter, 0)]);
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Find doctors{loc ? " near you" : " in Lucknow"}</h1>
@@ -23,7 +26,7 @@ export default async function Doctors({ searchParams }: { searchParams: Promise<
           {[2, 5, 10].map((k) => <Link key={k} href={`/doctors?${new URLSearchParams({ ...(sp.spec ? { spec: sp.spec } : {}), km: String(k) })}`} className={`rounded-full border px-3 py-1 ${sp.km === String(k) ? "border-info bg-info-bg" : "border-line bg-white"}`}>Within {k} km</Link>)}
         </div>
       )}
-      <DoctorList doctors={docs} />
+      <DoctorList id={listKey(filter, loc)} first={first} load={loadDoctors.bind(null, filter)} />
       <p className="text-xs text-ink-3">Online video consultation is planned as a future module.</p>
     </div>
   );

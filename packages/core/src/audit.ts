@@ -1,3 +1,4 @@
+import { describeError, logger } from "./logger";
 import { auditLogs, db } from "@medical/database";
 
 export interface Actor {
@@ -9,6 +10,6 @@ export async function audit(actor: Actor | null, action: string, entity: string,
   try {
     await db.insert(auditLogs).values({ actorId: actor?.id ?? null, actorRole: actor?.role ?? null, action, entity, entityId: entityId === null ? null : String(entityId), meta: meta ?? null, ip: ip ?? null });
   } catch (e) {
-    console.error("[audit] failed", e);
+    logger.error({ err: describeError(e) }, "audit failed");
   }
 }

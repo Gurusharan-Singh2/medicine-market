@@ -179,6 +179,8 @@ export const themeSchema = z
     startsOn: day,
     endsOn: day,
     colors: z.object({ from: hex, to: hex, card: hex, accent: hex }),
+    layout: z.enum(["picture", "tags"]).optional(),
+    snow: z.boolean().optional(),
     art: imagePath,
     title: shortText(40),
     subtitle: z.string().max(90),
@@ -198,7 +200,7 @@ export const storefrontSchema = z
 
 export const homeSchema = z.object({
   sections: z
-    .array(z.object({ id: slugId, type: z.enum(["slider", "services", "categories", "topSelling", "products", "deals", "reorder", "frequent", "trust", "labTests", "packages", "doctors", "articles", "recent"]), title: z.string().max(60), sub: z.string().max(100), category: z.string().max(100), limit: z.number().int().min(1).max(24), enabled: z.boolean() }))
+    .array(z.object({ id: slugId, type: z.enum(["slider", "services", "categories", "topSelling", "products", "deals", "reorder", "frequent", "trust", "labTests", "packages", "doctors", "articles", "recent", "feed"]), title: z.string().max(60), sub: z.string().max(100), category: z.string().max(100), limit: z.number().int().min(1).max(24), enabled: z.boolean() }))
     .max(40),
   services: z.array(z.object({ label: shortText(20), sub: z.string().max(40), href: sitePath, image: imagePath, tone: toneSchema, enabled: z.boolean() })).max(4),
 });

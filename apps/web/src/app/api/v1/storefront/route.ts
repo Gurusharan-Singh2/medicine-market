@@ -1,6 +1,6 @@
 import { route } from "@/lib/api";
 import { getActiveTheme, getImages } from "@/lib/storefront";
-import { bannerImage, currentOperations, getSetting, imageFor, listCategories, listPosts } from "@medical/core";
+import { bannerImage, currentOperations, getSetting, imageFor, listPosts, shopCategories } from "@medical/core";
 import { banners, db } from "@medical/database";
 import { eq } from "drizzle-orm";
 
@@ -11,7 +11,7 @@ export const GET = route({}, async () => {
     getSetting("home"),
     getImages(),
     db.select().from(banners).where(eq(banners.active, true)).orderBy(banners.sortOrder),
-    listCategories(),
+    shopCategories(),
     listPosts({ limit: 8 }),
   ]);
   return {

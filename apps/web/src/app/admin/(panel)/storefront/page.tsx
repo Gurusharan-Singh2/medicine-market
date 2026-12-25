@@ -1,6 +1,6 @@
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/session";
-import { bannerImage, getSetting, imageFor, listCategories, listLabTests, listSpecializations, pickTheme } from "@medical/core";
+import { bannerImage, getSetting, homeSections, imageFor, listCategories, listLabTests, listSpecializations, pickTheme, themeLook } from "@medical/core";
 import { banners, blogCategories, db } from "@medical/database";
 import { asc } from "drizzle-orm";
 import { BannerManager } from "./banners";
@@ -34,9 +34,9 @@ export default async function Storefront() {
         <h1 className="text-xl font-bold">Home page & themes</h1>
         <p className="mt-1 text-sm text-ink-3">Changes show on the site within about 15 seconds. Category names, colours and pictures are in Catalogue; articles are in Wellness CMS; coupons are in Coupons.</p>
       </div>
-      <Card className="p-4"><ThemeManager initial={storefront} liveId={live?.id ?? null} today={today} categories={categoryOptions} /></Card>
+      <Card className="p-4"><ThemeManager initial={{ ...storefront, themes: storefront.themes.map((t) => ({ ...t, ...themeLook(t) })) }} liveId={live?.id ?? null} today={today} categories={categoryOptions} /></Card>
       <Card className="p-4"><BannerManager rows={bannerRows.map((b) => ({ id: b.id, title: b.title, subtitle: b.subtitle ?? "", cta: b.cta ?? "", href: b.href, tone: b.tone, sortOrder: b.sortOrder, active: b.active, image: images[`banner:${b.id}`] ?? "", fallback: bannerImage({}, b) }))} /></Card>
-      <Card className="p-4"><HomeEditor initial={home} categories={categoryOptions} /></Card>
+      <Card className="p-4"><HomeEditor initial={{ ...home, sections: homeSections(home) }} categories={categoryOptions} /></Card>
       <Card className="p-4"><PictureManager rows={pictures} /></Card>
     </div>
   );

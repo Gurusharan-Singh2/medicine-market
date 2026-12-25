@@ -179,3 +179,47 @@ body {
     color: #fff;
   }
 }
+
+/* Snow option of a theme: <Snow> lies behind the content of the header and of the festival block. */
+.snow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+}
+.snow i {
+  position: absolute;
+  top: -18px;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: #fff;
+  animation: snow-fall var(--fall) linear var(--start) infinite, snow-sway 3.4s ease-in-out var(--start) infinite alternate;
+}
+.snow .snow-star {
+  width: auto;
+  height: auto;
+  background: none;
+  color: #fff;
+  font: normal var(--size) / 1 sans-serif;
+}
+@keyframes snow-fall {
+  to {
+    translate: 0 calc(100cqh + 20px);
+  }
+}
+@keyframes snow-sway {
+  from {
+    transform: translateX(-9px);
+  }
+  to {
+    transform: translateX(9px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snow i {
+    animation-play-state: paused;
+  }
+}

@@ -1,14 +1,17 @@
-import { Badge, Card } from "@/components/ui";
-import { inr } from "@/lib/utils";
-import { listLabTests } from "@medical/core";
-import { Home } from "lucide-react";
+import { InfiniteList } from "@/components/client/infinite-list";
+import { EmptyState } from "@/components/ui";
+import { listKey } from "@/lib/lists/key";
+import { loadLabTests } from "@/lib/lists/shop";
+import { FlaskConical, Home } from "lucide-react";
 import Link from "next/link";
 
 export const metadata = { title: "Book lab tests online", description: "Blood, urine, thyroid, diabetes, liver and kidney tests with home sample collection.", alternates: { canonical: "/lab-tests" } };
 
 export default async function LabTests({ searchParams }: { searchParams: Promise<{ q?: string; category?: string }> }) {
   const sp = await searchParams;
-  const tests = await listLabTests({ packages: false, q: sp.q, category: sp.category });
+  const filter = { packages: false, q: sp.q, category: sp.category };
+  const first = await loadLabTests(filter, 0);
+  const key = listKey(filter);
   const cats = ["Blood", "Urine", "Thyroid", "Diabetes", "Liver", "Kidney", "Heart", "Vitamins", "Infection", "Hormones"];
   return (
     <div className="space-y-4">
@@ -23,18 +26,7 @@ export default async function LabTests({ searchParams }: { searchParams: Promise
           <Link key={c} href={sp.category === c ? "/lab-tests" : `/lab-tests?category=${c}`} className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold ${sp.category === c ? "border-teal-500 bg-teal-50 text-teal-600" : "border-line bg-white"}`}>{c}</Link>
         ))}
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {tests.map((t) => (
-          <Link key={t.id} href={`/lab-tests/${t.slug}`}>
-            <Card className="h-full p-4 hover:border-teal-500">
-              <div className="flex items-start justify-between gap-2"><h2 className="font-semibold">{t.name}</h2>{t.popular && <Badge tone="teal">Popular</Badge>}</div>
-              <p className="mt-1 text-xs text-ink-3">{t.parameters} parameter{t.parameters > 1 ? "s" : ""} · {t.sampleType} · Report in {t.reportHours}h</p>
-              {t.preparation && <p className="mt-1 text-xs text-warn">{t.preparation}</p>}
-              <div className="mt-2 text-sm"><b>{t.minPrice ? `From ${inr(t.minPrice)}` : inr(t.mrp)}</b> {t.minPrice && <span className="text-xs text-ink-3 line-through">{inr(t.mrp)}</span>}</div>
-            </Card>
-          </Link>
-        ))}
-      </div>
+      {first.items.length ? <InfiniteList key={key} id={key} first={first} load={loadLabTests.bind(null, filter)} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" /> : <EmptyState icon={<FlaskConical className="size-6" />} title="No tests found" body="Try another name or category." />}
     </div>
   );
 }

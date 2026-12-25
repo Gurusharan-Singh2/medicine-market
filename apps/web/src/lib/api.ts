@@ -49,10 +49,17 @@ type Ctx<S> = { req: Request; user: SessionUser | null; body: S extends ZodType 
 export function route<S extends ZodType | undefined = undefined>(opts: Options<S>, handler: (ctx: Ctx<S>) => Promise<unknown>) {
   return async (req: Request, routeCtx: { params: Promise<Record<string, string>> }) => {
     const startedAt = Date.now();
-    const urlObj = new URL(req.url);
-    const skipLog = urlObj.pathname === "/api/v1/admin/logs";
-    let reqBody: unknown = undefined;
+    const url = new URL(req.url);
     let userId: number | undefined;
+    /**
+     * One log line per request. Never add the request body, the query string or the response here: they hold phone numbers,
+     * login codes, addresses and patient details.
+     */
+    const log = (status: number, extra: { code?: string; fields?: string[]; err?: unknown } = {}) => {
+      if (url.pathname === "/api/v1/admin/logs" && status < 500) return;
+      const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
+      recordLog(level, `${req.method} ${url.pathname} ${status}${extra.code ? ` ${extra.code}` : ""}`, { method: req.method, path: url.pathname, status, durationMs: Date.now() - startedAt, userId, ...extra });
+    };
     try {
       const mutating = !["GET", "HEAD", "OPTIONS"].includes(req.method);
       if (mutating && !opts.csrfExempt && !sameOrigin(req)) throw new AppError(403, "csrf", "Request origin not allowed");
@@ -64,8 +71,7 @@ export function route<S extends ZodType | undefined = undefined>(opts: Options<S
       if (opts.permission && user && !can(user.role, opts.permission)) throw new AppError(403, "forbidden", "You do not have permission for this action");
       let body: unknown = undefined;
       if (opts.body) {
-        const raw = req.method === "GET" ? Object.fromEntries(urlObj.searchParams) : await req.json().catch(() => ({}));
-        reqBody = raw;
+        const raw = req.method === "GET" ? Object.fromEntries(url.searchParams) : await req.json().catch(() => ({}));
         const parsed = opts.body.safeParse(raw);
         if (!parsed.success) throw new AppError(400, "validation", parsed.error.issues[0]?.message ?? "Invalid input", z.flattenError(parsed.error).fieldErrors);
         body = parsed.data;
@@ -73,60 +79,19 @@ export function route<S extends ZodType | undefined = undefined>(opts: Options<S
       const params = (await routeCtx?.params) ?? {};
       const result = await handler({ req, user, body: body as Ctx<S>["body"], ip: clientIp(req.headers), params });
       if (result instanceof Response) {
-        if (!skipLog) {
-          recordLog(result.status >= 500 ? "error" : result.status >= 400 ? "warn" : "info", `${req.method} ${urlObj.pathname} ${result.status}`, {
-            method: req.method,
-            path: urlObj.pathname,
-            status: result.status,
-            durationMs: Date.now() - startedAt,
-            userId,
-            requestBody: reqBody,
-            response: { contentType: result.headers.get("content-type") ?? "binary" },
-          });
-        }
+        log(result.status);
         return result;
       }
-      const resPayload = result ?? { ok: true };
-      if (!skipLog) {
-        recordLog("info", `${req.method} ${urlObj.pathname} 200`, {
-          method: req.method,
-          path: urlObj.pathname,
-          status: 200,
-          durationMs: Date.now() - startedAt,
-          userId,
-          requestBody: reqBody,
-          response: resPayload,
-        });
-      }
-      return NextResponse.json(resPayload, { headers: { "Cache-Control": "no-store" } });
+      log(200);
+      return NextResponse.json(result ?? { ok: true }, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
       if (e instanceof AppError) {
-        const errPayload = { error: { code: e.code, message: e.message, details: e.details } };
-        if (!skipLog) {
-          recordLog(e.status >= 500 ? "error" : "warn", `${req.method} ${urlObj.pathname} ${e.status} ${e.code}`, {
-            method: req.method,
-            path: urlObj.pathname,
-            status: e.status,
-            durationMs: Date.now() - startedAt,
-            userId,
-            requestBody: reqBody,
-            response: errPayload,
-          });
-        }
-        return NextResponse.json(errPayload, { status: e.status });
+        // For wrong input, the names of the fields help to find the cause; their values stay out.
+        log(e.status, { code: e.code, fields: e.code === "validation" && e.details ? Object.keys(e.details) : undefined });
+        return NextResponse.json({ error: { code: e.code, message: e.message, details: e.details } }, { status: e.status });
       }
-      const errPayload = { error: { code: "server_error", message: "Something went wrong. Please try again." } };
-      recordLog("error", `${req.method} ${urlObj.pathname} 500 unhandled`, {
-        method: req.method,
-        path: urlObj.pathname,
-        status: 500,
-        durationMs: Date.now() - startedAt,
-        userId,
-        requestBody: reqBody,
-        response: errPayload,
-        err: e,
-      });
-      return NextResponse.json(errPayload, { status: 500 });
+      log(500, { code: "unhandled", err: e });
+      return NextResponse.json({ error: { code: "server_error", message: "Something went wrong. Please try again." } }, { status: 500 });
     }
   };
 }

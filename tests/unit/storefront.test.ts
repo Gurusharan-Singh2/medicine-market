@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_HOME, DEFAULT_THEMES, imageFor, pickTheme } from "../../packages/core/src/storefront";
+import { DEFAULT_HOME, DEFAULT_THEMES, homeSections, themeLook, imageFor, pickTheme } from "../../packages/core/src/storefront";
 import { homeSchema, imagePath, sitePath, storefrontSchema } from "../../packages/validation/src";
 
 const at = (iso: string) => new Date(iso);
@@ -29,6 +29,22 @@ describe("storefront validation", () => {
   it("accepts the defaults", () => {
     expect(storefrontSchema.safeParse(auto).error).toBeUndefined();
     expect(homeSchema.safeParse(DEFAULT_HOME).error).toBeUndefined();
+  });
+  it("puts the product feed last, also on a home page saved before the feed existed", () => {
+    const old = { ...DEFAULT_HOME, sections: DEFAULT_HOME.sections.filter((s) => s.type !== "feed") };
+    expect(homeSections(old)).toEqual(DEFAULT_HOME.sections);
+    const off = { ...DEFAULT_HOME, sections: [...DEFAULT_HOME.sections].reverse().map((s) => ({ ...s, enabled: false })) };
+    expect(homeSections(off).at(-1)).toMatchObject({ type: "feed", enabled: false });
+    expect(homeSections(off)).toHaveLength(DEFAULT_HOME.sections.length);
+  });
+  it("gives themes saved before layouts existed the look of the built-in theme, and keeps the admin's choice", () => {
+    const saved = (id: string, p = {}) => { const { layout: _l, snow: _s, ...old } = DEFAULT_THEMES.find((t) => t.id === id)!; return { ...old, ...p }; };
+    expect(themeLook(saved("christmas"))).toEqual({ layout: "picture", snow: true });
+    expect(themeLook(saved("diwali"))).toEqual({ layout: "tags", snow: false });
+    expect(themeLook(saved("christmas", { snow: false, layout: "tags" }))).toEqual({ layout: "tags", snow: false });
+    expect(themeLook(saved("diwali", { id: "my-sale" }))).toEqual({ layout: "picture", snow: false });
+    expect(storefrontSchema.safeParse({ mode: "auto", themes: [saved("christmas")] }).success).toBe(true);
+    expect(storefrontSchema.safeParse({ mode: "auto", themes: [saved("christmas", { layout: "other" })] }).success).toBe(false);
   });
   it("rejects links and pictures from other sites, and anything but a hex colour", () => {
     for (const bad of ["https://evil.test", "//evil.test", "javascript:alert(1)", "medicines"]) expect(sitePath.safeParse(bad).success).toBe(false);

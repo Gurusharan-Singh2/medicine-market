@@ -5,6 +5,7 @@
 import { db, notifications, users } from "@medical/database";
 import { eq } from "drizzle-orm";
 import { enqueueNotification } from "./queues";
+import { describeError, logger } from "./logger";
 import { publish } from "./redis";
 
 export const TEMPLATES = {
@@ -50,10 +51,14 @@ export async function notify(userId: number, template: TemplateKey, vars: Record
         if (!to) continue;
         const [r] = await db.insert(notifications).values({ userId, channel: ch, template, title, body, link: link ?? null, status: "queued" });
         const queued = await enqueueNotification({ notificationId: r.insertId, channel: ch, to, title, body });
-        if (!queued) console.info(`[notify:${ch}] (no queue) to=${to} ${title}: ${body}`);
+        if (!queued) {
+          // The message can hold a delivery OTP, so its text is shown on a developer's computer only.
+          if (process.env.NODE_ENV === "production") logger.warn({ channel: ch, template, notificationId: r.insertId }, "notification not sent: no queue");
+          else console.info(`[notify:${ch}] (no queue) ${title}: ${body}`);
+        }
       }
     }
   } catch (e) {
-    console.error("[notify] failed", e);
+    logger.error({ template, userId, err: describeError(e) }, "notify failed");
   }
 }

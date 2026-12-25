@@ -1,5 +1,7 @@
 import { DoctorList } from "@/components/shop/doctor-list";
-import { listSpecializations, searchDoctors } from "@medical/core";
+import { listKey } from "@/lib/lists/key";
+import { loadDoctors } from "@/lib/lists/shop";
+import { listSpecializations } from "@medical/core";
 import { db, cities } from "@medical/database";
 import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
@@ -21,11 +23,11 @@ export default async function CitySpec({ params }: { params: Promise<{ city: str
   const p = await params;
   const r = await resolve(p.city, p.spec);
   if (!r) notFound();
-  const docs = await searchDoctors({ city: p.city, specialization: p.spec });
+  const filter = { city: p.city, spec: p.spec };
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">{r.s.name}s in {r.c.name}</h1>
-      <DoctorList doctors={docs} />
+      <DoctorList id={listKey(filter)} first={await loadDoctors(filter, 0)} load={loadDoctors.bind(null, filter)} />
     </div>
   );
 }
