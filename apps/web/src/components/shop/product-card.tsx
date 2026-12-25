@@ -9,9 +9,9 @@ const FORM_TINT: Record<string, string> = { Tablet: "#eaf6ef", Capsule: "#eef0fb
 export function ProductThumb({ name, form, imageUrl, className = "h-28" }: { name: string; form: string; imageUrl?: string | null; className?: string }) {
   if (imageUrl) {
     return (
-      <div className={`relative grid w-full place-items-center overflow-hidden rounded-[10px] bg-white ${className}`}>
+      <div className={`relative w-full overflow-hidden rounded-[10px] bg-white ${className}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- dynamic B2/proxied product image */}
-        <img src={imageUrl} alt={name} loading="lazy" className="size-full object-contain p-1.5" />
+        <img src={imageUrl} alt={name} loading="lazy" className="absolute inset-0 size-full object-contain p-1.5" />
       </div>
     );
   }
@@ -56,7 +56,7 @@ export function ProductCard({ p, eta }: { p: P; eta?: number }) {
           )}
         </div>
         <div className="mt-2 min-h-[18px]">{p.available && <EtaChip mins={eta} />}</div>
-        <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] text-[13px] font-semibold leading-tight sm:text-sm">{p.name}</h3>
+        <h3 className="mt-1 line-clamp-2 min-h-[2.35rem] overflow-hidden text-[13px] font-semibold leading-[1.175rem] sm:text-sm sm:leading-[1.225rem]">{p.name}</h3>
         <p className="mt-1 truncate text-xs text-ink-3">{p.packSize}</p>
       </Link>
       <div className="mt-auto flex items-end justify-between gap-1 pt-2">

@@ -1,3 +1,4 @@
+import { ActionButton } from "@/components/portal/action-button";
 import { Card, Stat, Table, Td, Badge, statusTone } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { fmtDate, inr, statusLabel } from "@/lib/utils";
@@ -30,7 +31,14 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Operations dashboard</h1>
-        <div className="flex gap-1 text-xs">{[1, 7, 30, 90].map((d) => <Link key={d} href={`/admin?days=${d}`} className={`rounded-full border px-3 py-1 ${d === days ? "border-ink bg-ink text-white" : "border-line bg-white"}`}>{d === 1 ? "Today" : `${d} days`}</Link>)}</div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {can(u.role, "settings.manage") && (
+            <ActionButton url="/api/v1/admin/clear-cache" body={{ prefix: "" }} variant="outline" done="Cache cleared">
+              Clear cache
+            </ActionButton>
+          )}
+          <div className="flex gap-1">{[1, 7, 30, 90].map((d) => <Link key={d} href={`/admin?days=${d}`} className={`rounded-full border px-3 py-1 ${d === days ? "border-ink bg-ink text-white" : "border-line bg-white"}`}>{d === 1 ? "Today" : `${d} days`}</Link>)}</div>
+        </div>
       </div>
       {(ops.paused || ops.surge) && (
         <Link href="/admin/operations" className={`block rounded-xl px-4 py-3 text-sm font-semibold ${ops.paused ? "bg-danger-bg text-danger" : "bg-warn-bg text-warn"}`}>

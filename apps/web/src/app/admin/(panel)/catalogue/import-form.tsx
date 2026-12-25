@@ -13,14 +13,14 @@ interface ImportSummary {
   errors: string[];
 }
 
-interface CategoryOption {
+interface Option {
   id: number;
   name: string;
 }
 
 type CsvRow = Record<string, string>;
 
-const BATCH_SIZE = 10;
+const BATCH_OPTIONS = [5, 10, 20, 25, 50];
 
 /** RFC-4180 CSV parser supporting quoted fields, escaped quotes (""), multi-line values, and UTF-8 BOM. */
 function parseCsv(text: string): CsvRow[] {
@@ -72,11 +72,15 @@ function parseCsv(text: string): CsvRow[] {
   });
 }
 
-export function ImportCsvCard({ categories }: { categories: CategoryOption[] }) {
+export function ImportCsvCard({ categories, vendors }: { categories: Option[]; vendors: Option[] }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [categoryId, setCategoryId] = useState<string>("");
+  const [addStock, setAddStock] = useState(true);
+  const [defaultStock, setDefaultStock] = useState("50");
+  const [vendorId, setVendorId] = useState<string>("");
+  const [batchSize, setBatchSize] = useState<number>(5);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,17 +103,29 @@ export function ImportCsvCard({ categories }: { categories: CategoryOption[] }) 
       }
 
       const agg: ImportSummary = { total: 0, imported: 0, skipped: 0, failed: 0, errors: [] };
-      for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-        const chunk = rows.slice(i, i + BATCH_SIZE);
+      for (let i = 0; i < rows.length; i += batchSize) {
+        const chunk = rows.slice(i, i + batchSize);
         setProgress(`Importing ${Math.min(i + chunk.length, rows.length)} / ${rows.length}…`);
-        const res = await fetch("/api/v1/admin/catalogue/import", {
+        const payload = JSON.stringify({
+          ...(categoryId ? { categoryId: Number(categoryId) } : {}),
+          addStock,
+          defaultStock: Math.max(1, Number(defaultStock) || 50),
+          ...(vendorId ? { vendorId: Number(vendorId) } : {}),
+          rows: chunk,
+        });
+        let res = await fetch("/api/v1/admin/catalogue/import", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...(categoryId ? { categoryId: Number(categoryId) } : {}),
-            rows: chunk,
-          }),
+          body: payload,
         });
+        if (res.status >= 500) {
+          await new Promise((r) => setTimeout(r, 1200));
+          res = await fetch("/api/v1/admin/catalogue/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payload,
+          });
+        }
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           setError(data?.error?.message ?? `Batch failed (HTTP ${res.status})`);
@@ -141,9 +157,63 @@ export function ImportCsvCard({ categories }: { categories: CategoryOption[] }) 
         <div>
           <h2 className="text-sm font-bold">Import products from CSV</h2>
           <p className="text-xs text-ink-3">
-            Converts images to WebP, uploads to Backblaze B2, and upserts brands &amp; products in batches of {BATCH_SIZE}.
-            Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>.
+            Converts images to WebP, uploads to Backblaze B2, and upserts brands &amp; products in batches of {batchSize} (use 5 on Vercel, 20–50 locally).
+            Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>. Optional <code className="rounded bg-slate-100 px-1">stock</code> column overrides the default qty.
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-ink-2">
+            <label className="flex cursor-pointer items-center gap-1.5 font-medium">
+              <input
+                type="checkbox"
+                checked={addStock}
+                onChange={(e) => setAddStock(e.target.checked)}
+                className="size-4 accent-brand-600"
+              />
+              Add stock to approved pharmacies (creates batch expiry +2 yrs)
+            </label>
+            {addStock && (
+              <>
+                <select
+                  value={vendorId}
+                  onChange={(e) => setVendorId(e.target.value)}
+                  aria-label="Target pharmacy"
+                  className="h-7 rounded-md border border-line bg-white px-2 text-xs"
+                >
+                  <option value="">All approved pharmacies</option>
+                  {vendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      #{v.id} — {v.name}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1.5">
+                  Qty
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={defaultStock}
+                    onChange={(e) => setDefaultStock(e.target.value)}
+                    className="h-7 w-20 rounded-md border border-line bg-white px-2 text-xs"
+                  />
+                </label>
+              </>
+            )}
+            <label className="flex items-center gap-1.5">
+              Batch
+              <select
+                value={batchSize}
+                onChange={(e) => setBatchSize(Number(e.target.value))}
+                aria-label="Batch size"
+                className="h-7 rounded-md border border-line bg-white px-2 text-xs"
+              >
+                {BATCH_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} / req
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
         <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
           <select

@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
-import { saveProductImage } from "@medical/core";
-import { brands, categories, db, products } from "@medical/database";
-import { eq } from "drizzle-orm";
+import { invalidate, logger, saveProductImage } from "@medical/core";
+import { brands, categories, db, products, vendorInventory, vendors } from "@medical/database";
+import { and, eq, sql } from "drizzle-orm";
 import { route } from "@/lib/api";
 
 export const runtime = "nodejs";
@@ -23,11 +23,15 @@ const rowSchema = z.object({
   product_url: z.string().optional().default(""),
   image_urls: z.string().optional().default(""),
   pack_size: z.string().optional().default(""),
+  stock: z.union([z.string(), z.number()]).optional().default(""),
 });
 
 const batchSchema = z.object({
   categoryId: z.number().int().positive().optional(),
-  rows: z.array(rowSchema).min(1).max(25),
+  addStock: z.boolean().optional().default(false),
+  defaultStock: z.number().int().min(1).max(100000).optional().default(50),
+  vendorId: z.number().int().positive().optional(),
+  rows: z.array(rowSchema).min(1).max(50),
 });
 
 function slugify(input: string, maxLen: number): string {
@@ -97,10 +101,14 @@ async function downloadAndConvertWebP(rawUrl: string): Promise<Buffer> {
   const arr = Buffer.from(await res.arrayBuffer());
   if (arr.length === 0) throw new Error("Empty image response");
   if (arr.length > MAX_IMAGE_BYTES) throw new Error("Image larger than 10 MB");
-  return sharp(arr)
-    .resize(800, 800, { fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 82 })
-    .toBuffer();
+
+  const meta = await sharp(arr).metadata();
+  const maxDim = Math.max(meta.width ?? 0, meta.height ?? 0);
+  const pipeline =
+    maxDim > 0 && maxDim < 600
+      ? sharp(arr).resize(600, 600, { fit: "inside", kernel: sharp.kernel.lanczos3 }).sharpen({ sigma: 0.6 })
+      : sharp(arr).resize(800, 800, { fit: "inside", withoutEnlargement: true });
+  return pipeline.webp({ quality: 86 }).toBuffer();
 }
 
 async function upsertCategory(rawName: string): Promise<number> {
@@ -154,6 +162,49 @@ async function resolveCategoryId(
   return id;
 }
 
+function parseStock(raw: string | number): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const v = Number(trimmed);
+  return Number.isInteger(v) && v > 0 ? v : null;
+}
+
+async function ensureStockForProduct(productId: number, mrp: string, qty: number, vendorIds: number[]) {
+  if (!vendorIds.length) return;
+  await db
+    .insert(vendorInventory)
+    .values(
+      vendorIds.map((vendorId) => ({
+        vendorId,
+        productId,
+        price: mrp,
+        stock: qty,
+        reserved: 0,
+        lowStockAt: 5,
+        active: true,
+      })),
+    )
+    .onDuplicateKeyUpdate({
+      set: {
+        price: sql`VALUES(price)`,
+        stock: sql`VALUES(stock)`,
+        active: sql`1`,
+      },
+    });
+
+  await db.execute(sql`
+    INSERT INTO inventory_batches (inventory_id, batch_no, expiry, qty)
+    SELECT vi.id, CONCAT('IMP-', LPAD(vi.id, 5, '0')), DATE_ADD(CURRENT_DATE, INTERVAL 2 YEAR), vi.stock
+    FROM vendor_inventory vi
+    WHERE vi.product_id = ${productId}
+      AND NOT EXISTS (
+        SELECT 1 FROM inventory_batches b
+        WHERE b.inventory_id = vi.id AND b.expiry > CURRENT_DATE AND b.qty > 0
+      )
+  `);
+}
+
 export const POST = route(
   { roles: ["admin"], permission: "catalog.manage", body: batchSchema },
   async ({ body }) => {
@@ -164,6 +215,18 @@ export const POST = route(
 
     const existingCats = await db.select({ id: categories.id }).from(categories);
     const validCatIds = new Set(existingCats.map((c) => c.id));
+    const brandCache = new Map<string, number | null>();
+    const needsVendors = body.addStock || body.rows.some((r) => parseStock(r.stock) !== null);
+    const approvedVendorIds = needsVendors
+      ? (
+          await db
+            .select({ id: vendors.id })
+            .from(vendors)
+            .where(body.vendorId ? and(eq(vendors.kycStatus, "approved"), eq(vendors.id, body.vendorId)) : eq(vendors.kycStatus, "approved"))
+        ).map((v) => v.id)
+      : [];
+
+    const version = Math.floor(Date.now() / 1000);
 
     for (const [idx, row] of body.rows.entries()) {
       const name = truncate(row.name, 180);
@@ -180,7 +243,15 @@ export const POST = route(
 
       try {
         const categoryId = await resolveCategoryId(row.category_id, body.categoryId, row.category, validCatIds);
-        const brandId = await upsertBrand(row.brand);
+        const brandKey = truncate(row.brand, 100).toLowerCase();
+        let brandId: number | null = null;
+        if (brandKey) {
+          if (brandCache.has(brandKey)) brandId = brandCache.get(brandKey)!;
+          else {
+            brandId = await upsertBrand(row.brand);
+            brandCache.set(brandKey, brandId);
+          }
+        }
         const baseSlug = slugify(name, 140);
         const slug = row.product_url.trim() ? `${baseSlug}-${shortHash(row.product_url.trim())}` : baseSlug;
 
@@ -189,7 +260,9 @@ export const POST = route(
         if (imgSrc) {
           try {
             const webp = await downloadAndConvertWebP(imgSrc);
-            imageUrl = truncate(await saveProductImage(slug, webp), 255);
+            const savedUrl = await saveProductImage(slug, webp);
+            const bust = savedUrl.includes("?") ? `${savedUrl}&v=${version}` : `${savedUrl}?v=${version}`;
+            imageUrl = truncate(bust, 255);
           } catch (e) {
             errors.push(`${name}: image skipped (${e instanceof Error ? e.message : "error"})`);
           }
@@ -201,7 +274,9 @@ export const POST = route(
         const active = avail === "" || avail.includes("instock") || avail === "true" || avail === "1";
 
         const [existing] = await db.select({ id: products.id, imageUrl: products.imageUrl }).from(products).where(eq(products.slug, slug)).limit(1);
+        let productId: number;
         if (existing) {
+          productId = existing.id;
           await db
             .update(products)
             .set({
@@ -216,7 +291,7 @@ export const POST = route(
             })
             .where(eq(products.id, existing.id));
         } else {
-          await db.insert(products).values({
+          const [inserted] = await db.insert(products).values({
             slug,
             name,
             categoryId,
@@ -228,6 +303,12 @@ export const POST = route(
             active,
             isDemo: false,
           });
+          productId = Number(inserted.insertId);
+        }
+
+        const rowStock = parseStock(row.stock);
+        if (rowStock !== null || body.addStock) {
+          await ensureStockForProduct(productId, mrp, rowStock ?? body.defaultStock, approvedVendorIds);
         }
         imported++;
       } catch (e) {
@@ -236,6 +317,11 @@ export const POST = route(
       }
     }
 
+    if (imported > 0) await invalidate("");
+    logger.info(
+      { total: body.rows.length, imported, skipped, failed, errorCount: errors.length, addStock: body.addStock, vendorId: body.vendorId ?? null },
+      "catalogue CSV batch imported",
+    );
     return { total: body.rows.length, imported, skipped, failed, errors };
   },
 );
