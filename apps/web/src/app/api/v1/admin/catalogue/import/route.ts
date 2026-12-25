@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
-import { invalidate, saveProductImage } from "@medical/core";
+import { invalidate, logger, saveProductImage } from "@medical/core";
 import { brands, categories, db, inventoryBatches, products, vendorInventory, vendors } from "@medical/database";
 import { and, eq, sql } from "drizzle-orm";
 import { route } from "@/lib/api";
@@ -315,6 +315,10 @@ export const POST = route(
     }
 
     if (imported > 0) await invalidate("");
+    logger.info(
+      { total: body.rows.length, imported, skipped, failed, errorCount: errors.length, addStock: body.addStock, vendorId: body.vendorId ?? null },
+      "catalogue CSV batch imported",
+    );
     return { total: body.rows.length, imported, skipped, failed, errors };
   },
 );

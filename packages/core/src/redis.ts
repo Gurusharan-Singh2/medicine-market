@@ -1,4 +1,5 @@
 import { Redis } from "ioredis";
+import { logger } from "./logger";
 
 const g = globalThis as unknown as { __medicalRedis?: Redis | null; __medicalRedisWarned?: boolean };
 
@@ -13,7 +14,7 @@ export function getRedis(): Redis | null {
       const r = new Redis(redisUrl(), { lazyConnect: false, maxRetriesPerRequest: 1, enableOfflineQueue: false, retryStrategy: (n) => Math.min(n * 500, 5000) });
       r.on("error", (e) => {
         if (!g.__medicalRedisWarned) {
-          console.warn("[redis] unavailable:", e.message);
+          logger.warn({ err: e.message }, "[redis] unavailable");
           g.__medicalRedisWarned = true;
         }
       });
@@ -96,17 +97,25 @@ function memSet(key: string, json: string, ttlSec: number) {
 }
 
 /** Drops cached entries whose key starts with `prefix` (memory and Redis), e.g. after an admin edit. */
-export async function invalidate(prefix: string) {
-  for (const k of mem.keys()) if (k.startsWith(prefix)) mem.delete(k);
+export async function invalidate(prefix = ""): Promise<{ memoryCleared: number; redisCleared: number }> {
+  let memoryCleared = 0;
+  for (const k of mem.keys()) {
+    if (k.startsWith(prefix)) {
+      mem.delete(k);
+      memoryCleared++;
+    }
+  }
+  let redisCleared = 0;
   const r = getRedis();
   if (r && r.status === "ready") {
     try {
       const keys = await r.keys(`c:${prefix}*`);
-      if (keys.length) await r.del(...keys);
-    } catch {
-      /* best effort */
+      if (keys.length) redisCleared = await r.del(...keys);
+    } catch (e) {
+      logger.warn({ err: e instanceof Error ? e.message : String(e), prefix }, "[redis] invalidate failed");
     }
   }
+  return { memoryCleared, redisCleared };
 }
 
 /**

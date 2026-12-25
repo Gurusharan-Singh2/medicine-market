@@ -1,5 +1,5 @@
 import "server-only";
-import { AppError, can, getSessionUser, type Permission, type SessionUser } from "@medical/core";
+import { AppError, can, getSessionUser, logger, type Permission, type SessionUser } from "@medical/core";
 import type { Role } from "@medical/database";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
@@ -69,7 +69,7 @@ export function route<S extends ZodType | undefined = undefined>(opts: Options<S
       return NextResponse.json(result ?? { ok: true }, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
       if (e instanceof AppError) return NextResponse.json({ error: { code: e.code, message: e.message, details: e.details } }, { status: e.status });
-      console.error("[api]", req.method, req.url, e);
+      logger.error({ method: req.method, url: req.url, err: e }, "unhandled api error");
       return NextResponse.json({ error: { code: "server_error", message: "Something went wrong. Please try again." } }, { status: 500 });
     }
   };
