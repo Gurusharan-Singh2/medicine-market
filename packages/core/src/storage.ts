@@ -1,8 +1,10 @@
 /**
- * Private file storage. Files live outside the public web root (STORAGE_DIR) and are only served through
- * authorised API routes. The adapter interface allows swapping in S3/MinIO later (docs/integrations.md).
+ * Private file storage. Files live outside the public web root and are only served through
+ * authorised API routes. Uses S3-compatible object storage (Backblaze B2 / R2 / MinIO) when
+ * S3_* env vars are set, falling back to local disk (STORAGE_DIR) in development.
  */
-import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomToken } from "./crypto";
 
@@ -13,6 +15,28 @@ const ALLOWED: Record<string, { ext: string; magic: (b: Buffer) => boolean }> = 
   "image/webp": { ext: "webp", magic: (b) => b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP" },
   "application/pdf": { ext: "pdf", magic: (b) => b.subarray(0, 5).toString() === "%PDF-" },
 };
+
+const g = globalThis as unknown as { __medicalS3?: S3Client | null };
+
+function s3Config(): { client: S3Client; bucket: string } | null {
+  const bucket = process.env.S3_BUCKET;
+  const endpointRaw = process.env.S3_ENDPOINT;
+  const accessKeyId = process.env.S3_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY;
+  if (!bucket || !endpointRaw || !accessKeyId || !secretAccessKey) return null;
+
+  if (!g.__medicalS3) {
+    const endpoint = /^https?:\/\//i.test(endpointRaw) ? endpointRaw : `https://${endpointRaw}`;
+    const region = process.env.S3_REGION || endpoint.match(/s3\.([a-z0-9-]+)\.backblazeb2\.com/i)?.[1] || "us-east-1";
+    g.__medicalS3 = new S3Client({
+      endpoint,
+      region,
+      forcePathStyle: true,
+      credentials: { accessKeyId, secretAccessKey },
+    });
+  }
+  return { client: g.__medicalS3, bucket };
+}
 
 export function storageDir() {
   return path.resolve(process.env.STORAGE_DIR ?? path.join(process.cwd(), ".storage", "private"));
@@ -31,6 +55,18 @@ export function validateUpload(buf: Buffer, declaredMime: string): { ok: true; m
 export async function saveFile(kind: "prescriptions" | "lab-reports" | "kyc" | "delivery-proof", buf: Buffer, ext: string): Promise<string> {
   const now = new Date();
   const key = `${kind}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomToken(18)}.${ext}`;
+  const s3 = s3Config();
+  if (s3) {
+    await s3.client.send(
+      new PutObjectCommand({
+        Bucket: s3.bucket,
+        Key: key,
+        Body: buf,
+        ContentType: mimeForKey(key),
+      }),
+    );
+    return key;
+  }
   const full = path.join(storageDir(), key);
   await mkdir(path.dirname(full), { recursive: true });
   await writeFile(full, buf, { mode: 0o600 });
@@ -39,10 +75,25 @@ export async function saveFile(kind: "prescriptions" | "lab-reports" | "kyc" | "
 
 export async function loadFile(key: string): Promise<Buffer> {
   if (!/^[a-z-]+\/\d{4}\/\d{2}\/[A-Za-z0-9_-]+\.(jpg|png|webp|pdf)$/.test(key)) throw new Error("Invalid storage key");
+  const s3 = s3Config();
+  if (s3) {
+    const res = await s3.client.send(new GetObjectCommand({ Bucket: s3.bucket, Key: key }));
+    if (!res.Body) throw new Error("Empty S3 object body");
+    return Buffer.from(await res.Body.transformToByteArray());
+  }
   return readFile(path.join(storageDir(), key));
 }
 
 export async function deleteFile(key: string) {
+  const s3 = s3Config();
+  if (s3) {
+    try {
+      await s3.client.send(new DeleteObjectCommand({ Bucket: s3.bucket, Key: key }));
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
   try {
     await unlink(path.join(storageDir(), key));
   } catch {
