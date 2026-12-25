@@ -35,6 +35,7 @@ export async function SiteHeader() {
       {preview && theme && (
         <div className="flex items-center justify-center gap-3 bg-ink px-4 py-1.5 text-xs font-semibold text-white">
           Preview: {theme.name} (only you can see this)
+          <span className="hidden md:inline">Themes show on phones: make this window narrow to see it.</span>
           <a href="/api/v1/admin/theme-preview" className="underline">Stop</a>
         </div>
       )}
