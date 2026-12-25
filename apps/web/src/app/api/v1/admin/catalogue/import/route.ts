@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
-import { saveProductImage } from "@medical/core";
-import { brands, categories, db, products } from "@medical/database";
-import { eq } from "drizzle-orm";
+import { invalidate, saveProductImage } from "@medical/core";
+import { brands, categories, db, inventoryBatches, products, vendorInventory, vendors } from "@medical/database";
+import { and, eq, sql } from "drizzle-orm";
 import { route } from "@/lib/api";
 
 export const runtime = "nodejs";
@@ -23,10 +23,14 @@ const rowSchema = z.object({
   product_url: z.string().optional().default(""),
   image_urls: z.string().optional().default(""),
   pack_size: z.string().optional().default(""),
+  stock: z.union([z.string(), z.number()]).optional().default(""),
 });
 
 const batchSchema = z.object({
   categoryId: z.number().int().positive().optional(),
+  addStock: z.boolean().optional().default(false),
+  defaultStock: z.number().int().min(1).max(100000).optional().default(50),
+  vendorId: z.number().int().positive().optional(),
   rows: z.array(rowSchema).min(1).max(25),
 });
 
@@ -158,6 +162,59 @@ async function resolveCategoryId(
   return id;
 }
 
+function parseStock(raw: string | number): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const v = Number(trimmed);
+  return Number.isInteger(v) && v > 0 ? v : null;
+}
+
+async function ensureStockForProduct(productId: number, mrp: string, qty: number, vendorIds: number[]) {
+  if (!vendorIds.length) return;
+  for (const vendorId of vendorIds) {
+    const [existing] = await db
+      .select({ id: vendorInventory.id })
+      .from(vendorInventory)
+      .where(and(eq(vendorInventory.vendorId, vendorId), eq(vendorInventory.productId, productId)))
+      .limit(1);
+
+    let inventoryId: number;
+    if (existing) {
+      inventoryId = existing.id;
+      await db
+        .update(vendorInventory)
+        .set({ price: mrp, stock: qty, active: true })
+        .where(eq(vendorInventory.id, inventoryId));
+    } else {
+      const [inserted] = await db.insert(vendorInventory).values({
+        vendorId,
+        productId,
+        price: mrp,
+        stock: qty,
+        reserved: 0,
+        lowStockAt: 5,
+        active: true,
+      });
+      inventoryId = Number(inserted.insertId);
+    }
+
+    const [validBatch] = await db
+      .select({ id: inventoryBatches.id })
+      .from(inventoryBatches)
+      .where(and(eq(inventoryBatches.inventoryId, inventoryId), sql`${inventoryBatches.expiry} > CURRENT_DATE`, sql`${inventoryBatches.qty} > 0`))
+      .limit(1);
+    if (!validBatch) {
+      await db.insert(inventoryBatches).values({
+        inventoryId,
+        batchNo: `IMP-${String(inventoryId).padStart(5, "0")}`,
+        expiry: sql`DATE_ADD(CURRENT_DATE, INTERVAL 2 YEAR)`,
+        qty,
+      });
+    }
+  }
+}
+
 export const POST = route(
   { roles: ["admin"], permission: "catalog.manage", body: batchSchema },
   async ({ body }) => {
@@ -168,6 +225,15 @@ export const POST = route(
 
     const existingCats = await db.select({ id: categories.id }).from(categories);
     const validCatIds = new Set(existingCats.map((c) => c.id));
+    const needsVendors = body.addStock || body.rows.some((r) => parseStock(r.stock) !== null);
+    const approvedVendorIds = needsVendors
+      ? (
+          await db
+            .select({ id: vendors.id })
+            .from(vendors)
+            .where(body.vendorId ? and(eq(vendors.kycStatus, "approved"), eq(vendors.id, body.vendorId)) : eq(vendors.kycStatus, "approved"))
+        ).map((v) => v.id)
+      : [];
 
     for (const [idx, row] of body.rows.entries()) {
       const name = truncate(row.name, 180);
@@ -205,7 +271,9 @@ export const POST = route(
         const active = avail === "" || avail.includes("instock") || avail === "true" || avail === "1";
 
         const [existing] = await db.select({ id: products.id, imageUrl: products.imageUrl }).from(products).where(eq(products.slug, slug)).limit(1);
+        let productId: number;
         if (existing) {
+          productId = existing.id;
           await db
             .update(products)
             .set({
@@ -220,7 +288,7 @@ export const POST = route(
             })
             .where(eq(products.id, existing.id));
         } else {
-          await db.insert(products).values({
+          const [inserted] = await db.insert(products).values({
             slug,
             name,
             categoryId,
@@ -232,6 +300,12 @@ export const POST = route(
             active,
             isDemo: false,
           });
+          productId = Number(inserted.insertId);
+        }
+
+        const rowStock = parseStock(row.stock);
+        if (rowStock !== null || body.addStock) {
+          await ensureStockForProduct(productId, mrp, rowStock ?? body.defaultStock, approvedVendorIds);
         }
         imported++;
       } catch (e) {
@@ -240,6 +314,7 @@ export const POST = route(
       }
     }
 
+    if (imported > 0) await invalidate("");
     return { total: body.rows.length, imported, skipped, failed, errors };
   },
 );
