@@ -29,8 +29,18 @@ function NetworkBanner() {
   );
 }
 
+function useNativeSafeArea() {
+  useEffect(() => {
+    const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+    if (cap?.isNativePlatform?.()) {
+      document.documentElement.dataset.native = "1";
+    }
+  }, []);
+}
+
 export function Providers({ children, cart = true }: { children: ReactNode; cart?: boolean }) {
   useServiceWorker();
+  useNativeSafeArea();
   return (
     <ToastProvider>
       <NetworkBanner />

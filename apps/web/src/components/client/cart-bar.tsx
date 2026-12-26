@@ -52,7 +52,7 @@ export function CartBar({ freeAbove }: { freeAbove: number }) {
       aria-haspopup="dialog"
       data-cart-target="bar"
       aria-label={`View cart, ${n}${total !== null ? `, ${inr(total)}` : ""}${saved > 0 ? `, you save ${inr(saved)}` : ""}`}
-      className="cart-bar-enter group fixed inset-x-3 bottom-[68px] z-40 overflow-hidden rounded-2xl bg-gradient-to-r from-[#0b4a2e] to-[#15804a] text-white shadow-[0_10px_30px_rgb(8_50_30/0.35)] ring-1 ring-white/10 md:inset-x-auto md:bottom-6 md:right-6 md:w-[430px]"
+      className="cart-bar-enter group fixed inset-x-3 bottom-[calc(var(--bottom-nav-h)+var(--safe-bottom)+10px)] z-[45] overflow-hidden rounded-2xl bg-gradient-to-r from-[#0b4a2e] to-[#15804a] text-white shadow-[0_10px_30px_rgb(8_50_30/0.35)] ring-1 ring-white/10 md:inset-x-auto md:bottom-6 md:right-6 md:w-[430px]"
     >
       {strip && <span className="block truncate bg-[#ffe58f] px-3 py-1 text-center text-xs font-semibold text-[#5c3d00]">{strip}</span>}
       <span className="flex items-center gap-3 p-2.5 md:p-3">
