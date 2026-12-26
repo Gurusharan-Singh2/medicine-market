@@ -48,7 +48,7 @@ function Titled({ s, href, children }: { s: HomeSection; href?: string; children
 async function slides(offers: Coupon[]): Promise<OfferSlide[]> {
   const [rows, images] = await Promise.all([db.select().from(banners).where(eq(banners.active, true)).orderBy(banners.sortOrder), getImages()]);
   return [
-    ...rows.map((b) => ({ key: `b${b.id}`, title: b.title, subtitle: b.subtitle, cta: b.cta, href: b.href, tone: b.tone, image: bannerImage(images, b) })),
+    ...rows.map((b) => ({ key: `b${b.id}`, title: b.title, subtitle: b.subtitle, cta: b.cta, href: b.href, tone: b.tone, image: bannerImage(images, b), customImage: !!images[`banner:${b.id}`] })),
     ...offers.map((c, i) => ({
       key: `c${c.id}`,
       title: c.type === "percent" ? `${Number(c.value)}% off` : `Flat ${inr(c.value)} off`,

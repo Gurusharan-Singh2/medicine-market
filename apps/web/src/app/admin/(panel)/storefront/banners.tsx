@@ -38,7 +38,7 @@ export function BannerManager({ rows }: { rows: BannerRow[] }) {
         {rows.map((b) => (
           <li key={b.id} className="flex gap-3 rounded-xl border border-line p-3 text-sm" style={{ background: TONES.find(([k]) => k === b.tone)?.[2] }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- preview */}
-            <img src={b.image || b.fallback} alt="" className="h-16 w-24 shrink-0 object-contain" />
+            <img src={b.image || b.fallback} alt="" className={`h-16 w-24 shrink-0 rounded-lg ${b.image ? "object-cover" : "object-contain"}`} />
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2"><b className="leading-tight">{b.title}</b>{b.active ? <Badge tone="green">Live</Badge> : <Badge>Hidden</Badge>}</div>
               <div className="truncate text-xs text-ink-3">{b.sortOrder}. {b.href}</div>
@@ -68,7 +68,7 @@ export function BannerManager({ rows }: { rows: BannerRow[] }) {
             <Field label="Colour"><Select value={edit.tone} onChange={(e) => setEdit({ ...edit, tone: e.target.value })}>{TONES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
             <Field label="Position"><Input type="number" value={edit.sortOrder} onChange={(e) => setEdit({ ...edit, sortOrder: Number(e.target.value) || 0 })} /></Field>
           </div>
-          <ImageField value={edit.image} fallback={edit.fallback} onChange={(image) => setEdit({ ...edit, image })} hint="Transparent PNG or WEBP, about 960 × 660. The default follows the page it opens." />
+          <ImageField value={edit.image} fallback={edit.fallback} onChange={(image) => setEdit({ ...edit, image })} hint="Auto-converts to WebP at your chosen quality. For a full ready-made banner image (with its own text/button), enter “.” as Title to display it full-bleed with no overlay." />
           <div className="flex gap-2"><Button loading={busy}>Save banner</Button><Button type="button" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button></div>
         </form>
       )}

@@ -11,6 +11,7 @@ export interface OfferSlide {
   href: string;
   tone: string;
   image: string;
+  customImage?: boolean;
   code?: string;
 }
 
@@ -26,6 +27,28 @@ const TONES: Record<string, { card: string; panel: string; text: string; button:
 function Banner({ b, eager }: { b: OfferSlide; eager: boolean }) {
   const tone = TONES[b.tone] ?? TONES.green!;
   const offer = !!b.code;
+  const blankText = !b.title?.trim() || /^[.\-—_\s]+$/.test(b.title);
+  const fullBleed = !!b.customImage && blankText;
+
+  if (fullBleed) {
+    return (
+      <Link
+        href={b.href}
+        aria-label={b.subtitle?.trim() || b.cta?.trim() || "Offer"}
+        className="group relative block h-48 w-[92%] shrink-0 snap-start overflow-hidden rounded-2xl border border-black/5 bg-white transition-transform duration-150 active:scale-[0.985] md:h-52 md:w-[calc(50%-6px)] xl:h-56"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded full banner image */}
+        <img
+          src={b.image}
+          alt={b.subtitle?.trim() || "Offer banner"}
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
+        />
+      </Link>
+    );
+  }
+
   return (
     <Link
       href={b.href}
@@ -36,9 +59,19 @@ function Banner({ b, eager }: { b: OfferSlide; eager: boolean }) {
         tone.text,
       )}
     >
-      <span className={cn("absolute inset-y-0 right-0 w-[46%] rounded-tl-[45%_100%]", tone.panel)} aria-hidden />
-      {/* eslint-disable-next-line @next/next/no-img-element -- static SVG or an admin upload */}
-      <img src={b.image} alt="" width={320} height={220} loading={eager ? "eager" : "lazy"} decoding="async" className="absolute bottom-1 right-1 h-auto max-h-[94%] w-[46%] object-contain object-bottom transition-transform duration-300 group-hover:scale-[1.03] md:right-2" />
+      {b.customImage ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded banner image */}
+          <img src={b.image} alt="" loading={eager ? "eager" : "lazy"} decoding="async" className="absolute inset-0 size-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]" />
+          <span className="absolute inset-0 bg-gradient-to-r from-white/90 via-white/55 to-transparent" aria-hidden />
+        </>
+      ) : (
+        <>
+          <span className={cn("absolute inset-y-0 right-0 w-[46%] rounded-tl-[45%_100%]", tone.panel)} aria-hidden />
+          {/* eslint-disable-next-line @next/next/no-img-element -- static SVG */}
+          <img src={b.image} alt="" width={320} height={220} loading={eager ? "eager" : "lazy"} decoding="async" className="absolute bottom-1 right-1 h-auto max-h-[94%] w-[46%] object-contain object-bottom transition-transform duration-300 group-hover:scale-[1.03] md:right-2" />
+        </>
+      )}
       <div className="relative flex w-[56%] flex-col items-start justify-between p-4 md:p-6">
         <div>
           <h2 className="text-lg font-extrabold leading-tight tracking-tight md:text-xl xl:text-2xl">
