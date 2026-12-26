@@ -15,7 +15,8 @@ export const GET = route({ auth: true }, async ({ user }) => {
     db.select({ pincode: servicePincodes.pincode }).from(servicePincodes).where(eq(servicePincodes.active, true)),
   ]);
   const active = new Set(pins.map((p) => p.pincode));
-  return { addresses: rows.map((a) => ({ ...a, deliverable: active.has(a.pincode) })) };
+  // The database gives decimals as text; the location check needs numbers.
+  return { addresses: rows.map((a) => ({ ...a, lat: Number(a.lat), lng: Number(a.lng), deliverable: active.has(a.pincode) })) };
 });
 
 export const POST = route({ auth: true, body: addressSchema }, async ({ user, body }) => {
