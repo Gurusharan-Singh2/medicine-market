@@ -3,7 +3,7 @@ import { api } from "@/components/client/fetcher";
 import { useToast } from "@/components/client/toast";
 import { useAdminSave } from "@/components/portal/use-admin-save";
 import { Button, Field, Input, Textarea } from "@/components/ui";
-import { APP_ICON_PRESETS, type AppSettings } from "@medical/core";
+import type { AppIconPreset, AppSettings } from "@medical/core";
 import { useState } from "react";
 
 const A = "/api/v1/admin/actions";
@@ -50,8 +50,17 @@ const ICON_GROUPS = [
   { key: "season", title: "Seasons (6)" },
 ] as const;
 
+interface IconPresetOption {
+  readonly id: AppIconPreset;
+  readonly label: string;
+  readonly group: "core" | "festival" | "season";
+  readonly bg: string;
+  readonly fg: string;
+  readonly thumb: string;
+}
+
 /** Mobile app animated splash screen & pre-bundled Android launcher icon preset. */
-export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
+export function AppBrandingEditor({ value, presets }: { value: AppSettings["app"]; presets: readonly IconPresetOption[] }) {
   const toast = useToast();
   const [form, setForm] = useState(value);
   const [busy, setBusy] = useState(false);
@@ -145,7 +154,7 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
           <div key={grp.key} className="space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">{grp.title}</div>
             <div className="flex flex-wrap gap-2">
-              {APP_ICON_PRESETS.filter((p) => p.group === grp.key).map((p) => {
+              {presets.filter((p) => p.group === grp.key).map((p) => {
                 const active = form.iconPreset === p.id;
                 return (
                   <button

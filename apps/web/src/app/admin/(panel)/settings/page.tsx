@@ -1,6 +1,6 @@
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/session";
-import { getSetting, type AppSettings, type OWN_EDITOR_KEYS } from "@medical/core";
+import { getSetting, APP_ICON_PRESETS, type AppSettings, type OWN_EDITOR_KEYS } from "@medical/core";
 import { AppBrandingEditor, SettingEditor, SocialEditor } from "./editors";
 
 type EditableKey = Exclude<keyof AppSettings, (typeof OWN_EDITOR_KEYS)[number]>;
@@ -25,7 +25,7 @@ export default async function Settings() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Settings</h1>
-      <Card className="p-4"><AppBrandingEditor value={app} /></Card>
+      <Card className="p-4"><AppBrandingEditor value={app} presets={APP_ICON_PRESETS} /></Card>
       <Card className="p-4"><SocialEditor value={social} /></Card>
       <div className="grid gap-4 lg:grid-cols-2">
         {keys.map((k, i) => <Card key={k} className="p-4"><SettingEditor k={k} label={LABELS[k]} value={values[i] as unknown as Record<string, unknown>} /></Card>)}
