@@ -1,11 +1,11 @@
 "use client";
 import { cn } from "@/lib/utils";
 import {
-  Banknote, BarChart3, Bike, BookOpen, Boxes, Building2, Calendar, CalendarClock, ClipboardList, FileText, FlaskConical, Gauge, LayoutDashboard, LifeBuoy, Map, Megaphone,
+  Banknote, BarChart3, Bike, BookOpen, Boxes, Building2, Calendar, CalendarClock, ClipboardList, FileText, FlaskConical, Gauge, LayoutDashboard, LifeBuoy, Map, MapPin, Megaphone,
   Package, Palette, Settings, ShieldCheck, Stethoscope, Store, User, Users, Wallet, Zap, type LucideIcon,
 } from "lucide-react";
 
-const Icons = { Banknote, BarChart3, Bike, BookOpen, Boxes, Building2, Calendar, CalendarClock, ClipboardList, FileText, FlaskConical, Gauge, LayoutDashboard, LifeBuoy, Map, Megaphone, Package, Palette, Settings, ShieldCheck, Stethoscope, Store, User, Users, Wallet, Zap } satisfies Record<string, LucideIcon>;
+const Icons = { Banknote, BarChart3, Bike, BookOpen, Boxes, Building2, Calendar, CalendarClock, ClipboardList, FileText, FlaskConical, Gauge, LayoutDashboard, LifeBuoy, Map, MapPin, Megaphone, Package, Palette, Settings, ShieldCheck, Stethoscope, Store, User, Users, Wallet, Zap } satisfies Record<string, LucideIcon>;
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 

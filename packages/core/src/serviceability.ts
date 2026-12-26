@@ -6,8 +6,8 @@ import { memoize } from "./redis";
  * 2. Effective radius = min(global max, city max, zone max, vendor radius).
  * 3. Straight-line distance (ST_Distance_Sphere) shortlists vendors; road distance decides final eligibility.
  */
-import { cities, db, vendorLicences, vendors, zones } from "@medical/database";
-import { and, eq, sql } from "drizzle-orm";
+import { cities, db, servicePincodes, vendorLicences, vendors, zones } from "@medical/database";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { boundingBox, haversineKm, pointInPolygon, roadProvider, type LatLng } from "./geo";
 import { getSetting } from "./settings";
 import { pincodeReason, resolvePincode } from "./pincodes";
@@ -27,28 +27,35 @@ export interface Serviceability {
   vendorCount: number;
 }
 
-async function resolveAreaUncached(p: LatLng) {
-  const cityRows = await db.select().from(cities).where(eq(cities.active, true));
-  const svc = await getSetting("service");
-  let best: { city: (typeof cityRows)[number]; km: number } | null = null;
+type City = typeof cities.$inferSelect;
+type Zone = typeof zones.$inferSelect;
+
+/** City (centre within 30 km) and zone of a point, and how far pharmacies may deliver there. Expects active rows only. */
+function areaOf(p: LatLng, cityRows: City[], zoneRows: Zone[], globalMaxKm: number) {
+  let best: { city: City; km: number } | null = null;
   for (const c of cityRows) {
     const km = haversineKm(p, { lat: Number(c.lat), lng: Number(c.lng) });
     if (km <= 30 && (!best || km < best.km)) best = { city: c, km };
   }
   if (!best) return null;
-  const zoneRows = await db.select().from(zones).where(and(eq(zones.cityId, best.city.id), eq(zones.active, true)));
-  let zone: (typeof zoneRows)[number] | null = null;
+  let zone: Zone | null = null;
   let zoneKm = Infinity;
   for (const z of zoneRows) {
-    const inside = z.polygon && z.polygon.length >= 3 ? pointInPolygon(p, z.polygon) : haversineKm(p, { lat: Number(z.centerLat), lng: Number(z.centerLng) }) <= Number(z.radiusKm);
+    if (z.cityId !== best.city.id) continue;
     const km = haversineKm(p, { lat: Number(z.centerLat), lng: Number(z.centerLng) });
+    const inside = z.polygon && z.polygon.length >= 3 ? pointInPolygon(p, z.polygon) : km <= Number(z.radiusKm);
     if (inside && km < zoneKm) {
       zone = z;
       zoneKm = km;
     }
   }
-  const caps = [svc.maxRadiusKm, best.city.maxRadiusKm ? Number(best.city.maxRadiusKm) : Infinity, zone?.maxRadiusKm ? Number(zone.maxRadiusKm) : Infinity];
+  const caps = [globalMaxKm, best.city.maxRadiusKm ? Number(best.city.maxRadiusKm) : Infinity, zone?.maxRadiusKm ? Number(zone.maxRadiusKm) : Infinity];
   return { city: best.city, zone, maxRadiusKm: Math.min(...caps) };
+}
+
+async function resolveAreaUncached(p: LatLng) {
+  const [cityRows, zoneRows, svc] = await Promise.all([db.select().from(cities).where(eq(cities.active, true)), db.select().from(zones).where(eq(zones.active, true)), getSetting("service")]);
+  return areaOf(p, cityRows, zoneRows, svc.maxRadiusKm);
 }
 
 export interface NearbyVendor {
@@ -134,3 +141,40 @@ export const nearbyRetailVendors = memoize("nearby", 60, nearbyRetailVendorsUnca
 
 /** Cached for 60s (memory + Redis). */
 export const checkServiceability = memoize("svc", 60, checkServiceabilityUncached);
+
+export interface PincodeCoverage {
+  pincode: string;
+  areaName: string;
+  cityId: number;
+  city: string;
+  zoneId: number | null;
+  lat: number;
+  lng: number;
+  active: boolean;
+  /** Approved pharmacies with a valid licence that take orders and reach this place (opening hours not counted). */
+  pharmacies: number;
+  /** Why customers here can't order although the PIN code is on. */
+  problem: "city" | "place" | "pharmacy" | null;
+  /** The city that the map position really belongs to, if it is not `city`. */
+  mapCity: string | null;
+}
+
+/** All PIN codes for the admin page, checked with the same distances as an order. */
+export async function pincodeCoverage(): Promise<PincodeCoverage[]> {
+  const [pins, cityRows, zoneRows, shops, svc] = await Promise.all([
+    db.select().from(servicePincodes).orderBy(asc(servicePincodes.pincode)),
+    db.select().from(cities),
+    db.select().from(zones),
+    db
+      .select({ lat: vendors.lat, lng: vendors.lng, radiusKm: vendors.serviceRadiusKm })
+      .from(vendors)
+      .where(and(eq(vendors.kycStatus, "approved"), eq(vendors.acceptingOrders, true), sql`EXISTS (SELECT 1 FROM ${vendorLicences} vl WHERE vl.vendor_id = ${vendors.id} AND vl.type = 'retail' AND vl.verified = 1 AND vl.valid_to >= CURRENT_DATE)`)),
+    getSetting("service"),
+  ]);
+  return pins.map((p) => {
+    const at = { lat: Number(p.lat), lng: Number(p.lng) };
+    const area = areaOf(at, cityRows.filter((c) => c.active), zoneRows.filter((z) => z.active), svc.maxRadiusKm);
+    const pharmacies = area ? shops.filter((v) => haversineKm(at, { lat: Number(v.lat), lng: Number(v.lng) }) <= Math.min(area.maxRadiusKm, Number(v.radiusKm))).length : 0;
+    return { pincode: p.pincode, areaName: p.areaName, cityId: p.cityId, city: cityRows.find((c) => c.id === p.cityId)?.name ?? "", zoneId: p.zoneId, ...at, active: p.active, pharmacies, mapCity: area && area.city.id !== p.cityId ? area.city.name : null, problem: !p.active ? null : !area ? "city" : area.city.id !== p.cityId ? "place" : !pharmacies ? "pharmacy" : null };
+  });
+}

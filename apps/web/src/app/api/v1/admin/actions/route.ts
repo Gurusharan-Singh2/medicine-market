@@ -9,7 +9,7 @@ import {
   banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users,
   servicePincodes, vendorAssignments, vendorLicences, vendors, zones,
 } from "@medical/database";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z, type ZodType } from "zod";
 
 const id = z.number().int().positive();
@@ -34,6 +34,13 @@ const socialUrl = (...hosts: string[]) =>
     const u = URL.canParse(v) ? new URL(v) : null;
     return u?.protocol === "https:" && hosts.some((x) => u.hostname === x || u.hostname.endsWith(`.${x}`));
   }, `Enter the full link, for example https://www.${hosts[0]}/yourpage`);
+
+const pinCode = z.string().regex(/^\d{6}$/, "Enter a 6-digit PIN code");
+const latitude = z.number().min(-90).max(90);
+const longitude = z.number().min(-180).max(180);
+const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "area";
+/** Delivery areas changed: forget what was worked out with the old ones. */
+const areasChanged = () => Promise.all([invalidate("svc"), invalidate("area"), invalidate("nearby")]);
 
 const h = <S extends ZodType>(perm: Permission, schema: S, run: Handler<S>["run"]): Handler<S> => ({ perm, schema, run });
 
@@ -110,20 +117,56 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     await setSetting(b.key, merged);
     clearSettingsCache();
   }),
-  "zone.update": h("settings.manage", z.object({ zoneId: id, radiusKm: z.number().min(0.5).max(20), maxRadiusKm: z.number().min(0.5).max(20).nullable(), active: z.boolean() }), async (b) => {
-    await db.update(zones).set({ radiusKm: b.radiusKm.toFixed(2), maxRadiusKm: money(b.maxRadiusKm), active: b.active }).where(eq(zones.id, b.zoneId));
+  "zone.save": h("settings.manage", z.object({ id: id.optional(), cityId: id, name: z.string().trim().min(2).max(80), lat: latitude, lng: longitude, radiusKm: z.number().min(0.5).max(20), maxRadiusKm: z.number().min(0.5).max(20).nullable(), active: z.boolean() }), async (b) => {
+    const v = { name: b.name, centerLat: String(b.lat), centerLng: String(b.lng), radiusKm: b.radiusKm.toFixed(2), maxRadiusKm: money(b.maxRadiusKm), active: b.active };
+    if (b.id) await db.update(zones).set(v).where(eq(zones.id, b.id));
+    else {
+      const slug = slugOf(b.name);
+      const [same] = await db.select({ id: zones.id }).from(zones).where(and(eq(zones.cityId, b.cityId), eq(zones.slug, slug))).limit(1);
+      if (same) throw badRequest("This city already has a zone with this name");
+      await db.insert(zones).values({ ...v, cityId: b.cityId, slug });
+    }
+    await areasChanged();
   }),
-  "pincode.upsert": h("settings.manage", z.object({ pincode: z.string().regex(/^\d{6}$/, "Enter a 6-digit PIN code"), areaName: z.string().trim().min(2).max(120), cityId: id, zoneId: id.nullable().optional(), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), active: z.boolean() }), async (b) => {
-    const v = { areaName: b.areaName, cityId: b.cityId, zoneId: b.zoneId ?? null, lat: String(b.lat), lng: String(b.lng), active: b.active };
-    await db.insert(servicePincodes).values({ pincode: b.pincode, ...v }).onDuplicateKeyUpdate({ set: v });
-    await invalidate("svc");
+  "pincode.save": h("settings.manage", z.object({ rows: z.array(z.object({ pincode: pinCode, areaName: z.string().trim().min(2, "Enter an area name").max(120), cityId: id.nullable(), newCity: z.object({ name: z.string().trim().min(2).max(80), state: z.string().trim().min(2).max(80) }).optional(), zoneId: id.nullable(), lat: latitude, lng: longitude, active: z.boolean() })).min(1).max(50) }), async (b) => {
+    const zoneRows = await db.select({ id: zones.id, cityId: zones.cityId }).from(zones);
+    for (const r of b.rows) {
+      if (!r.cityId && !r.newCity) throw badRequest(`Choose a city for ${r.pincode}`);
+      if (r.zoneId && zoneRows.find((x) => x.id === r.zoneId)?.cityId !== r.cityId) throw badRequest(`The zone of ${r.pincode} is in another city`);
+    }
+    await db.transaction(async (tx) => {
+      for (const r of b.rows) {
+        let cityId = r.cityId;
+        if (!cityId) {
+          const slug = slugOf(r.newCity!.name);
+          const [known] = await tx.select({ id: cities.id }).from(cities).where(eq(cities.slug, slug)).limit(1);
+          cityId = known?.id ?? (await tx.insert(cities).values({ name: r.newCity!.name, slug, state: r.newCity!.state, lat: String(r.lat), lng: String(r.lng) }))[0].insertId;
+        }
+        const v = { areaName: r.areaName, cityId, zoneId: r.zoneId, lat: String(r.lat), lng: String(r.lng), active: r.active };
+        await tx.insert(servicePincodes).values({ pincode: r.pincode, ...v }).onDuplicateKeyUpdate({ set: v });
+      }
+    });
+    await areasChanged();
+    return { saved: b.rows.length };
   }),
-  "pincode.toggle": h("settings.manage", z.object({ pincode: z.string().regex(/^\d{6}$/), active: z.boolean() }), async (b) => {
-    await db.update(servicePincodes).set({ active: b.active }).where(eq(servicePincodes.pincode, b.pincode));
-    await invalidate("svc");
+  "pincode.update": h("settings.manage", z.object({ pincodes: z.array(pinCode).min(1).max(500), active: z.boolean().optional(), zoneId: id.nullable().optional() }), async (b) => {
+    if (b.zoneId) {
+      const [zone] = await db.select({ cityId: zones.cityId }).from(zones).where(eq(zones.id, b.zoneId)).limit(1);
+      if (!zone) throw notFound("Zone not found");
+      const elsewhere = await db.select({ pincode: servicePincodes.pincode }).from(servicePincodes).where(and(inArray(servicePincodes.pincode, b.pincodes), ne(servicePincodes.cityId, zone.cityId))).limit(3);
+      if (elsewhere.length) throw badRequest(`${elsewhere.map((r) => r.pincode).join(", ")}: this zone is in another city`);
+    }
+    if (b.active === undefined && b.zoneId === undefined) return;
+    await db.update(servicePincodes).set({ ...(b.active === undefined ? {} : { active: b.active }), ...(b.zoneId === undefined ? {} : { zoneId: b.zoneId }) }).where(inArray(servicePincodes.pincode, b.pincodes));
+    await areasChanged();
+  }),
+  "pincode.delete": h("settings.manage", z.object({ pincode: pinCode }), async (b) => {
+    await db.delete(servicePincodes).where(eq(servicePincodes.pincode, b.pincode));
+    await areasChanged();
   }),
   "city.update": h("settings.manage", z.object({ cityId: id, maxRadiusKm: z.number().min(0.5).max(30).nullable(), active: z.boolean() }), async (b) => {
     await db.update(cities).set({ maxRadiusKm: money(b.maxRadiusKm), active: b.active }).where(eq(cities.id, b.cityId));
+    await areasChanged();
   }),
   settle: h("finance.settle", z.object({ partyType: z.enum(["vendor", "delivery"]), partyId: id }), async (b, a) => (await settleParty(a, b.partyType, b.partyId)) ?? { amount: "0.00" }),
   "coupon.upsert": h("coupons.manage", z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,30}$/), description: z.string().max(160), type: z.enum(["percent", "flat"]), value: z.number().positive(), maxDiscount: z.number().positive().nullable().optional(), minOrder: z.number().min(0), usageLimit: z.number().int().positive().nullable().optional(), active: z.boolean() }), async (b) => {
