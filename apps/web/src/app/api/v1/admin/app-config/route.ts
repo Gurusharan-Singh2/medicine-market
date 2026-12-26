@@ -1,5 +1,5 @@
 import { route } from "@/lib/api";
-import { getSetting, setSetting } from "@medical/core";
+import { APP_ICON_PRESET_IDS, getSetting, setSetting } from "@medical/core";
 import { z } from "zod";
 
 export const runtime = "nodejs";
@@ -12,7 +12,7 @@ const optUrl = z
   .refine((v) => !v || v.startsWith("/") || /^https?:\/\//i.test(v), "Must be a valid URL or path");
 
 const schema = z.object({
-  iconPreset: z.enum(["default", "festive", "dark", "care"]),
+  iconPreset: z.enum(APP_ICON_PRESET_IDS),
   appIconUrl: optUrl,
   appIcon192Url: optUrl,
   splashBg: z.string().regex(/^#[0-9a-fA-F]{6}$/),

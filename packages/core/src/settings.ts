@@ -7,6 +7,36 @@ import { DEFAULT_HOME, DEFAULT_THEMES, type HomeSettings, type StorefrontSetting
 export const SOCIAL_NETWORKS = ["facebook", "instagram", "snapchat", "linkedin"] as const;
 export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
 
+export const APP_ICON_PRESETS = [
+  { id: "default", label: "Default", group: "core", bg: "#1f9d5c", fg: "#ffffff", thumb: "" },
+  { id: "festive", label: "Festive Gold", group: "core", bg: "#d97706", fg: "#ffffff", thumb: "" },
+  { id: "dark", label: "Dark", group: "core", bg: "#0f172a", fg: "#34d399", thumb: "" },
+  { id: "care", label: "Care Teal", group: "core", bg: "#0f766e", fg: "#ffffff", thumb: "" },
+  { id: "diwali", label: "Diwali", group: "festival", bg: "#2e1065", fg: "#facc15", thumb: "/app-icons/diwali.png" },
+  { id: "holi", label: "Holi", group: "festival", bg: "#db2777", fg: "#ffffff", thumb: "/app-icons/holi.png" },
+  { id: "navratri", label: "Navratri", group: "festival", bg: "#c2410c", fg: "#ffffff", thumb: "/app-icons/navratri.png" },
+  { id: "dussehra", label: "Dussehra", group: "festival", bg: "#b45309", fg: "#ffffff", thumb: "/app-icons/dussehra.png" },
+  { id: "ganesh-chaturthi", label: "Ganesh Chaturthi", group: "festival", bg: "#ea580c", fg: "#ffffff", thumb: "/app-icons/ganesh-chaturthi.png" },
+  { id: "janmashtami", label: "Janmashtami", group: "festival", bg: "#1d4ed8", fg: "#ffffff", thumb: "/app-icons/janmashtami.png" },
+  { id: "raksha-bandhan", label: "Raksha Bandhan", group: "festival", bg: "#be123c", fg: "#ffffff", thumb: "/app-icons/raksha-bandhan.png" },
+  { id: "independence-day", label: "Independence Day", group: "festival", bg: "#15803d", fg: "#ffffff", thumb: "/app-icons/independence-day.png" },
+  { id: "republic-day", label: "Republic Day", group: "festival", bg: "#1e3a8a", fg: "#ffffff", thumb: "/app-icons/republic-day.png" },
+  { id: "eid", label: "Eid", group: "festival", bg: "#065f46", fg: "#fef08a", thumb: "/app-icons/eid.png" },
+  { id: "christmas", label: "Christmas", group: "festival", bg: "#991b1b", fg: "#ffffff", thumb: "/app-icons/christmas.png" },
+  { id: "new-year", label: "New Year", group: "festival", bg: "#111827", fg: "#fbbf24", thumb: "/app-icons/new-year.png" },
+  { id: "makar-sankranti", label: "Makar Sankranti", group: "festival", bg: "#0284c7", fg: "#ffffff", thumb: "/app-icons/makar-sankranti.png" },
+  { id: "guru-nanak-jayanti", label: "Guru Nanak Jayanti", group: "festival", bg: "#d97706", fg: "#ffffff", thumb: "/app-icons/guru-nanak-jayanti.png" },
+  { id: "spring", label: "Spring", group: "season", bg: "#16a34a", fg: "#ffffff", thumb: "/app-icons/spring.png" },
+  { id: "summer", label: "Summer", group: "season", bg: "#eab308", fg: "#1f2937", thumb: "/app-icons/summer.png" },
+  { id: "monsoon", label: "Monsoon", group: "season", bg: "#0369a1", fg: "#ffffff", thumb: "/app-icons/monsoon.png" },
+  { id: "autumn", label: "Autumn", group: "season", bg: "#b45309", fg: "#ffffff", thumb: "/app-icons/autumn.png" },
+  { id: "pre-winter", label: "Pre-Winter", group: "season", bg: "#334155", fg: "#e2e8f0", thumb: "/app-icons/pre-winter.png" },
+  { id: "winter", label: "Winter", group: "season", bg: "#1e40af", fg: "#ffffff", thumb: "/app-icons/winter.png" },
+] as const;
+
+export type AppIconPreset = (typeof APP_ICON_PRESETS)[number]["id"];
+export const APP_ICON_PRESET_IDS = APP_ICON_PRESETS.map((p) => p.id) as unknown as readonly [AppIconPreset, ...AppIconPreset[]];
+
 export interface AppSettings {
   brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; grievanceOfficer: string };
   /** Links to the social media pages, shown as icons in the footer ("" = no icon). Edited in Admin → settings. */
@@ -37,7 +67,7 @@ export interface AppSettings {
   refills: { enabled: boolean; daysBefore: number; lastDaysBefore: number };
   /** Mobile app branding: animated splash screen & pre-bundled Android launcher icon preset. */
   app: {
-    iconPreset: "default" | "festive" | "dark" | "care";
+    iconPreset: AppIconPreset;
     appIconUrl: string;
     appIcon192Url: string;
     splashBg: string;

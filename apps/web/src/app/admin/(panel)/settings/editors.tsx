@@ -3,7 +3,7 @@ import { api } from "@/components/client/fetcher";
 import { useToast } from "@/components/client/toast";
 import { useAdminSave } from "@/components/portal/use-admin-save";
 import { Button, Field, Input, Textarea } from "@/components/ui";
-import type { AppSettings } from "@medical/core";
+import { APP_ICON_PRESETS, type AppSettings } from "@medical/core";
 import { useState } from "react";
 
 const A = "/api/v1/admin/actions";
@@ -44,11 +44,10 @@ export function SocialEditor({ value }: { value: AppSettings["social"] }) {
   );
 }
 
-const ICON_PRESETS = [
-  { id: "default", label: "Default", bg: "#1f9d5c", fg: "#ffffff" },
-  { id: "festive", label: "Festive", bg: "#d97706", fg: "#ffffff" },
-  { id: "dark", label: "Dark", bg: "#0f172a", fg: "#34d399" },
-  { id: "care", label: "Care Teal", bg: "#0f766e", fg: "#ffffff" },
+const ICON_GROUPS = [
+  { key: "core", title: "Core" },
+  { key: "festival", title: "Festivals (14)" },
+  { key: "season", title: "Seasons (6)" },
 ] as const;
 
 /** Mobile app animated splash screen & pre-bundled Android launcher icon preset. */
@@ -140,24 +139,34 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <div className="text-xs font-semibold text-ink-2">Android APK launcher icon preset (switches live without rebuild)</div>
-        <div className="flex flex-wrap gap-2">
-          {ICON_PRESETS.map((p) => {
-            const active = form.iconPreset === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setForm({ ...form, iconPreset: p.id })}
-                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${active ? "border-brand-600 bg-brand-50 text-brand-700" : "border-line bg-white text-ink-2 hover:bg-bg-2"}`}
-              >
-                <span className="grid size-7 place-items-center rounded-lg text-base font-bold" style={{ backgroundColor: p.bg, color: p.fg }}>+</span>
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
+      <div className="space-y-3">
+        <div className="text-xs font-semibold text-ink-2">Android APK launcher icon preset (24 icons — switches live without rebuild)</div>
+        {ICON_GROUPS.map((grp) => (
+          <div key={grp.key} className="space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">{grp.title}</div>
+            <div className="flex flex-wrap gap-2">
+              {APP_ICON_PRESETS.filter((p) => p.group === grp.key).map((p) => {
+                const active = form.iconPreset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setForm({ ...form, iconPreset: p.id })}
+                    className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${active ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-600" : "border-line bg-white text-ink-2 hover:bg-bg-2"}`}
+                  >
+                    {p.thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- static preset icon thumbnail
+                      <img src={p.thumb} alt={p.label} className="size-8 rounded-lg object-cover" />
+                    ) : (
+                      <span className="grid size-8 place-items-center rounded-lg text-base font-bold" style={{ backgroundColor: p.bg, color: p.fg }}>+</span>
+                    )}
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
 
       <Field label="Custom App / PWA icon (512 × 512 px PNG — updates PWA &amp; browser install icon immediately)">
