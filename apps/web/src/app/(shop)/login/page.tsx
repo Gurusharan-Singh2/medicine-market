@@ -1,13 +1,17 @@
+import { portalOfPath, PORTALS, safeNext } from "@/lib/portals";
+import { redirect } from "next/navigation";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Login", robots: { index: false } };
 
-export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; staff?: string }> }) {
-  const sp = await searchParams;
-  const next = sp.next?.startsWith("/") && !sp.next.startsWith("//") ? sp.next : undefined;
+export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const { next } = await searchParams;
+  // Old links to the shared login page still find the right portal.
+  const portal = next?.startsWith("/") ? portalOfPath(next.split(/[?#]/)[0]!) : "shop";
+  if (portal !== "shop") redirect(`${PORTALS[portal].login}?next=${encodeURIComponent(next!)}`);
   return (
     <div className="mx-auto max-w-md">
-      <LoginForm next={next} staff={sp.staff === "1"} />
+      <LoginForm next={safeNext("shop", next)} />
     </div>
   );
 }

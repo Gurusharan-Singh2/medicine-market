@@ -1,6 +1,6 @@
 import { route } from "@/lib/api";
 import { expireStaleOffers, forbidden, partyBalance } from "@medical/core";
-import { db, inventoryBatches, orderItems, orders, prescriptions, products, vendorAssignments, vendorInventory, vendors } from "@medical/database";
+import { db, inventoryBatches, orderItems, orders, orderStatusHistory, prescriptions, products, vendorAssignments, vendorInventory, vendors } from "@medical/database";
 import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 
 export const GET = route({ roles: ["vendor"] }, async ({ user }) => {
@@ -28,7 +28,7 @@ export const GET = route({ roles: ["vendor"] }, async ({ user }) => {
     .innerJoin(orders, eq(orders.id, vendorAssignments.orderId))
     .where(and(eq(vendorAssignments.vendorId, v.id), eq(vendorAssignments.status, "offered"), gte(vendorAssignments.expiresAt, new Date())));
   const active = await db
-    .select({ id: orders.id, code: orders.code, status: orders.status, total: orders.itemsTotal, pickupOtp: orders.pickupOtp, createdAt: orders.createdAt, rxRequired: orders.rxRequired, prescriptionId: orders.prescriptionId, rxStatus: prescriptions.status })
+    .select({ id: orders.id, code: orders.code, status: orders.status, total: orders.itemsTotal, pickupOtp: orders.pickupOtp, createdAt: orders.createdAt, rxRequired: orders.rxRequired, prescriptionId: orders.prescriptionId, rxStatus: prescriptions.status, ready: sql<number>`EXISTS (SELECT 1 FROM ${orderStatusHistory} h WHERE h.order_id = ${orders.id} AND h.status = 'ready_for_pickup')` })
     .from(orders)
     .leftJoin(prescriptions, eq(prescriptions.id, orders.prescriptionId))
     .where(and(eq(orders.vendorId, v.id), inArray(orders.status, ["rx_review", "vendor_accepted", "preparing", "ready_for_pickup", "searching_partner", "partner_assigned", "going_to_pickup", "arrived_at_pharmacy"])))

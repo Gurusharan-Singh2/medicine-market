@@ -159,9 +159,9 @@ async function main() {
 
   // ---------- admin & authorization ----------
   const forb = await cust.req("/api/v1/admin/actions", { body: { action: "payout.simulate", pickupKm: 1, dropKm: 1, orderValue: 100 } });
-  ok(forb.status === 403, "customer cannot call admin APIs (403)");
+  ok(forb.status === 401, "customer cannot call admin APIs (401)");
   const vforb = await vendor.req("/api/v1/delivery/state");
-  ok(vforb.status === 403, "vendor cannot access delivery partner APIs (403)");
+  ok(vforb.status === 401, "vendor cannot access delivery partner APIs (401)");
   const anon = await new Client().req("/api/v1/vendor/dashboard");
   ok(anon.status === 401, "anonymous request rejected (401)");
   const csrf = await fetch(BASE + "/api/v1/cart", { method: "PUT", headers: { "Content-Type": "application/json", Origin: "https://evil.example" }, body: JSON.stringify({ productId: 1, qty: 1 }) });

@@ -7,8 +7,8 @@ Auth: httpOnly cookie `mh_session` (web) or `Authorization: Bearer <token>` (mob
 |---|---|---|---|
 | POST | /auth/otp/request | public | `{target}` phone/email → sends OTP (dev: `devCode`) |
 | POST | /auth/otp/verify | public | `{target, code}` → session; merges guest cart |
-| POST | /auth/login | public | staff/partners `{email,password,totp?}` → `{needsTotp}` or session |
-| POST | /auth/logout · GET /auth/me | any | |
+| POST | /auth/login | public | staff/partners `{email (or mobile), password, totp?, portal?}` → `{needsTotp}` or session. `portal` (admin, vendor, delivery, lab, doctor) refuses accounts of other portals. Each portal has its own cookie (`mh_admin`, `mh_vendor` …; shop: `mh_session`) |
+| POST | /auth/logout · GET /auth/me | any | portal from the `x-portal` header; default: shop |
 | GET/POST | /location | public | serviceability `?lat&lng` / save location cookie |
 | GET | /location/search?q= | public | address autocomplete |
 | GET | /products?q&category&brand&rx&sort&page&ids | public | listing with local availability & price |

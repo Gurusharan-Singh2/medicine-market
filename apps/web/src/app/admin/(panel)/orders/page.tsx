@@ -14,7 +14,7 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const conds: SQL[] = [];
   if (sp.status && (ORDER_STATUSES as readonly string[]).includes(sp.status)) conds.push(eq(orders.status, sp.status as (typeof ORDER_STATUSES)[number]));
-  if (sp.code) conds.push(eq(orders.code, sp.code));
+  if (sp.code) conds.push(eq(orders.code, sp.code.trim().replace(/^#/, "").toUpperCase()));
   const rows = await db.select({ o: orders, customer: users.name, vendor: vendors.businessName }).from(orders).innerJoin(users, eq(users.id, orders.userId)).leftJoin(vendors, eq(vendors.id, orders.vendorId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(orders.id)).limit(60);
   const ids = rows.map((r) => r.o.id);
   const [items, riders] = ids.length ? await Promise.all([

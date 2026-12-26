@@ -25,7 +25,7 @@ export default async function RxQueue() {
             <div className="text-ink-2">Patient: {rx.patientName ?? "—"} · Doctor: {rx.doctorName ?? "—"}{rx.wantsAssistance ? " · wants pharmacist assistance" : ""}{rx.customerNote ? ` · “${rx.customerNote}”` : ""}</div>
             {os.map((o) => <div key={o.id} className="text-xs">Order #{o.code} ({statusLabel(o.status)}): {items.filter((i) => i.orderId === o.id).map((i) => `${i.qty}× ${i.name}${i.rx ? " (Rx)" : ""}`).join(", ")}</div>)}
             <div className="flex flex-wrap items-center gap-2">
-              <a className="font-semibold text-brand-600" href={`/api/v1/files/prescription/${rx.id}`} target="_blank">Open prescription</a>
+              <a className="font-semibold text-brand-600" href={`/api/v1/files/prescription/${rx.id}?portal=admin`} target="_blank">Open prescription</a>
               {open && (
                 <>
                   <ActionButton url={A} body={{ action: "rx.review", prescriptionId: rx.id, decision: "approved" }} variant="primary" done="Approved — order released">Approve</ActionButton>

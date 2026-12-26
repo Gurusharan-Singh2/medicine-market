@@ -10,7 +10,7 @@ const shortText = (max: number) => z.string().trim().min(1).max(max);
 
 export const otpRequestSchema = z.object({ target: z.union([phone, email]) });
 export const otpVerifySchema = z.object({ target: z.union([phone, email]), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code") });
-export const passwordLoginSchema = z.object({ email, password: z.string().min(6).max(200), totp: z.string().regex(/^\d{6}$/).optional() });
+export const passwordLoginSchema = z.object({ email: z.union([email, phone], "Enter a valid email or mobile number"), portal: z.enum(["admin", "vendor", "delivery", "lab", "doctor"]).optional(), password: z.string().min(6).max(200), totp: z.string().regex(/^\d{6}$/).optional() });
 
 export const addressSchema = z.object({
   label: z.string().trim().max(40).default("Home"),

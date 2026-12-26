@@ -15,7 +15,7 @@ export const getActiveTheme = cache(async (): Promise<{ theme: StoreTheme | null
   const wanted = (await cookies()).get(PREVIEW_COOKIE)?.value;
   if (wanted) {
     const theme = settings.themes.find((t) => t.id === wanted);
-    const user = theme ? await currentUser() : null;
+    const user = theme ? await currentUser("admin") : null;
     if (theme && user && can(user.role, "coupons.manage")) return { theme, preview: true };
   }
   return { theme: pickTheme(settings, new Date(), service.timeZone), preview: false };

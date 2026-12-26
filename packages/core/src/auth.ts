@@ -15,6 +15,12 @@ export interface SessionUser {
 
 const OTP_TTL_MIN = 5;
 const STAFF_ROLES: Role[] = ["admin", "support"];
+const ACCOUNT_NAMES: Record<Role, string> = { customer: "customer", vendor: "pharmacy", delivery: "delivery partner", lab: "lab", doctor: "doctor", admin: "staff", support: "staff" };
+
+/** Called only after the code or password was right, so that nobody can find out which accounts exist. */
+function mustBe(roles: Role[] | undefined, role: Role) {
+  if (roles && !roles.includes(role)) throw forbidden(`This is a ${ACCOUNT_NAMES[role]} account. Please use the ${ACCOUNT_NAMES[role]} login page.`);
+}
 
 export function otpEchoEnabled() {
   return process.env.NODE_ENV !== "production" || process.env.OTP_DEV_ECHO === "true";
@@ -35,7 +41,7 @@ export async function requestOtp(rawTarget: string, ip: string): Promise<{ sent:
   return otpEchoEnabled() ? { sent: true, devCode: code } : { sent: true };
 }
 
-export async function verifyOtp(rawTarget: string, code: string, ip: string): Promise<SessionUser> {
+export async function verifyOtp(rawTarget: string, code: string, ip: string, roles?: Role[]): Promise<SessionUser> {
   const target = rawTarget.includes("@") ? rawTarget.trim().toLowerCase() : normalisePhone(rawTarget);
   if (!(await rateLimit(`otpv:${target}`, 10, 600))) throw tooMany();
   const [row] = await db
@@ -60,21 +66,25 @@ export async function verifyOtp(rawTarget: string, code: string, ip: string): Pr
     [user] = await db.select().from(users).where(eq(users.id, res.insertId)).limit(1);
   }
   if (!user || user.status === "suspended" || user.status === "deleted") throw forbidden("This account is not active");
+  mustBe(roles, user.role);
   if (STAFF_ROLES.includes(user.role)) throw forbidden("Staff accounts must sign in with email, password and 2FA");
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
   await audit({ id: user.id, role: user.role }, "auth.otp_login", "user", user.id, undefined, ip);
   return { id: user.id, role: user.role, name: user.name, phone: user.phone, email: user.email };
 }
 
-export async function passwordLogin(email: string, password: string, totpCode: string | undefined, ip: string): Promise<SessionUser | { needsTotp: true }> {
-  const e = email.trim().toLowerCase();
+/** `login` is an email address or a mobile number. */
+export async function passwordLogin(login: string, password: string, totpCode: string | undefined, ip: string, roles?: Role[]): Promise<SessionUser | { needsTotp: true }> {
+  const isEmail = login.includes("@");
+  const e = isEmail ? login.trim().toLowerCase() : normalisePhone(login);
   if (!(await rateLimit(`pw:${e}`, 10, 900)) || !(await rateLimit(`pw:ip:${ip}`, 200, 900))) throw tooMany();
-  const [user] = await db.select().from(users).where(eq(users.email, e)).limit(1);
+  const [user] = await db.select().from(users).where(isEmail ? eq(users.email, e) : eq(users.phone, e)).limit(1);
   if (!user || !verifyPassword(password, user.passwordHash)) {
     await audit(null, "auth.login_failed", "user", user?.id ?? null, { email: e }, ip);
-    throw unauthorized("Incorrect email or password");
+    throw unauthorized("Incorrect login or password");
   }
   if (user.status !== "active") throw forbidden("This account is not active");
+  mustBe(roles, user.role);
   if (user.totpSecret) {
     if (!totpCode) return { needsTotp: true };
     if (!verifyTotp(user.totpSecret, totpCode.replace(/\s/g, ""))) throw unauthorized("Incorrect two-factor code");

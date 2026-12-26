@@ -15,9 +15,9 @@ export default async function Earnings() {
     db.select().from(settlements).where(and(eq(settlements.partyType, "delivery"), eq(settlements.partyId, p.id))).orderBy(desc(settlements.id)).limit(20),
   ]);
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-bold">Earnings</h1>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <div className="space-y-4 p-4" style={{ paddingTop: "calc(var(--safe-top) + 1.25rem)" }}>
+      <h1 className="text-2xl font-extrabold">Earnings</h1>
+      <div className="grid grid-cols-2 gap-3">
         <Stat label="Today" value={inr(sum.today)} />
         <Stat label="This week" value={inr(sum.week)} />
         <Stat label={`This month (${sum.monthCount})`} value={inr(sum.month)} />
