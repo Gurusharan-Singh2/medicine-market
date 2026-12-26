@@ -56,6 +56,27 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
   const toast = useToast();
   const [form, setForm] = useState(value);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  async function uploadLottie(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/v1/admin/app-config/lottie", { method: "POST", body: fd });
+      const data = (await res.json()) as { url?: string; error?: string; w?: number; h?: number; size?: number };
+      if (!res.ok || !data.url) throw new Error(data.error || "Upload failed");
+      setForm((cur) => ({ ...cur, splashLottieUrl: data.url! }));
+      toast(`Uploaded ${data.w}×${data.h} Lottie (${Math.round((data.size ?? 0) / 1024)} KB) — click Save app branding`);
+    } catch (err) {
+      toast((err as Error).message, "err");
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -127,12 +148,28 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
           onChange={(e) => setForm({ ...form, splashLogoUrl: e.target.value })}
         />
       </Field>
-      <Field label="Splash Lottie JSON URL (optional — overrides static logo with animated Lottie)">
-        <Input
-          value={form.splashLottieUrl ?? ""}
-          placeholder="https://assets.example.com/splash.json"
-          onChange={(e) => setForm({ ...form, splashLottieUrl: e.target.value })}
-        />
+      <Field label="Splash Lottie JSON URL (optional — upload a .json or paste a URL)">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            className="min-w-0 flex-1"
+            value={form.splashLottieUrl ?? ""}
+            placeholder="https://assets.example.com/splash.json"
+            onChange={(e) => setForm({ ...form, splashLottieUrl: e.target.value })}
+          />
+          <label className="inline-flex h-10 shrink-0 cursor-pointer items-center rounded-xl border border-line bg-white px-3 text-xs font-semibold text-ink-2 transition hover:bg-bg-2">
+            {uploading ? "Uploading…" : "Upload .json"}
+            <input type="file" accept=".json,application/json" className="sr-only" disabled={uploading} onChange={(e) => void uploadLottie(e)} />
+          </label>
+          {form.splashLottieUrl && (
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, splashLottieUrl: "" })}
+              className="h-10 shrink-0 rounded-xl px-2 text-xs font-semibold text-danger hover:bg-danger-bg"
+            >
+              Clear
+            </button>
+          )}
+        </div>
       </Field>
       <p className="text-[11px] text-ink-3">
         Note: Android home-screen launcher icons must be static images compiled inside the APK (use the presets above). Lottie works dynamically for the animated splash screen without rebuilding the app.

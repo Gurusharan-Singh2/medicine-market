@@ -75,7 +75,8 @@ export async function saveFile(kind: "prescriptions" | "lab-reports" | "kyc" | "
 }
 
 export async function loadFile(key: string): Promise<Buffer> {
-  if (!/^[a-z-]+\/\d{4}\/\d{2}\/[A-Za-z0-9_-]+\.(jpg|png|webp|pdf)$/.test(key)) throw new Error("Invalid storage key");
+  const isMediaJson = /^media\/\d{4}\/\d{2}\/[A-Za-z0-9_-]+\.json$/.test(key);
+  if (!isMediaJson && !/^[a-z-]+\/\d{4}\/\d{2}\/[A-Za-z0-9_-]+\.(jpg|png|webp|pdf)$/.test(key)) throw new Error("Invalid storage key");
   const s3 = s3Config();
   if (s3) {
     const res = await s3.client.send(new GetObjectCommand({ Bucket: s3.bucket, Key: key }));
@@ -102,9 +103,31 @@ export async function deleteFile(key: string) {
   }
 }
 
+/** Saves a validated public Lottie JSON animation in the media area (B2/S3 or local disk). */
+export async function saveLottie(buf: Buffer): Promise<string> {
+  const now = new Date();
+  const key = `media/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomToken(18)}.json`;
+  const s3 = s3Config();
+  if (s3) {
+    await s3.client.send(
+      new PutObjectCommand({
+        Bucket: s3.bucket,
+        Key: key,
+        Body: buf,
+        ContentType: "application/json",
+      }),
+    );
+    return key;
+  }
+  const full = path.join(storageDir(), key);
+  await mkdir(path.dirname(full), { recursive: true });
+  await writeFile(full, buf, { mode: 0o600 });
+  return key;
+}
+
 export function mimeForKey(key: string) {
   const ext = key.split(".").pop();
-  return ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+  return ext === "pdf" ? "application/pdf" : ext === "json" ? "application/json" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
 }
 
 /** Lightweight connectivity check for S3/Backblaze B2 storage (no file transfer). */
