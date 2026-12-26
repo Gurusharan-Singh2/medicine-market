@@ -66,6 +66,36 @@ const g = globalThis as unknown as {
 };
 
 const COLLECTION = "products";
+const SEARCH_INDEX_NAME = "products_search";
+
+const SEARCH_INDEX_DEFINITION = {
+  mappings: {
+    dynamic: false,
+    fields: {
+      name: [
+        { type: "string", analyzer: "lucene.standard" },
+        { type: "autocomplete", tokenization: "edgeGram", minGrams: 2, maxGrams: 15, foldDiacritics: true },
+      ],
+      composition: [
+        { type: "string", analyzer: "lucene.standard" },
+        { type: "autocomplete", tokenization: "edgeGram", minGrams: 2, maxGrams: 15, foldDiacritics: true },
+      ],
+      brand: [
+        { type: "string", analyzer: "lucene.standard" },
+        { type: "autocomplete", tokenization: "edgeGram", minGrams: 2, maxGrams: 15, foldDiacritics: true },
+      ],
+      categoryNames: { type: "string", analyzer: "lucene.standard" },
+      form: { type: "string", analyzer: "lucene.standard" },
+      active: { type: "boolean" },
+      restricted: { type: "boolean" },
+      rxRequired: { type: "boolean" },
+      categorySlugs: { type: "token" },
+      brandSlug: { type: "token" },
+      manufacturer: { type: "token" },
+      mrp: { type: "number" },
+    },
+  },
+};
 
 export function isMongoConfigured(): boolean {
   return Boolean(process.env.MONGODB_URI?.trim());
@@ -127,6 +157,25 @@ async function ensureProductIndexes(col: Collection<MongoProductDoc>): Promise<v
     ),
   ]);
   g.__medicalMongoIndexesReady = true;
+}
+
+/** Creates the Atlas Search index if missing (best-effort; no-op on non-Atlas Mongo or when it already exists). */
+export async function ensureAtlasSearchIndex(col?: Collection<MongoProductDoc>): Promise<"created" | "exists" | "skipped"> {
+  const target = col ?? (await (async () => {
+    const mdb = await getMongoDb();
+    return mdb ? productsCollection(mdb) : null;
+  })());
+  if (!target) return "skipped";
+  try {
+    const existing = await target.listSearchIndexes(SEARCH_INDEX_NAME).toArray();
+    if (existing.length > 0) return "exists";
+    await target.createSearchIndex({ name: SEARCH_INDEX_NAME, definition: SEARCH_INDEX_DEFINITION });
+    logger.info({ index: SEARCH_INDEX_NAME }, "[mongo] Atlas Search index created");
+    return "created";
+  } catch (e) {
+    logger.warn({ err: e instanceof Error ? e.message : String(e) }, "[mongo] Atlas Search index check skipped");
+    return "skipped";
+  }
 }
 
 function escapeRegex(input: string): string {
@@ -263,6 +312,7 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
 
   const col = await productsCollection(mdb);
   await ensureProductIndexes(col);
+  await ensureAtlasSearchIndex(col);
 
   const CHUNK = 500;
   let synced = 0;
@@ -297,6 +347,112 @@ export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: Mon
 
   const page = Math.max(1, qy.page ?? 1);
   const pageSize = Math.min(48, Math.max(1, qy.pageSize ?? 24));
+  const col = await productsCollection(mdb);
+  const words = qy.words ?? [];
+
+  // Use Atlas Search ($search) for text queries: typo tolerance, autocomplete, relevance scoring, and single-roundtrip $facet count.
+  if (words.length > 0) {
+    try {
+      const searchFilter: Record<string, unknown>[] = [
+        { equals: { path: "active", value: true } },
+        { equals: { path: "restricted", value: false } },
+      ];
+      if (qy.category) searchFilter.push({ equals: { path: "categorySlugs", value: qy.category } });
+      if (qy.brands?.length) searchFilter.push({ in: { path: "brandSlug", value: qy.brands } });
+      if (qy.manufacturer) searchFilter.push({ equals: { path: "manufacturer", value: qy.manufacturer } });
+      if (qy.rx) searchFilter.push({ equals: { path: "rxRequired", value: qy.rx === "rx" } });
+      if (qy.minPrice !== undefined || qy.maxPrice !== undefined) {
+        const range: Record<string, unknown> = { path: "mrp" };
+        if (qy.minPrice !== undefined) range.gte = qy.minPrice;
+        if (qy.maxPrice !== undefined) range.lte = qy.maxPrice;
+        searchFilter.push({ range });
+      }
+
+      const mustWords = words.map((w) => {
+        const fuzzy = w.length >= 3 ? { maxEdits: 1, prefixLength: 2 } : undefined;
+        return {
+          compound: {
+            should: [
+              {
+                autocomplete: {
+                  query: w,
+                  path: "name",
+                  ...(fuzzy ? { fuzzy } : {}),
+                  score: { boost: { value: 4 } },
+                },
+              },
+              {
+                autocomplete: {
+                  query: w,
+                  path: "brand",
+                  ...(fuzzy ? { fuzzy } : {}),
+                  score: { boost: { value: 3 } },
+                },
+              },
+              {
+                autocomplete: {
+                  query: w,
+                  path: "composition",
+                  ...(fuzzy ? { fuzzy } : {}),
+                  score: { boost: { value: 2.5 } },
+                },
+              },
+              {
+                text: {
+                  query: w,
+                  path: ["name", "composition", "brand", "categoryNames", "form"],
+                  ...(fuzzy ? { fuzzy } : {}),
+                  score: { boost: { value: 2 } },
+                },
+              },
+            ],
+            minimumShouldMatch: 1,
+          },
+        };
+      });
+
+      const searchSort: Record<string, unknown> =
+        qy.sort === "price_asc" ? { mrp: 1, _id: 1 }
+        : qy.sort === "price_desc" ? { mrp: -1, _id: 1 }
+        : qy.sort === "name" ? { name: 1, _id: 1 }
+        : qy.sort === "discount" ? { discountPct: -1, popularity: -1, _id: 1 }
+        : { searchScore: -1, popularity: -1, _id: 1 };
+
+      const pipeline: Record<string, unknown>[] = [
+        {
+          $search: {
+            index: SEARCH_INDEX_NAME,
+            compound: {
+              filter: searchFilter,
+              must: mustWords,
+            },
+          },
+        },
+        ...(qy.ids ? [{ $match: { _id: { $in: qy.ids.length ? qy.ids : [0] } } }] : []),
+        { $addFields: { searchScore: { $meta: "searchScore" } } },
+        { $sort: searchSort },
+        {
+          $facet: {
+            docs: [{ $skip: (page - 1) * pageSize }, { $limit: pageSize }, { $project: { searchScore: 0 } }],
+            meta: [{ $count: "total" }],
+          },
+        },
+      ];
+
+      const [facet] = await col
+        .aggregate<{ docs: MongoProductDoc[]; meta: { total: number }[] }>(pipeline)
+        .toArray();
+      const total = facet?.meta[0]?.total ?? 0;
+      const docs = facet?.docs ?? [];
+      if (total > 0 || (await col.estimatedDocumentCount()) > 0) {
+        return { docs, total, page, pageSize };
+      }
+      return null;
+    } catch (e) {
+      logger.warn({ err: e instanceof Error ? e.message : String(e) }, "[mongo] Atlas Search unavailable, falling back to regex");
+    }
+  }
+
   const filter: Filter<MongoProductDoc> = { active: true, restricted: false };
 
   if (qy.ids) filter._id = { $in: qy.ids.length ? qy.ids : [0] };
@@ -310,7 +466,6 @@ export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: Mon
     if (qy.maxPrice !== undefined) mrpRange.$lte = qy.maxPrice;
     filter.mrp = mrpRange;
   }
-  const words = qy.words ?? [];
   if (words.length) {
     filter.$and = words.map((w) => ({
       searchText: { $regex: escapeRegex(w.toLowerCase()), $options: "" },
@@ -324,7 +479,6 @@ export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: Mon
     : qy.sort === "discount" ? { discountPct: -1, popularity: -1, _id: 1 }
     : { popularity: -1, _id: 1 };
 
-  const col = await productsCollection(mdb);
   const [docs, total] = await Promise.all([
     col.find(filter).sort(sort).skip((page - 1) * pageSize).limit(pageSize).toArray(),
     col.countDocuments(filter),
@@ -342,8 +496,59 @@ export async function mongoSuggestMatches(word: string): Promise<{
   const mdb = await getMongoDb();
   if (!mdb) return null;
 
-  const rx = { $regex: escapeRegex(word.toLowerCase()), $options: "i" };
   const col = await productsCollection(mdb);
+  const w = word.trim();
+  const fuzzy = w.length >= 3 ? { maxEdits: 1, prefixLength: 2 } : undefined;
+
+  // Try Atlas Search autocomplete first; fall back to regex if index is unavailable.
+  try {
+    const [comps, brandRows] = await Promise.all([
+      col
+        .aggregate<{ name: string; form: string; n: number }>([
+          {
+            $search: {
+              index: SEARCH_INDEX_NAME,
+              compound: {
+                filter: [
+                  { equals: { path: "active", value: true } },
+                  { equals: { path: "restricted", value: false } },
+                ],
+                must: [{ autocomplete: { query: w, path: "composition", ...(fuzzy ? { fuzzy } : {}) } }],
+              },
+            },
+          },
+          { $group: { _id: { name: "$composition", form: "$form" }, n: { $sum: 1 } } },
+          { $sort: { n: -1 } },
+          { $limit: 4 },
+          { $project: { _id: 0, name: "$_id.name", form: "$_id.form", n: 1 } },
+        ])
+        .toArray(),
+      col
+        .aggregate<{ name: string }>([
+          {
+            $search: {
+              index: SEARCH_INDEX_NAME,
+              compound: {
+                filter: [
+                  { equals: { path: "active", value: true } },
+                  { equals: { path: "restricted", value: false } },
+                ],
+                must: [{ autocomplete: { query: w, path: "brand", ...(fuzzy ? { fuzzy } : {}) } }],
+              },
+            },
+          },
+          { $group: { _id: "$brand" } },
+          { $limit: 2 },
+          { $project: { _id: 0, name: "$_id" } },
+        ])
+        .toArray(),
+    ]);
+    return { compositions: comps, brands: brandRows.map((b) => b.name) };
+  } catch (e) {
+    logger.warn({ err: e instanceof Error ? e.message : String(e) }, "[mongo] Atlas Search suggest unavailable, falling back to regex");
+  }
+
+  const rx = { $regex: escapeRegex(w.toLowerCase()), $options: "i" };
   const [comps, brandRows] = await Promise.all([
     col
       .aggregate<{ name: string; form: string; n: number }>([
