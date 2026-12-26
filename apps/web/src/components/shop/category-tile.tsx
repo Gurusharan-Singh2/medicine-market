@@ -23,10 +23,11 @@ export async function CategoryArt({ category: c, className }: { category: TileCa
       </span>
     );
   }
+  const isSvg = src.endsWith(".svg");
   return (
     <span className={cn("grid aspect-square place-items-center overflow-hidden rounded-2xl border border-black/5", className)} style={{ background: c.color }}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- static SVG or an admin upload */}
-      <img src={src} alt="" width={120} height={120} decoding="async" className="size-[92%] object-contain transition-transform duration-200 group-hover:scale-105" />
+      {/* eslint-disable-next-line @next/next/no-img-element -- static artwork or admin upload */}
+      <img src={src} alt="" width={120} height={120} decoding="async" className={cn("transition-transform duration-200 group-hover:scale-105", isSvg ? "size-[92%] object-contain" : "size-full object-cover")} />
     </span>
   );
 }
