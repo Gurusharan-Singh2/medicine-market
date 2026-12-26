@@ -151,6 +151,16 @@ export function Table({ head, children, empty }: { head: string[]; children: Rea
   );
 }
 
+/** Payments as rows (what, when, how much): readable on a phone, where a table would be cut off. */
+export function MoneyList({ rows, empty }: { rows: { id: number | string; title: ReactNode; sub: ReactNode; amount: string; tone?: "in" | "out" }[]; empty: string }) {
+  if (!rows.length) return <p className="py-3 text-sm text-ink-3">{empty}</p>;
+  return (
+    <ul className="divide-y divide-line">
+      {rows.map((r) => <li key={r.id} className="flex items-center justify-between gap-4 py-3"><div className="min-w-0"><div className="truncate text-[15px] font-medium">{r.title}</div><div className="text-sm text-ink-3">{r.sub}</div></div><b className={cn("shrink-0 tabular-nums", r.tone === "in" && "text-brand-600", r.tone === "out" && "text-ink-2")}>{r.amount}</b></li>)}
+    </ul>
+  );
+}
+
 export function Td({ children, className }: { children: ReactNode; className?: string }) {
   return <td className={cn("px-3 py-2.5 align-top", className)}>{children}</td>;
 }

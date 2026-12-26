@@ -1,19 +1,14 @@
-import { Providers } from "@/components/client/providers";
-import Link from "next/link";
-import { BRAND } from "@/lib/utils";
+import { PortalRegisterPage } from "@/components/portal/register-page";
+import { LOGIN_COLOR } from "@/lib/portals";
 import { VendorRegisterForm } from "./form";
 
 export const metadata = { title: "Register your pharmacy" };
+export const viewport = { themeColor: LOGIN_COLOR.vendor };
 
 export default function Register() {
   return (
-    <Providers cart={false}>
-      <main className="mx-auto max-w-2xl p-4">
-        <h1 className="text-xl font-bold">Partner with {BRAND}</h1>
-        <p className="mb-4 text-sm text-ink-3">Licensed pharmacies can register below. Your account is activated only after we verify your drug licence, pharmacist registration and KYC. Only retail-licensed pharmacies can fulfil consumer orders.</p>
-        <VendorRegisterForm />
-        <p className="mt-4 text-center text-sm text-ink-3">Already registered? <Link href="/vendor/login" className="font-semibold text-brand-700">Sign in</Link></p>
-      </main>
-    </Providers>
+    <PortalRegisterPage portal="vendor" title="Register your pharmacy" text="For pharmacies with a retail licence. You get orders after we have checked your drug licence, pharmacist registration and KYC.">
+      <VendorRegisterForm />
+    </PortalRegisterPage>
   );
 }

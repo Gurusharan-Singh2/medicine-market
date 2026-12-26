@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/session";
 import { can, type Permission } from "@medical/core";
 
 export const metadata = { title: "Admin", robots: { index: false } };
+export const viewport = { themeColor: "#1d2b45" };
 
 const NAV: { title?: string; items: (NavItem & { perm?: Permission })[] }[] = [
   { items: [

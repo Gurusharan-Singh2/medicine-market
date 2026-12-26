@@ -1,6 +1,6 @@
-import { Card, Stat, Table, Td } from "@/components/ui";
+import { Card, MoneyList, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/session";
-import { fmtDate, inr } from "@/lib/utils";
+import { fmtDate, inr, statusLabel } from "@/lib/utils";
 import { decrypt, mask, partyBalance } from "@medical/core";
 import { db, ledgerEntries, settlements, vendors } from "@medical/database";
 import { and, desc, eq } from "drizzle-orm";
@@ -18,23 +18,19 @@ export default async function Settlements() {
   try { bank = v.bankAccountEnc ? mask(decrypt(v.bankAccountEnc).split("|")[0]!) : "—"; } catch { /* key changed */ }
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">Payments & settlements</h1>
+      <h1 className="text-2xl font-extrabold">Payments</h1>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Stat label="Pending settlement" value={inr(bal)} tone="green" />
+        <Stat label="Waiting to be paid" value={inr(bal)} tone="green" />
         <Stat label="Payout account" value={bank} hint="Stored encrypted" />
-        <Stat label="Commission" value={v.commissionPct ? `${v.commissionPct}%` : "Category / default"} />
+        <Stat label="Commission" value={v.commissionPct ? `${v.commissionPct}%` : "Standard"} />
       </div>
-      <Card className="p-4">
-        <h2 className="mb-2 text-sm font-bold">Settlements</h2>
-        <Table head={["Date", "Amount", "Status", "Reference"]} empty={!rows.length}>
-          {rows.map((s) => <tr key={s.id}><Td>{fmtDate(s.createdAt)}</Td><Td>{inr(s.amount)}</Td><Td>{s.status}</Td><Td>{s.reference}</Td></tr>)}
-        </Table>
+      <Card className="px-4 pb-1 pt-4">
+        <h2 className="font-bold">Paid to you</h2>
+        <MoneyList empty="No payments yet." rows={rows.map((x) => ({ id: x.id, title: statusLabel(x.status), sub: [fmtDate(x.createdAt), x.reference].filter(Boolean).join(", "), amount: inr(x.amount) }))} />
       </Card>
-      <Card className="p-4">
-        <h2 className="mb-2 text-sm font-bold">Ledger</h2>
-        <Table head={["Date", "Entry", "Credit", "Debit"]} empty={!entries.length}>
-          {entries.map((e) => <tr key={e.id}><Td>{fmtDate(e.createdAt)}</Td><Td>{e.memo} <span className="text-xs text-ink-3">({e.refType} #{e.refId})</span></Td><Td>{Number(e.credit) ? inr(e.credit) : ""}</Td><Td>{Number(e.debit) ? inr(e.debit) : ""}</Td></tr>)}
-        </Table>
+      <Card className="px-4 pb-1 pt-4">
+        <h2 className="font-bold">All entries</h2>
+        <MoneyList empty="No entries yet." rows={entries.map((e) => { const plus = Number(e.credit) > 0; return { id: e.id, title: e.memo ?? e.refType, sub: `${fmtDate(e.createdAt)}, ${e.refType} #${e.refId}`, amount: `${plus ? "+" : "−"} ${inr(plus ? e.credit : e.debit)}`, tone: plus ? ("in" as const) : ("out" as const) }; })} />
       </Card>
     </div>
   );
