@@ -8,6 +8,7 @@ export * from "./storefront";
 export * from "./settings";
 export * from "./operations";
 export * from "./redis";
+export * from "./mongo";
 export * from "./queues";
 export * from "./jobs";
 export * from "./audit";

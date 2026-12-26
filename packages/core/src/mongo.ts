@@ -1,0 +1,379 @@
+import {
+  brands,
+  categories,
+  compositions,
+  db,
+  inventoryBatches,
+  manufacturers,
+  productCategories,
+  products,
+  vendorInventory,
+} from "@medical/database";
+import { and, eq, sql } from "drizzle-orm";
+import { MongoClient, type Collection, type Db, type Filter, type Sort } from "mongodb";
+import { logger } from "./logger";
+
+export interface MongoProductDoc {
+  _id: number;
+  slug: string;
+  name: string;
+  packSize: string;
+  form: string;
+  mrp: number;
+  mrpStr: string;
+  rxRequired: boolean;
+  restricted: boolean;
+  active: boolean;
+  popularity: number;
+  imageUrl: string | null;
+  brand: string | null;
+  brandSlug: string | null;
+  manufacturer: string | null;
+  composition: string | null;
+  categoryId: number;
+  categorySlug: string;
+  categoryName: string;
+  categorySlugs: string[];
+  categoryNames: string[];
+  bestPrice: number | null;
+  bestPriceStr: string | null;
+  discountPct: number;
+  available: boolean;
+  searchText: string;
+  syncedAt: Date;
+}
+
+export interface MongoListQuery {
+  q?: string;
+  words?: string[];
+  category?: string;
+  brands?: string[];
+  manufacturer?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  rx?: "rx" | "otc";
+  sort?: "popular" | "price_asc" | "price_desc" | "discount" | "name";
+  page?: number;
+  pageSize?: number;
+  ids?: number[];
+}
+
+const g = globalThis as unknown as {
+  __medicalMongoClient?: MongoClient;
+  __medicalMongoPromise?: Promise<Db | null>;
+  __medicalMongoIndexesReady?: boolean;
+  __medicalMongoWarned?: boolean;
+};
+
+const COLLECTION = "products";
+
+export function isMongoConfigured(): boolean {
+  return Boolean(process.env.MONGODB_URI?.trim());
+}
+
+/** Shared MongoDB Db handle. Returns null when MONGODB_URI is unset or unreachable. */
+export async function getMongoDb(): Promise<Db | null> {
+  const uri = process.env.MONGODB_URI?.trim();
+  if (!uri) return null;
+
+  if (!g.__medicalMongoPromise) {
+    const dbName = process.env.MONGODB_DB?.trim() || "medical";
+    g.__medicalMongoPromise = (async () => {
+      try {
+        const client = new MongoClient(uri, {
+          family: 4,
+          maxPoolSize: 5,
+          minPoolSize: 0,
+          serverSelectionTimeoutMS: 10000,
+          connectTimeoutMS: 10000,
+        });
+        await client.connect();
+        g.__medicalMongoClient = client;
+        g.__medicalMongoWarned = false;
+        return client.db(dbName);
+      } catch (e) {
+        g.__medicalMongoPromise = undefined;
+        if (!g.__medicalMongoWarned) {
+          logger.warn({ err: e instanceof Error ? e.message : String(e) }, "[mongo] unavailable, falling back to MySQL");
+          g.__medicalMongoWarned = true;
+        }
+        return null;
+      }
+    })();
+  }
+  return g.__medicalMongoPromise;
+}
+
+async function productsCollection(mdb: Db): Promise<Collection<MongoProductDoc>> {
+  return mdb.collection<MongoProductDoc>(COLLECTION);
+}
+
+async function ensureProductIndexes(col: Collection<MongoProductDoc>): Promise<void> {
+  if (g.__medicalMongoIndexesReady) return;
+  await Promise.all([
+    col.createIndex({ slug: 1 }, { unique: true, name: "slug_uq" }),
+    col.createIndex({ active: 1, restricted: 1, popularity: -1, _id: 1 }, { name: "active_pop_idx" }),
+    col.createIndex({ active: 1, restricted: 1, categorySlugs: 1, popularity: -1, _id: 1 }, { name: "cat_pop_idx" }),
+    col.createIndex({ active: 1, restricted: 1, mrp: 1, _id: 1 }, { name: "mrp_idx" }),
+    col.createIndex({ active: 1, restricted: 1, brandSlug: 1, popularity: -1, _id: 1 }, { name: "brand_pop_idx" }),
+    col.createIndex({ active: 1, restricted: 1, discountPct: -1, popularity: -1, _id: 1 }, { name: "discount_pop_idx" }),
+    col.createIndex({ active: 1, restricted: 1, available: -1, popularity: -1, _id: 1 }, { name: "avail_pop_idx" }),
+    col.createIndex(
+      { name: "text", composition: "text", brand: "text", categoryNames: "text", form: "text" },
+      {
+        name: "search_text_idx",
+        weights: { name: 10, composition: 6, brand: 5, categoryNames: 3, form: 2 },
+      },
+    ),
+  ]);
+  g.__medicalMongoIndexesReady = true;
+}
+
+function escapeRegex(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Syncs all products from Hostinger MySQL into MongoDB Atlas as denormalized documents.
+ * Uses only 4 bulk SQL reads to stay well under Hostinger's 500 connections/hour limit.
+ */
+export async function syncProductsToMongo(): Promise<{ synced: number; deleted: number; durationMs: number }> {
+  const started = Date.now();
+  if (!isMongoConfigured()) {
+    throw new Error("MONGODB_URI is not configured");
+  }
+  const mdb = await getMongoDb();
+  if (!mdb) {
+    throw new Error("Could not connect to MongoDB. Check MONGODB_URI and Atlas IP Access List (0.0.0.0/0).");
+  }
+
+  const sellable = sql`(${vendorInventory.stock} - ${vendorInventory.reserved})`;
+  const hasValidBatch = sql`EXISTS (SELECT 1 FROM ${inventoryBatches} b WHERE b.inventory_id = ${vendorInventory.id} AND b.expiry > CURRENT_DATE AND b.qty > 0)`;
+
+  // Sequential reads reuse a single pooled MySQL connection (Hostinger caps at 500 connections/hour).
+  const prodRows = await db
+    .select({
+      id: products.id,
+      slug: products.slug,
+      name: products.name,
+      packSize: products.packSize,
+      form: products.form,
+      mrp: products.mrp,
+      rxRequired: products.rxRequired,
+      restricted: products.restricted,
+      active: products.active,
+      popularity: products.popularity,
+      imageUrl: products.imageUrl,
+      categoryId: products.categoryId,
+      brand: brands.name,
+      brandSlug: brands.slug,
+      manufacturer: manufacturers.name,
+      composition: compositions.name,
+    })
+    .from(products)
+    .leftJoin(brands, eq(brands.id, products.brandId))
+    .leftJoin(manufacturers, eq(manufacturers.id, products.manufacturerId))
+    .leftJoin(compositions, eq(compositions.id, products.compositionId));
+  const catRows = await db
+    .select({ id: categories.id, parentId: categories.parentId, name: categories.name, slug: categories.slug })
+    .from(categories);
+  const pcRows = await db
+    .select({ productId: productCategories.productId, categoryId: productCategories.categoryId })
+    .from(productCategories);
+  const availRows = await db
+    .select({
+      productId: vendorInventory.productId,
+      price: sql<string>`MIN(${vendorInventory.price})`,
+    })
+    .from(vendorInventory)
+    .where(and(eq(vendorInventory.active, true), sql`${sellable} > 0`, hasValidBatch))
+    .groupBy(vendorInventory.productId);
+
+  const catById = new Map(catRows.map((c) => [c.id, c]));
+  const extraCatsByProd = new Map<number, number[]>();
+  for (const link of pcRows) {
+    let list = extraCatsByProd.get(link.productId);
+    if (!list) {
+      list = [];
+      extraCatsByProd.set(link.productId, list);
+    }
+    list.push(link.categoryId);
+  }
+  const availByProd = new Map(availRows.map((a) => [a.productId, String(a.price)]));
+
+  const now = new Date();
+  const docs: MongoProductDoc[] = prodRows.map((r) => {
+    const primaryCat = catById.get(r.categoryId);
+    const slugSet = new Set<string>();
+    const nameSet = new Set<string>();
+    const addCat = (catId: number) => {
+      const c = catById.get(catId);
+      if (!c) return;
+      slugSet.add(c.slug);
+      nameSet.add(c.name);
+      if (c.parentId) {
+        const parent = catById.get(c.parentId);
+        if (parent) {
+          slugSet.add(parent.slug);
+          nameSet.add(parent.name);
+        }
+      }
+    };
+    addCat(r.categoryId);
+    for (const cid of extraCatsByProd.get(r.id) ?? []) addCat(cid);
+
+    const mrpNum = Number(r.mrp);
+    const bestPriceStr = availByProd.get(r.id) ?? null;
+    const bestPriceNum = bestPriceStr !== null ? Number(bestPriceStr) : null;
+    const discountPct =
+      bestPriceNum !== null && mrpNum > 0 ? Math.max(0, Math.round((1 - bestPriceNum / mrpNum) * 100)) : 0;
+    const categoryNames = [...nameSet];
+    const searchText = [r.name, r.composition ?? "", r.brand ?? "", r.form, ...categoryNames].join(" ").toLowerCase();
+
+    return {
+      _id: r.id,
+      slug: r.slug,
+      name: r.name,
+      packSize: r.packSize,
+      form: r.form,
+      mrp: mrpNum,
+      mrpStr: String(r.mrp),
+      rxRequired: Boolean(r.rxRequired),
+      restricted: Boolean(r.restricted),
+      active: Boolean(r.active),
+      popularity: r.popularity,
+      imageUrl: r.imageUrl ?? null,
+      brand: r.brand ?? null,
+      brandSlug: r.brandSlug ?? null,
+      manufacturer: r.manufacturer ?? null,
+      composition: r.composition ?? null,
+      categoryId: r.categoryId,
+      categorySlug: primaryCat?.slug ?? "",
+      categoryName: primaryCat?.name ?? "",
+      categorySlugs: [...slugSet],
+      categoryNames,
+      bestPrice: bestPriceNum,
+      bestPriceStr,
+      discountPct,
+      available: bestPriceStr !== null,
+      searchText,
+      syncedAt: now,
+    };
+  });
+
+  const col = await productsCollection(mdb);
+  await ensureProductIndexes(col);
+
+  const CHUNK = 500;
+  let synced = 0;
+  for (let i = 0; i < docs.length; i += CHUNK) {
+    const batch = docs.slice(i, i + CHUNK);
+    await col.bulkWrite(
+      batch.map((doc) => ({
+        replaceOne: {
+          filter: { _id: doc._id },
+          replacement: doc,
+          upsert: true,
+        },
+      })),
+      { ordered: false },
+    );
+    synced += batch.length;
+  }
+
+  const ids = docs.map((d) => d._id);
+  const del = ids.length ? await col.deleteMany({ _id: { $nin: ids } }) : await col.deleteMany({});
+  const deleted = del.deletedCount ?? 0;
+  const durationMs = Date.now() - started;
+  logger.info({ synced, deleted, durationMs }, "[mongo] products synced");
+  return { synced, deleted, durationMs };
+}
+
+/** Fast product listing/filtering/search from MongoDB. Returns null if MongoDB is unavailable. */
+export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: MongoProductDoc[]; total: number; page: number; pageSize: number } | null> {
+  if (!isMongoConfigured()) return null;
+  const mdb = await getMongoDb();
+  if (!mdb) return null;
+
+  const page = Math.max(1, qy.page ?? 1);
+  const pageSize = Math.min(48, Math.max(1, qy.pageSize ?? 24));
+  const filter: Filter<MongoProductDoc> = { active: true, restricted: false };
+
+  if (qy.ids) filter._id = { $in: qy.ids.length ? qy.ids : [0] };
+  if (qy.category) filter.categorySlugs = qy.category;
+  if (qy.brands?.length) filter.brandSlug = { $in: qy.brands };
+  if (qy.manufacturer) filter.manufacturer = qy.manufacturer;
+  if (qy.rx) filter.rxRequired = qy.rx === "rx";
+  if (qy.minPrice !== undefined || qy.maxPrice !== undefined) {
+    const mrpRange: Record<string, number> = {};
+    if (qy.minPrice !== undefined) mrpRange.$gte = qy.minPrice;
+    if (qy.maxPrice !== undefined) mrpRange.$lte = qy.maxPrice;
+    filter.mrp = mrpRange;
+  }
+  const words = qy.words ?? [];
+  if (words.length) {
+    filter.$and = words.map((w) => ({
+      searchText: { $regex: escapeRegex(w.toLowerCase()), $options: "" },
+    }));
+  }
+
+  const sort: Sort =
+    qy.sort === "price_asc" ? { mrp: 1, _id: 1 }
+    : qy.sort === "price_desc" ? { mrp: -1, _id: 1 }
+    : qy.sort === "name" ? { name: 1, _id: 1 }
+    : qy.sort === "discount" ? { discountPct: -1, popularity: -1, _id: 1 }
+    : { popularity: -1, _id: 1 };
+
+  const col = await productsCollection(mdb);
+  const [docs, total] = await Promise.all([
+    col.find(filter).sort(sort).skip((page - 1) * pageSize).limit(pageSize).toArray(),
+    col.countDocuments(filter),
+  ]);
+  if (total === 0 && (await col.estimatedDocumentCount()) === 0) return null;
+  return { docs, total, page, pageSize };
+}
+
+/** Fast composition/brand/product suggestions from MongoDB. Returns null if MongoDB is unavailable. */
+export async function mongoSuggestMatches(word: string): Promise<{
+  compositions: { name: string; form: string; n: number }[];
+  brands: string[];
+} | null> {
+  if (!isMongoConfigured()) return null;
+  const mdb = await getMongoDb();
+  if (!mdb) return null;
+
+  const rx = { $regex: escapeRegex(word.toLowerCase()), $options: "i" };
+  const col = await productsCollection(mdb);
+  const [comps, brandRows] = await Promise.all([
+    col
+      .aggregate<{ name: string; form: string; n: number }>([
+        { $match: { active: true, restricted: false, composition: rx } },
+        { $group: { _id: { name: "$composition", form: "$form" }, n: { $sum: 1 } } },
+        { $sort: { n: -1 } },
+        { $limit: 4 },
+        { $project: { _id: 0, name: "$_id.name", form: "$_id.form", n: 1 } },
+      ])
+      .toArray(),
+    col
+      .aggregate<{ name: string }>([
+        { $match: { active: true, restricted: false, brand: rx } },
+        { $group: { _id: "$brand" } },
+        { $limit: 2 },
+        { $project: { _id: 0, name: "$_id" } },
+      ])
+      .toArray(),
+  ]);
+  return { compositions: comps, brands: brandRows.map((b) => b.name) };
+}
+
+/** Returns total document count in MongoDB `products` collection, or null if unavailable. */
+export async function mongoProductCount(): Promise<number | null> {
+  if (!isMongoConfigured()) return null;
+  const mdb = await getMongoDb();
+  if (!mdb) return null;
+  try {
+    return await (await productsCollection(mdb)).countDocuments();
+  } catch {
+    return null;
+  }
+}
