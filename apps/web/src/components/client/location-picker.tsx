@@ -1,9 +1,9 @@
 "use client";
-import { ArrowLeft, Briefcase, ChevronDown, Crosshair, Home, Loader2, MapPin, Pencil, Search, Trash2, Users, X, Zap } from "lucide-react";
+import { Briefcase, ChevronDown, Crosshair, Home, Loader2, MapPin, Pencil, Search, Trash2, Users, X, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AddressForm, type EditableAddress } from "@/components/shop/address-form";
+import { AddressDialog, type EditableAddress } from "@/components/shop/address-form";
 import { BRAND, cn } from "@/lib/utils";
 import { api } from "./fetcher";
 import { useToast } from "./toast";
@@ -201,6 +201,19 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
 
   if (!open || typeof document === "undefined") return null;
   const hasSaved = !!saved?.length;
+  if (view === "edit" && editing)
+    return (
+      <AddressDialog
+        address={editing}
+        onBack={() => setView("list")}
+        onClose={onClose}
+        onSaved={() => {
+          setView("list");
+          void loadSaved();
+          router.refresh();
+        }}
+      />
+    );
 
   // Portal to <body>: the sticky header uses backdrop-filter, which would otherwise trap this fixed overlay.
   return createPortal(
@@ -210,66 +223,46 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
         <div className="shrink-0 bg-[#f4f6fb] px-5 pb-5 pt-4 md:px-7 md:pt-6">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-lg font-semibold md:text-xl">
-              {view === "edit" && (
-                <button onClick={() => setView("list")} className="-ml-1 grid size-8 place-items-center rounded-full hover:bg-white" aria-label="Back">
-                  <ArrowLeft className="size-5" />
-                </button>
-              )}
-              {view === "edit" ? "Edit address" : "Change location"}
+              Change location
             </h2>
             <button onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-white" aria-label="Close">
               <X className="size-5" />
             </button>
           </div>
-          {view !== "edit" && (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <button onClick={detect} disabled={busy} className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60">
-                <Crosshair className="size-5" /> Detect my location
-              </button>
-              <div className="flex items-center gap-2 text-xs font-semibold text-ink-3 sm:gap-0" aria-hidden>
-                <span className="h-px flex-1 bg-line sm:w-3 sm:flex-none" />
-                <span className="grid size-9 place-items-center rounded-full border border-line bg-white">OR</span>
-                <span className="h-px flex-1 bg-line sm:w-3 sm:flex-none" />
-              </div>
-              <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
-                <input
-                  ref={inputRef}
-                  value={q}
-                  onChange={(e) => {
-                    setQ(e.target.value);
-                    if (view === "oops") setView("list");
-                  }}
-                  placeholder="Search area or PIN code"
-                  className="h-12 w-full rounded-xl border border-line bg-white pl-10 pr-9 text-[15px] focus:border-brand-500 focus:outline-none"
-                  aria-label="Search delivery location"
-                  autoFocus
-                />
-                {q && (
-                  <button onClick={() => setQ("")} className="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-ink-3 hover:bg-bg-2" aria-label="Clear search">
-                    <X className="size-4" />
-                  </button>
-                )}
-              </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <button onClick={detect} disabled={busy} className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60">
+              <Crosshair className="size-5" /> Detect my location
+            </button>
+            <div className="flex items-center gap-2 text-xs font-semibold text-ink-3 sm:gap-0" aria-hidden>
+              <span className="h-px flex-1 bg-line sm:w-3 sm:flex-none" />
+              <span className="grid size-9 place-items-center rounded-full border border-line bg-white">OR</span>
+              <span className="h-px flex-1 bg-line sm:w-3 sm:flex-none" />
             </div>
-          )}
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
+              <input
+                ref={inputRef}
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  if (view === "oops") setView("list");
+                }}
+                placeholder="Search area or PIN code"
+                className="h-12 w-full rounded-xl border border-line bg-white pl-10 pr-9 text-[15px] focus:border-brand-500 focus:outline-none"
+                aria-label="Search delivery location"
+                autoFocus
+              />
+              {q && (
+                <button onClick={() => setQ("")} className="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-ink-3 hover:bg-bg-2" aria-label="Clear search">
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {view === "edit" && editing && (
-            <div className="p-5 md:px-7">
-              <AddressForm
-                address={editing}
-                onSaved={() => {
-                  setView("list");
-                  void loadSaved();
-                  router.refresh();
-                }}
-              />
-            </div>
-          )}
-
           {view === "oops" && (
             <div className="flex flex-col items-center px-6 pb-8 pt-4 text-center">
               <NotAvailableArt />
