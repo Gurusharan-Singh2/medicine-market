@@ -1,6 +1,8 @@
 import { brands, categories, compositions, db, inventoryBatches, manufacturers, orderItems, orders, products, vendorInventory } from "@medical/database";
 import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { cached, memoize } from "./redis";
+import { isMongoConfigured, mongoListProducts, mongoSuggestMatches } from "./mongo";
+import { logger } from "./logger";
 
 export interface ProductCard {
   id: number;
@@ -90,6 +92,73 @@ async function inCategory(slug: string) {
 async function listProductsUncached(qy: ProductQuery) {
   const page = Math.max(1, qy.page ?? 1);
   const pageSize = Math.min(48, Math.max(1, qy.pageSize ?? 24));
+  if (isMongoConfigured()) {
+    try {
+      const mres = await mongoListProducts({
+        q: qy.q,
+        words: qy.q ? searchWords(qy.q) : [],
+        category: qy.category,
+        brands: qy.brands,
+        manufacturer: qy.manufacturer,
+        minPrice: qy.minPrice,
+        maxPrice: qy.maxPrice,
+        rx: qy.rx,
+        sort: qy.sort,
+        page,
+        pageSize,
+        ids: qy.ids,
+      });
+      if (mres) {
+        const avail = qy.vendorIds
+          ? await availability(
+              mres.docs.map((d) => d._id),
+              qy.vendorIds,
+            )
+          : null;
+        const items: ProductCard[] = mres.docs.map((d) => {
+          if (avail) {
+            const a = avail.get(d._id);
+            const price = a?.price ?? null;
+            return {
+              id: d._id,
+              slug: d.slug,
+              name: d.name,
+              packSize: d.packSize,
+              form: d.form,
+              mrp: d.mrpStr,
+              price,
+              discountPct: price ? Math.max(0, Math.round((1 - Number(price) / d.mrp) * 100)) : 0,
+              rxRequired: d.rxRequired,
+              imageUrl: d.imageUrl,
+              brand: d.brand,
+              composition: d.composition,
+              available: !!a,
+              categorySlug: d.categorySlug,
+            };
+          }
+          return {
+            id: d._id,
+            slug: d.slug,
+            name: d.name,
+            packSize: d.packSize,
+            form: d.form,
+            mrp: d.mrpStr,
+            price: d.bestPriceStr,
+            discountPct: d.discountPct,
+            rxRequired: d.rxRequired,
+            imageUrl: d.imageUrl,
+            brand: d.brand,
+            composition: d.composition,
+            available: d.available,
+            categorySlug: d.categorySlug,
+          };
+        });
+        return { items, total: mres.total, page: mres.page, pageSize: mres.pageSize };
+      }
+    } catch (e) {
+      logger.warn({ err: e instanceof Error ? e.message : String(e) }, "[mongo] listProducts failed, falling back to MySQL");
+    }
+  }
   const conds: (SQL | undefined)[] = [eq(products.active, true), eq(products.restricted, false)];
   if (qy.ids) conds.push(inArray(products.id, qy.ids.length ? qy.ids : [0]));
   if (qy.q) {
@@ -202,17 +271,27 @@ async function searchSuggestionsUncached(q: string, limit = 7): Promise<SearchSu
       out.push(x);
     }
   };
+  let mSugg: Awaited<ReturnType<typeof mongoSuggestMatches>> = null;
+  if (isMongoConfigured()) {
+    try {
+      mSugg = await mongoSuggestMatches(words[0]!);
+    } catch (e) {
+      logger.warn({ err: e instanceof Error ? e.message : String(e) }, "[mongo] suggest failed, falling back to MySQL");
+    }
+  }
   const [cats, comps, brs, prods] = await Promise.all([
     shopCategories().then((all) => all.filter((c) => c.name.toLowerCase().includes(words[0]!)).slice(0, 3)),
-    db
-      .select({ name: compositions.name, form: products.form, n: sql<number>`COUNT(*)` })
-      .from(products)
-      .innerJoin(compositions, eq(compositions.id, products.compositionId))
-      .where(and(eq(products.active, true), eq(products.restricted, false), like(compositions.name, term)))
-      .groupBy(compositions.name, products.form)
-      .orderBy(desc(sql`COUNT(*)`))
-      .limit(4),
-    db.select({ name: brands.name }).from(brands).where(like(brands.name, term)).limit(2),
+    mSugg
+      ? Promise.resolve(mSugg.compositions)
+      : db
+          .select({ name: compositions.name, form: products.form, n: sql<number>`COUNT(*)` })
+          .from(products)
+          .innerJoin(compositions, eq(compositions.id, products.compositionId))
+          .where(and(eq(products.active, true), eq(products.restricted, false), like(compositions.name, term)))
+          .groupBy(compositions.name, products.form)
+          .orderBy(desc(sql`COUNT(*)`))
+          .limit(4),
+    mSugg ? Promise.resolve(mSugg.brands.map((name) => ({ name }))) : db.select({ name: brands.name }).from(brands).where(like(brands.name, term)).limit(2),
     listProducts({ q, pageSize: 6, sort: "popular" }),
   ]);
   // Dosage forms present in the matching products ("fever tablet", "fever syrup" …).

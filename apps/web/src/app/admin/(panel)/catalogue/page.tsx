@@ -21,7 +21,10 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
   ]);
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">Medicine catalogue</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">Medicine catalogue</h1>
+        <ActionButton url="/api/v1/admin/sync-mongo" variant="outline" done="Synced to MongoDB">Sync MongoDB</ActionButton>
+      </div>
       <p className="text-sm text-ink-3">Product information must come from verified sources and be reviewed by a qualified pharmacist before it is marked “reviewed”. Restricted items can never be ordered online.</p>
       <ImportCsvCard categories={cats.map((c) => ({ id: c.id, name: c.name }))} vendors={approvedVendors} />
       <form><input name="q" defaultValue={q} placeholder="Search name or composition" className="h-10 w-full max-w-md rounded-xl border border-line px-3 text-sm" /></form>
