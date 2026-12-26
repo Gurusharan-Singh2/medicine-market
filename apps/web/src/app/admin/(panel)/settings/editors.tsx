@@ -127,6 +127,16 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
           onChange={(e) => setForm({ ...form, splashLogoUrl: e.target.value })}
         />
       </Field>
+      <Field label="Splash Lottie JSON URL (optional — overrides static logo with animated Lottie)">
+        <Input
+          value={form.splashLottieUrl ?? ""}
+          placeholder="https://assets.example.com/splash.json"
+          onChange={(e) => setForm({ ...form, splashLottieUrl: e.target.value })}
+        />
+      </Field>
+      <p className="text-[11px] text-ink-3">
+        Note: Android home-screen launcher icons must be static images compiled inside the APK (use the presets above). Lottie works dynamically for the animated splash screen without rebuilding the app.
+      </p>
       <div className="flex items-center gap-3">
         <Button size="sm" loading={busy}>Save app branding</Button>
         <div className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs text-white" style={{ backgroundColor: /^#[0-9a-fA-F]{6}$/.test(form.splashBg) ? form.splashBg : "#1f9d5c" }}>

@@ -16,6 +16,7 @@ export async function GET() {
       iconPreset: app.iconPreset,
       splashBg: app.splashBg || "#1f9d5c",
       splashLogoUrl: app.splashLogoUrl || images["app:splash"] || images["brand:logo"] || "",
+      splashLottieUrl: app.splashLottieUrl || "",
       splashTagline: app.splashTagline || brand.tagline || "",
     },
     {
