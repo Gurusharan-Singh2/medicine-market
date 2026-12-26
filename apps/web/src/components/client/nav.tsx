@@ -20,12 +20,12 @@ export function BottomNav() {
   if (path.startsWith("/cart") || path.startsWith("/checkout")) return null; // these pages have their own sticky payment bar
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 backdrop-blur md:hidden" aria-label="Primary">
-      <ul className="grid grid-cols-5">
+      <ul className="grid min-h-[52px] grid-cols-5 items-center">
         {tabs.map((t) => {
           const active = t.match(path);
           return (
             <li key={t.href}>
-              <Link href={t.href} data-cart-target={t.href === "/cart" ? "nav" : undefined} className={cn("relative flex flex-col items-center gap-0.5 pt-2 text-[11px] font-medium", active ? "text-brand-600" : "text-ink-3")}>
+              <Link href={t.href} data-cart-target={t.href === "/cart" ? "nav" : undefined} className={cn("relative flex flex-col items-center gap-0.5 pt-1.5 text-[11px] font-medium", active ? "text-brand-600" : "text-ink-3")}>
                 <t.icon className={cn("size-[22px]", active && "stroke-[2.4]")} />
                 {t.label}
                 {t.href === "/cart" && count > 0 && <span className="absolute right-[22%] top-1 grid min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[10px] font-bold text-white">{count}</span>}

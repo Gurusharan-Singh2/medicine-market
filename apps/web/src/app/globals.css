@@ -30,6 +30,13 @@
   --shadow-2: 0 6px 24px rgb(16 40 28 / 0.1);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-top: env(safe-area-inset-top, 0px);
+  --bottom-nav-h: 60px;
+}
+
+/* Native Capacitor Android already pads system bars via WindowInsets; avoid double top/bottom gaps. */
+:root[data-native="1"] {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
 }
 
 @theme inline {
