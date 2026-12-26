@@ -4,7 +4,7 @@
  * authorised API routes. Uses S3-compatible object storage (Backblaze B2 / R2 / MinIO) when
  * S3_* env vars are set, falling back to local disk (STORAGE_DIR) in development.
  */
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomToken } from "./crypto";
@@ -105,6 +105,14 @@ export async function deleteFile(key: string) {
 export function mimeForKey(key: string) {
   const ext = key.split(".").pop();
   return ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+}
+
+/** Lightweight connectivity check for S3/Backblaze B2 storage (no file transfer). */
+export async function pingStorage(): Promise<{ configured: boolean; ok: boolean; bucket?: string }> {
+  const s3 = s3Config();
+  if (!s3) return { configured: false, ok: false };
+  await s3.client.send(new HeadBucketCommand({ Bucket: s3.bucket }));
+  return { configured: true, ok: true, bucket: s3.bucket };
 }
 
 /** Upload a converted product WebP image to S3 (S3_PRODUCTS_BUCKET or S3_BUCKET), returning its storefront URL. */
