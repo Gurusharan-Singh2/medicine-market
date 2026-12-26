@@ -56,13 +56,39 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
   const toast = useToast();
   const [form, setForm] = useState(value);
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState<"" | "icon" | "splash" | "lottie">("");
+
+  async function uploadImage(e: React.ChangeEvent<HTMLInputElement>, kind: "icon" | "splash") {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(kind);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", kind);
+      const res = await fetch("/api/v1/admin/app-config/icon", { method: "POST", body: fd });
+      const data = (await res.json()) as { url?: string; url192?: string; error?: string; w?: number; h?: number; size?: number };
+      if (!res.ok || !data.url) throw new Error(data.error || "Upload failed");
+      if (kind === "icon") {
+        setForm((cur) => ({ ...cur, appIconUrl: data.url!, appIcon192Url: data.url192 ?? data.url! }));
+        toast(`Uploaded app icon (${data.w}×${data.h} + 192×192 PNG) — click Save app branding`);
+      } else {
+        setForm((cur) => ({ ...cur, splashLogoUrl: data.url! }));
+        toast(`Uploaded splash logo (${data.w}×${data.h} PNG, ${Math.round((data.size ?? 0) / 1024)} KB) — click Save app branding`);
+      }
+    } catch (err) {
+      toast((err as Error).message, "err");
+    } finally {
+      setUploading("");
+    }
+  }
 
   async function uploadLottie(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setUploading(true);
+    setUploading("lottie");
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -74,7 +100,7 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
     } catch (err) {
       toast((err as Error).message, "err");
     } finally {
-      setUploading(false);
+      setUploading("");
     }
   }
 
@@ -95,10 +121,27 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
     <form className="space-y-4" onSubmit={(e) => void save(e)}>
       <div>
         <h2 className="font-bold">Mobile app (Splash screen &amp; icon)</h2>
-        <p className="text-xs text-ink-3">Controls the animated splash screen and pre-bundled Android launcher icon fetched by the app from <code>/api/v1/app-config</code>.</p>
+        <p className="text-xs text-ink-3">Controls the PWA icon, animated splash screen, and pre-bundled Android launcher icon fetched from <code>/api/v1/app-config</code>.</p>
       </div>
+
+      {/* Recommended sizes reference */}
+      <div className="grid gap-2 rounded-xl border border-line bg-bg-2 p-3 text-xs sm:grid-cols-3">
+        <div>
+          <div className="font-bold text-ink">App / PWA icon</div>
+          <div className="text-ink-3"><b>512 × 512 px</b> (or 1024 × 1024) square PNG. Auto-resized to 512×512 &amp; 192×192.</div>
+        </div>
+        <div>
+          <div className="font-bold text-ink">Splash logo</div>
+          <div className="text-ink-3"><b>512 × 512 px</b> square PNG (transparent background recommended).</div>
+        </div>
+        <div>
+          <div className="font-bold text-ink">Lottie splash</div>
+          <div className="text-ink-3"><b>1080 × 1920 px</b> (9:16 portrait) <code>.json</code> file, max <b>1.5 MB</b>.</div>
+        </div>
+      </div>
+
       <div className="space-y-2">
-        <div className="text-xs font-semibold text-ink-2">Launcher icon preset</div>
+        <div className="text-xs font-semibold text-ink-2">Android APK launcher icon preset (switches live without rebuild)</div>
         <div className="flex flex-wrap gap-2">
           {ICON_PRESETS.map((p) => {
             const active = form.iconPreset === p.id;
@@ -116,6 +159,37 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
           })}
         </div>
       </div>
+
+      <Field label="Custom App / PWA icon (512 × 512 px PNG — updates PWA &amp; browser install icon immediately)">
+        <div className="flex flex-wrap items-center gap-2">
+          {form.appIconUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- admin preview of uploaded icon
+            <img src={form.appIconUrl} alt="App icon preview" className="size-10 shrink-0 rounded-xl border border-line bg-white object-cover" />
+          ) : (
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-dashed border-line bg-bg-2 text-[10px] font-semibold text-ink-3">512</span>
+          )}
+          <Input
+            className="min-w-0 flex-1"
+            value={form.appIconUrl ?? ""}
+            placeholder="https://... or upload a 512×512 PNG"
+            onChange={(e) => setForm({ ...form, appIconUrl: e.target.value, appIcon192Url: e.target.value })}
+          />
+          <label className="inline-flex h-10 shrink-0 cursor-pointer items-center rounded-xl border border-line bg-white px-3 text-xs font-semibold text-ink-2 transition hover:bg-bg-2">
+            {uploading === "icon" ? "Uploading…" : "Upload icon"}
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={!!uploading} onChange={(e) => void uploadImage(e, "icon")} />
+          </label>
+          {form.appIconUrl && (
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, appIconUrl: "", appIcon192Url: "" })}
+              className="h-10 shrink-0 rounded-xl px-2 text-xs font-semibold text-danger hover:bg-danger-bg"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </Field>
+
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Splash background color">
           <div className="flex items-center gap-2">
@@ -141,14 +215,38 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
           />
         </Field>
       </div>
-      <Field label="Splash logo URL (optional — leave empty for built-in emblem)">
-        <Input
-          value={form.splashLogoUrl}
-          placeholder="https://... or /api/v1/media/..."
-          onChange={(e) => setForm({ ...form, splashLogoUrl: e.target.value })}
-        />
+
+      <Field label="Splash logo (512 × 512 px transparent PNG — leave empty for built-in emblem)">
+        <div className="flex flex-wrap items-center gap-2">
+          {form.splashLogoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- admin preview of uploaded splash logo
+            <img src={form.splashLogoUrl} alt="Splash logo preview" className="size-10 shrink-0 rounded-xl border border-line bg-white object-contain p-1" />
+          ) : (
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-dashed border-line bg-bg-2 text-[10px] font-semibold text-ink-3">512</span>
+          )}
+          <Input
+            className="min-w-0 flex-1"
+            value={form.splashLogoUrl}
+            placeholder="https://... or /api/v1/media/..."
+            onChange={(e) => setForm({ ...form, splashLogoUrl: e.target.value })}
+          />
+          <label className="inline-flex h-10 shrink-0 cursor-pointer items-center rounded-xl border border-line bg-white px-3 text-xs font-semibold text-ink-2 transition hover:bg-bg-2">
+            {uploading === "splash" ? "Uploading…" : "Upload logo"}
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={!!uploading} onChange={(e) => void uploadImage(e, "splash")} />
+          </label>
+          {form.splashLogoUrl && (
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, splashLogoUrl: "" })}
+              className="h-10 shrink-0 rounded-xl px-2 text-xs font-semibold text-danger hover:bg-danger-bg"
+            >
+              Clear
+            </button>
+          )}
+        </div>
       </Field>
-      <Field label="Splash Lottie JSON URL (optional — upload a .json or paste a URL)">
+
+      <Field label="Splash Lottie JSON URL (1080 × 1920 px .json, max 1.5 MB — overrides static logo)">
         <div className="flex flex-wrap items-center gap-2">
           <Input
             className="min-w-0 flex-1"
@@ -157,8 +255,8 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
             onChange={(e) => setForm({ ...form, splashLottieUrl: e.target.value })}
           />
           <label className="inline-flex h-10 shrink-0 cursor-pointer items-center rounded-xl border border-line bg-white px-3 text-xs font-semibold text-ink-2 transition hover:bg-bg-2">
-            {uploading ? "Uploading…" : "Upload .json"}
-            <input type="file" accept=".json,application/json" className="sr-only" disabled={uploading} onChange={(e) => void uploadLottie(e)} />
+            {uploading === "lottie" ? "Uploading…" : "Upload .json"}
+            <input type="file" accept=".json,application/json" className="sr-only" disabled={!!uploading} onChange={(e) => void uploadLottie(e)} />
           </label>
           {form.splashLottieUrl && (
             <button
@@ -171,8 +269,9 @@ export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
           )}
         </div>
       </Field>
+
       <p className="text-[11px] text-ink-3">
-        Note: Android home-screen launcher icons must be static images compiled inside the APK (use the presets above). Lottie works dynamically for the animated splash screen without rebuilding the app.
+        Note: Uploaded <b>App / PWA icon</b> updates the installable web/PWA icon immediately. Android APK home-screen icons must be compiled inside the APK — use the 4 presets above for live switching, or rebuild the APK to bake in a new custom icon.
       </p>
       <div className="flex items-center gap-3">
         <Button size="sm" loading={busy}>Save app branding</Button>

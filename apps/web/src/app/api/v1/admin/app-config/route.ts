@@ -4,19 +4,20 @@ import { z } from "zod";
 
 export const runtime = "nodejs";
 
+const optUrl = z
+  .string()
+  .max(500)
+  .optional()
+  .default("")
+  .refine((v) => !v || v.startsWith("/") || /^https?:\/\//i.test(v), "Must be a valid URL or path");
+
 const schema = z.object({
   iconPreset: z.enum(["default", "festive", "dark", "care"]),
+  appIconUrl: optUrl,
+  appIcon192Url: optUrl,
   splashBg: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  splashLogoUrl: z
-    .string()
-    .max(500)
-    .refine((v) => !v || v.startsWith("/") || /^https?:\/\//i.test(v), "Must be a valid URL or path"),
-  splashLottieUrl: z
-    .string()
-    .max(500)
-    .optional()
-    .default("")
-    .refine((v) => !v || v.startsWith("/") || /^https?:\/\//i.test(v), "Must be a valid URL or path"),
+  splashLogoUrl: optUrl,
+  splashLottieUrl: optUrl,
   splashTagline: z.string().max(120),
 });
 
