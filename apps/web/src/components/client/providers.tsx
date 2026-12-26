@@ -38,11 +38,11 @@ function useNativeSafeArea() {
   }, []);
 }
 
-export function Providers({ children, cart = true }: { children: ReactNode; cart?: boolean }) {
+export function Providers({ children, cart = true, toastTop }: { children: ReactNode; cart?: boolean; toastTop?: boolean }) {
   useServiceWorker();
   useNativeSafeArea();
   return (
-    <ToastProvider>
+    <ToastProvider top={toastTop}>
       <NetworkBanner />
       {cart ? <CartProvider>{children}</CartProvider> : children}
     </ToastProvider>

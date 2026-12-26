@@ -13,7 +13,7 @@ export const GET = route({ roles: ["delivery"] }, async ({ user }) => {
   const [p] = await db.select().from(deliveryPartners).where(eq(deliveryPartners.userId, user!.id)).limit(1);
   if (!p) throw forbidden();
   const [a] = await db
-    .select({ id: deliveryAssignments.id, orderId: orders.id, code: orders.code, status: orders.status, address: orders.addressSnapshot, lat: orders.deliveryLat, lng: orders.deliveryLng, paymentMethod: orders.paymentMethod, total: orders.total, vendorName: vendors.businessName, vendorAddress: vendors.address, vendorPhone: vendors.phone, vLat: vendors.lat, vLng: vendors.lng, earnings: deliveryAssignments.earningsEstimate, pickupKm: deliveryAssignments.pickupKm, dropKm: deliveryAssignments.dropKm, aStatus: deliveryAssignments.status })
+    .select({ id: deliveryAssignments.id, orderId: orders.id, code: orders.code, status: orders.status, address: orders.addressSnapshot, lat: orders.deliveryLat, lng: orders.deliveryLng, paymentMethod: orders.paymentMethod, total: orders.total, vendorName: vendors.businessName, vendorAddress: vendors.address, vendorPhone: vendors.phone, vLat: vendors.lat, vLng: vendors.lng, earnings: deliveryAssignments.earningsEstimate, pickupKm: deliveryAssignments.pickupKm, dropKm: deliveryAssignments.dropKm, aStatus: deliveryAssignments.status, arrivedPickupAt: deliveryAssignments.arrivedPickupAt })
     .from(deliveryAssignments)
     .innerJoin(orders, eq(orders.id, deliveryAssignments.orderId))
     .innerJoin(vendors, eq(vendors.id, orders.vendorId))
@@ -23,11 +23,11 @@ export const GET = route({ roles: ["delivery"] }, async ({ user }) => {
   const addr = (a?.address ?? {}) as Record<string, string>;
   const history = await db.select({ id: deliveryEarnings.id, orderId: deliveryEarnings.orderId, kind: deliveryEarnings.kind, amount: deliveryEarnings.amount, tip: deliveryEarnings.tip, status: deliveryEarnings.status, createdAt: deliveryEarnings.createdAt, breakdown: deliveryEarnings.breakdown }).from(deliveryEarnings).where(eq(deliveryEarnings.partnerId, p.id)).orderBy(desc(deliveryEarnings.id)).limit(20);
   return {
-    partner: { id: p.id, name: p.name, online: p.online, kycStatus: p.kycStatus, rating: p.rating, vehicleType: p.vehicleType },
+    partner: { id: p.id, name: p.name, online: p.online, kycStatus: p.kycStatus, rating: p.rating, vehicleType: p.vehicleType, lat: p.lastLat ? Number(p.lastLat) : null, lng: p.lastLng ? Number(p.lastLng) : null },
     offer: await partnerOffer(user!.id),
     active: a
       ? {
-          assignmentId: a.id, orderId: a.orderId, code: a.code, status: a.status, earnings: a.earnings, pickupKm: a.pickupKm, dropKm: a.dropKm,
+          assignmentId: a.id, orderId: a.orderId, code: a.code, status: a.status, earnings: a.earnings, pickupKm: a.pickupKm, dropKm: a.dropKm, arrivedAtPharmacy: !!a.arrivedPickupAt,
           pickup: { name: a.vendorName, address: a.vendorAddress, phone: a.vendorPhone, lat: Number(a.vLat), lng: Number(a.vLng) },
           drop: { name: (addr.recipientName ?? "").split(" ")[0], address: [addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", "), instructions: addr.instructions ?? null, phoneMasked: addr.phone ? mask(addr.phone, 3) : null, lat: Number(a.lat), lng: Number(a.lng) },
           collect: a.paymentMethod === "cod" ? a.total : "0.00",

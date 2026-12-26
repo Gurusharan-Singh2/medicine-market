@@ -281,3 +281,10 @@ body {
   cursor: grabbing !important;
   user-select: none;
 }
+
+/* Browsers paint saved logins white; keep them readable on the dark login pages. */
+.portal-field:-webkit-autofill {
+  -webkit-text-fill-color: #fff;
+  caret-color: #fff;
+  transition: background-color 99999s;
+}

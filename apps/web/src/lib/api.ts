@@ -4,20 +4,30 @@ import type { Role } from "@medical/database";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { z, type ZodType } from "zod";
-
-export const SESSION_COOKIE = "mh_session";
+import { isPortal, portalOfRole, PORTALS, type Portal } from "./portals";
 
 export function clientIp(h: Headers): string {
   return (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "local").trim();
 }
 
-/** Session from the httpOnly cookie, or a Bearer token (for future Capacitor mobile apps). */
-export async function currentUser(): Promise<SessionUser | null> {
+/**
+ * Who is signed in to this portal: from the portal's own httpOnly cookie, or a Bearer token (mobile apps).
+ * An account counts only in the portal of its role, so a staff login never acts as a customer and the other way round.
+ */
+export async function currentUser(portal: Portal = "shop"): Promise<SessionUser | null> {
   const h = await headers();
   const auth = h.get("authorization");
   if (auth?.startsWith("Bearer ")) return getSessionUser(auth.slice(7));
   const c = await cookies();
-  return getSessionUser(c.get(SESSION_COOKIE)?.value);
+  const user = await getSessionUser(c.get(PORTALS[portal].cookie)?.value);
+  return user && PORTALS[portal].roles.includes(user.role) ? user : null;
+}
+
+/** The portal of an API call: fixed by the roles of the endpoint, else named by the page that calls (header, or ?portal= in plain links). */
+export function requestPortal(req: Request, roles?: Role[]): Portal {
+  if (roles?.length) return portalOfRole(roles[0]!);
+  const named = req.headers.get("x-portal") ?? new URL(req.url).searchParams.get("portal");
+  return isPortal(named) ? named : "shop";
 }
 
 function sameOrigin(req: Request): boolean {
@@ -64,7 +74,7 @@ export function route<S extends ZodType | undefined = undefined>(opts: Options<S
       const mutating = !["GET", "HEAD", "OPTIONS"].includes(req.method);
       if (mutating && !opts.csrfExempt && !sameOrigin(req)) throw new AppError(403, "csrf", "Request origin not allowed");
       const needsAuth = opts.auth || opts.roles || opts.permission;
-      const user = await currentUser();
+      const user = await currentUser(requestPortal(req, opts.roles));
       userId = user?.id;
       if (needsAuth && !user) throw new AppError(401, "unauthorized", "Please log in");
       if (opts.roles && user && !opts.roles.includes(user.role)) throw new AppError(403, "forbidden", "You do not have access to this resource");

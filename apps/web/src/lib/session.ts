@@ -1,14 +1,16 @@
 import "server-only";
-import { can, PORTAL_HOME, type Permission, type SessionUser } from "@medical/core";
+import { can, type Permission, type SessionUser } from "@medical/core";
 import type { Role } from "@medical/database";
 import { redirect } from "next/navigation";
 import { currentUser } from "./api";
+import { portalOfRole, PORTALS } from "./portals";
 
-/** Server-component guard: redirects to login, or to the user's own portal on role mismatch. */
+/** Server-component guard: redirects to the login page of the portal that these roles belong to (the shop without roles). */
 export async function requireUser(opts: { roles?: Role[]; permission?: Permission; next?: string } = {}): Promise<SessionUser> {
-  const u = await currentUser();
-  if (!u) redirect(`/login?next=${encodeURIComponent(opts.next ?? "/account")}${opts.roles && !opts.roles.includes("customer") ? "&staff=1" : ""}`);
-  if (opts.roles && !opts.roles.includes(u.role)) redirect(PORTAL_HOME[u.role]);
-  if (opts.permission && !can(u.role, opts.permission)) redirect(PORTAL_HOME[u.role]);
+  const portal = opts.roles?.length ? portalOfRole(opts.roles[0]!) : "shop";
+  const { home, login } = PORTALS[portal];
+  const u = await currentUser(portal);
+  if (!u) redirect(opts.next === home && portal !== "shop" ? login : `${login}?next=${encodeURIComponent(opts.next ?? home)}`);
+  if ((opts.roles && !opts.roles.includes(u.role)) || (opts.permission && !can(u.role, opts.permission))) redirect(home);
   return u;
 }

@@ -2,9 +2,10 @@ import { ActionButton } from "@/components/portal/action-button";
 import { Card, Stat, Table, Td, Badge, statusTone } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { fmtDate, inr, statusLabel } from "@/lib/utils";
-import { businessReport, can, currentOperations } from "@medical/core";
+import { businessReport, can, currentOperations, type Permission } from "@medical/core";
 import { db, deliveryPartners, doctors, laboratories, orders, prescriptions, supportTickets, vendors } from "@medical/database";
 import { desc, eq, sql } from "drizzle-orm";
+import { Search } from "lucide-react";
 import Link from "next/link";
 
 export default async function AdminHome({ searchParams }: { searchParams: Promise<{ days?: string }> }) {
@@ -21,16 +22,26 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       labsPending: sql<number>`(SELECT COUNT(*) FROM ${laboratories} WHERE kyc_status = 'pending')`,
       doctorsPending: sql<number>`(SELECT COUNT(*) FROM ${doctors} WHERE verification_status = 'pending')`,
       openTickets: sql<number>`(SELECT COUNT(*) FROM ${supportTickets} WHERE status IN ('open','in_progress'))`,
+      noPharmacy: sql<number>`(SELECT COUNT(*) FROM ${orders} WHERE status = 'awaiting_vendor')`,
       liveOrders: sql<number>`(SELECT COUNT(*) FROM ${orders} WHERE status NOT IN ('delivered','cancelled','returned_to_vendor','pending_payment'))`,
     }).from(sql`DUAL`),
     db.select().from(orders).orderBy(desc(orders.id)).limit(10),
     currentOperations(),
   ]);
   const c = Object.fromEntries(Object.entries(counts ?? {}).map(([k, v]) => [k, Number(v)]));
+  const waiting = [
+    { n: c.noPharmacy, one: "order waits for a pharmacy", many: "orders wait for a pharmacy", href: "/admin/orders?status=awaiting_vendor", perm: "orders.view_all", red: true },
+    { n: c.rxPending, one: "prescription to check", many: "prescriptions to check", href: "/admin/prescriptions", perm: "prescriptions.review", red: true },
+    { n: c.openTickets, one: "open support ticket", many: "open support tickets", href: "/admin/support", perm: "support.handle" },
+    { n: c.vendorsPending, one: "pharmacy to approve", many: "pharmacies to approve", href: "/admin/vendors", perm: "vendors.verify" },
+    { n: c.partnersPending, one: "delivery partner to approve", many: "delivery partners to approve", href: "/admin/partners", perm: "partners.verify" },
+    { n: (c.labsPending ?? 0) + (c.doctorsPending ?? 0), one: "lab or doctor to approve", many: "labs and doctors to approve", href: "/admin/labs-doctors", perm: "labs.verify" },
+  ].filter((w) => w.n && can(u.role, w.perm as Permission));
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold">Operations dashboard</h1>
+        <h1 className="text-2xl font-extrabold">Dashboard</h1>
+        <form action="/admin/orders" className="flex h-10 w-full max-w-xs items-center gap-2 rounded-xl border border-line bg-white px-3 focus-within:border-brand-500 md:ml-auto"><Search className="size-4 shrink-0 text-ink-3" aria-hidden /><input name="code" required placeholder="Find an order by its number" aria-label="Order number" className="min-w-0 flex-1 bg-transparent text-sm outline-none!" /></form>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {can(u.role, "settings.manage") && (
             <ActionButton url="/api/v1/admin/clear-cache" body={{ prefix: "" }} variant="outline" done="Cache cleared">
@@ -45,16 +56,15 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
           {ops.paused ? "New orders are stopped." : `Surge charge of ${inr(ops.surge!.fee)} is on.`} <span className="underline">Change</span>
         </Link>
       )}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Live orders" value={c.liveOrders} />
-        <Stat label="Prescriptions to review" value={c.rxPending} tone={c.rxPending ? "amber" : undefined} />
-        <Stat label="Partners online" value={c.partnersOnline} />
-        <Stat label="Open support tickets" value={c.openTickets} />
-        <Stat label="Pharmacies awaiting KYC" value={c.vendorsPending} />
-        <Stat label="Partners awaiting KYC" value={c.partnersPending} />
-        <Stat label="Labs awaiting verification" value={c.labsPending} />
-        <Stat label="Doctors awaiting verification" value={c.doctorsPending} />
-      </div>
+      <section>
+        <h2 className="mb-2.5 font-bold">Needs you now</h2>
+        {waiting.length ? (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {waiting.map((w) => <Link key={w.href} href={w.href} className={`rounded-card border p-4 transition-shadow hover:shadow-pop ${w.red ? "border-danger/25 bg-danger-bg text-danger" : "border-line bg-white"}`}><b className="block text-3xl font-extrabold leading-none">{w.n}</b><span className={`mt-1.5 block text-sm ${w.red ? "font-semibold" : "text-ink-2"}`}>{w.n === 1 ? w.one : w.many}</span></Link>)}
+          </div>
+        ) : <Card className="p-4 text-sm text-ink-3">Nothing is waiting for you.</Card>}
+        <p className="mt-3 text-sm text-ink-2"><b>{c.liveOrders}</b> live {c.liveOrders === 1 ? "order" : "orders"}, <b>{c.partnersOnline}</b> delivery {c.partnersOnline === 1 ? "partner" : "partners"} online</p>
+      </section>
       {r && (
         <>
           <h2 className="font-bold">Business ({days === 1 ? "last 24h" : `last ${days} days`})</h2>

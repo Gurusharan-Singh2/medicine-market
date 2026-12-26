@@ -2,22 +2,19 @@
 import { api } from "@/components/client/fetcher";
 import { Button, Card, Field, Input } from "@/components/ui";
 import { useCart } from "@/components/client/cart-context";
+import { PORTALS } from "@/lib/portals";
 import { BRAND } from "@/lib/utils";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function LoginForm({ next, staff: staffDefault }: { next?: string; staff?: boolean }) {
+export function LoginForm({ next }: { next?: string }) {
   const router = useRouter();
   const { refresh } = useCart();
-  const [mode, setMode] = useState<"otp" | "staff">(staffDefault ? "staff" : "otp");
   const [target, setTarget] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [totp, setTotp] = useState("");
-  const [needTotp, setNeedTotp] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -41,12 +38,8 @@ export function LoginForm({ next, staff: staffDefault }: { next?: string; staff?
   return (
     <Card className="p-5">
       <h1 className="text-xl font-bold">Welcome to {BRAND}</h1>
-      <div className="mt-4 grid grid-cols-2 rounded-xl bg-bg-2 p-1 text-sm font-semibold">
-        <button className={`rounded-lg py-2 ${mode === "otp" ? "bg-white shadow-card" : "text-ink-3"}`} onClick={() => setMode("otp")}>Customer</button>
-        <button className={`rounded-lg py-2 ${mode === "staff" ? "bg-white shadow-card" : "text-ink-3"}`} onClick={() => setMode("staff")}>Partner / Staff</button>
-      </div>
+      <p className="mt-1 text-sm text-ink-3">Sign in with a code. No password needed.</p>
       {err && <p className="mt-3 rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">{err}</p>}
-      {mode === "otp" ? (
         <form
           className="mt-4 space-y-3"
           onSubmit={(e) => {
@@ -74,29 +67,15 @@ export function LoginForm({ next, staff: staffDefault }: { next?: string; staff?
           {sent && <button type="button" className="w-full text-sm text-ink-3" onClick={() => { setSent(false); setCode(""); }}>Change number</button>}
           <p className="text-xs text-ink-3">By continuing you agree to the Terms and Privacy Policy (drafts). We use your number only for login and order updates.</p>
         </form>
-      ) : (
-        <form
-          className="mt-4 space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              const r = await api<{ redirect: string; needsTotp?: boolean }>("/api/v1/auth/login", { body: { email, password, totp: totp || undefined } });
-              if (r.needsTotp) setNeedTotp(true);
-              else await done(r);
-            });
-          }}
-        >
-          <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></Field>
-          <Field label="Password"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
-          {needTotp && (
-            <Field label="Two-factor code" hint="From your authenticator app. In development run: npm run admin:totp">
-              <Input value={totp} onChange={(e) => setTotp(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoFocus required />
-            </Field>
-          )}
-          <Button className="w-full" size="lg" loading={busy}>Sign in</Button>
-          <p className="text-xs text-ink-3">For pharmacies, delivery partners, labs, doctors, support staff and administrators.</p>
-        </form>
-      )}
+      <div className="mt-5 border-t border-line pt-4 text-sm text-ink-3">
+        Do you work with us?
+        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 font-semibold text-brand-700">
+          <Link href={PORTALS.delivery.login}>Delivery partner</Link>
+          <Link href={PORTALS.vendor.login}>Pharmacy</Link>
+          <Link href={PORTALS.lab.login}>Lab</Link>
+          <Link href={PORTALS.doctor.login}>Doctor</Link>
+        </div>
+      </div>
     </Card>
   );
 }

@@ -1,11 +1,14 @@
-import { route, SESSION_COOKIE } from "@/lib/api";
+import { requestPortal, route } from "@/lib/api";
+import { PORTALS } from "@/lib/portals";
 import { destroySession } from "@medical/core";
 import { cookies } from "next/headers";
 
-export const POST = route({}, async () => {
+/** Signs out of the portal that asks; logins to other portals stay. */
+export const POST = route({}, async ({ req }) => {
+  const { cookie } = PORTALS[requestPortal(req)];
   const jar = await cookies();
-  const t = jar.get(SESSION_COOKIE)?.value;
+  const t = jar.get(cookie)?.value;
   if (t) await destroySession(t);
-  jar.delete(SESSION_COOKIE);
+  jar.delete(cookie);
   return { ok: true };
 });
