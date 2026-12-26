@@ -36,7 +36,15 @@ export interface AppSettings {
   /** Refill reminders: see refills.ts. Edited in Admin → Refill reminders. */
   refills: { enabled: boolean; daysBefore: number; lastDaysBefore: number };
   /** Mobile app branding: animated splash screen & pre-bundled Android launcher icon preset. */
-  app: { iconPreset: "default" | "festive" | "dark" | "care"; splashBg: string; splashLogoUrl: string; splashLottieUrl: string; splashTagline: string };
+  app: {
+    iconPreset: "default" | "festive" | "dark" | "care";
+    appIconUrl: string;
+    appIcon192Url: string;
+    splashBg: string;
+    splashLogoUrl: string;
+    splashLottieUrl: string;
+    splashTagline: string;
+  };
 }
 
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
@@ -82,7 +90,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   images: {},
   operations: DEFAULT_OPERATIONS,
   refills: { enabled: true, daysBefore: 5, lastDaysBefore: 1 },
-  app: { iconPreset: "default", splashBg: "#1f9d5c", splashLogoUrl: "", splashLottieUrl: "", splashTagline: "Medicines, lab tests & doctors near you" },
+  app: {
+    iconPreset: "default",
+    appIconUrl: "",
+    appIcon192Url: "",
+    splashBg: "#1f9d5c",
+    splashLogoUrl: "",
+    splashLottieUrl: "",
+    splashTagline: "Medicines, lab tests & doctors near you",
+  },
 };
 
 type Key = keyof AppSettings;
