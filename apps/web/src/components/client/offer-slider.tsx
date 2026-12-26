@@ -35,7 +35,10 @@ function Banner({ b, eager }: { b: OfferSlide; eager: boolean }) {
       <Link
         href={b.href}
         aria-label={b.subtitle?.trim() || b.cta?.trim() || "Offer"}
-        className="group relative block h-48 w-[92%] shrink-0 snap-start overflow-hidden rounded-2xl border border-black/5 bg-white transition-transform duration-150 active:scale-[0.985] md:h-52 md:w-[calc(50%-6px)] xl:h-56"
+        className={cn(
+          "group relative block h-48 w-[92%] shrink-0 snap-start overflow-hidden rounded-2xl border border-black/5 transition-transform duration-150 active:scale-[0.985] md:h-52 md:w-[calc(50%-6px)] xl:h-56",
+          tone.card,
+        )}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded full banner image */}
         <img
@@ -43,7 +46,7 @@ function Banner({ b, eager }: { b: OfferSlide; eager: boolean }) {
           alt={b.subtitle?.trim() || "Offer banner"}
           loading={eager ? "eager" : "lazy"}
           decoding="async"
-          className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
+          className="size-full object-contain object-center transition-transform duration-300 group-hover:scale-[1.02]"
         />
       </Link>
     );
