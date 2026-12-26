@@ -264,3 +264,13 @@ body {
     animation: none;
   }
 }
+
+/* Rows that can be dragged with the mouse (drag-scroll.tsx) */
+.can-drag {
+  cursor: grab;
+}
+.dragging-row,
+.dragging-row * {
+  cursor: grabbing !important;
+  user-select: none;
+}

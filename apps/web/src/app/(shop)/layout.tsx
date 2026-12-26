@@ -1,6 +1,7 @@
 import { CartBar } from "@/components/client/cart-bar";
 import { BottomNav } from "@/components/client/nav";
 import { CartDrawer } from "@/components/client/cart-panel";
+import { DragScroll } from "@/components/client/drag-scroll";
 import { NavProgress } from "@/components/client/nav-progress";
 import { Suspense } from "react";
 import { Providers } from "@/components/client/providers";
@@ -20,6 +21,7 @@ export default function ShopLayout({ children }: { children: React.ReactNode }) 
       <Suspense><MiniCart /></Suspense>
       <BottomNav />
       <CartDrawer />
+      <DragScroll />
       <Suspense>
         <NavProgress />
       </Suspense>

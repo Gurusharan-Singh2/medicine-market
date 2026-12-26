@@ -3,9 +3,8 @@ import { useCart } from "@/components/client/cart-context";
 import { api } from "@/components/client/fetcher";
 import { Bill } from "@/components/client/bill";
 import { PayButton } from "@/components/client/pay-button";
-import { Sheet } from "@/components/client/sheet";
 import { useToast } from "@/components/client/toast";
-import { AddressForm } from "@/components/shop/address-form";
+import { AddressDialog } from "@/components/shop/address-form";
 import { Card, LinkButton } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { Banknote, BellOff, Check, ChevronUp, CreditCard, DoorOpen, FileText, Landmark, MapPin, PawPrint, Phone, Plus, Smartphone } from "lucide-react";
@@ -172,16 +171,17 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, tip: 
           <PayButton {...pay} className="min-w-0 flex-1" />
         </div>
       </div>
-      <Sheet open={adding} onClose={() => setAdding(false)} title="Add delivery address">
-        <AddressForm
+      {adding && (
+        <AddressDialog
           initial={location ?? undefined}
+          onClose={() => setAdding(false)}
           onSaved={(id) => {
             setAdding(false);
             setAddressId(id);
             router.refresh();
           }}
         />
-      </Sheet>
+      )}
     </div>
   );
 }

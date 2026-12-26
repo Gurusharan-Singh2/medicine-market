@@ -222,21 +222,29 @@ export async function runRefillReminders(now = new Date()): Promise<{ customers:
     const ids = page.map((p) => p.userId);
     after = ids.at(-1)!;
     const [subs, bought] = await Promise.all([db.select().from(refillSubscriptions).where(and(inArray(refillSubscriptions.userId, ids), eq(refillSubscriptions.active, true))), purchasesOf(ids)]);
+    const estimateOf = (s: (typeof subs)[number]) => estimateRefill(bought.get(`${s.userId}:${s.productId}`) ?? [], s.cycleDays);
+    const stageOf = (s: (typeof subs)[number]) => {
+      const e = estimateOf(s);
+      return e ? reminderStage(e, today, s, cfg) : 0;
+    };
     for (const userId of ids) {
-      let due = 0;
-      let left = Infinity;
-      for (const s of subs.filter((x) => x.userId === userId)) {
-        const e = estimateRefill(bought.get(`${userId}:${s.productId}`) ?? [], s.cycleDays);
-        const stage = e ? reminderStage(e, today, s, cfg) : 0;
-        if (!e || !stage) continue;
-        const [r] = await db
-          .update(refillSubscriptions)
-          .set({ remindedFor: e.finishOn, remindedStage: stage })
-          .where(and(eq(refillSubscriptions.id, s.id), eq(refillSubscriptions.remindedStage, s.remindedStage), s.remindedFor ? eq(refillSubscriptions.remindedFor, s.remindedFor) : isNull(refillSubscriptions.remindedFor)));
-        if (r.affectedRows !== 1) continue;
-        due++;
-        left = Math.min(left, daysBetween(today, e.finishOn));
-      }
+      if (!subs.some((x) => x.userId === userId && stageOf(x) > 0)) continue;
+      // All products of one customer are claimed together, with their rows locked: when the job runs twice at once, the
+      // second run waits here, finds nothing left to do, and the customer gets one message instead of two.
+      const claimed = await db.transaction(async (tx) => {
+        const mine = await tx.select().from(refillSubscriptions).where(and(eq(refillSubscriptions.userId, userId), eq(refillSubscriptions.active, true))).orderBy(asc(refillSubscriptions.id)).for("update");
+        const finish: string[] = [];
+        for (const s of mine) {
+          const stage = stageOf(s);
+          if (!stage) continue;
+          const { finishOn } = estimateOf(s)!;
+          await tx.update(refillSubscriptions).set({ remindedFor: finishOn, remindedStage: stage }).where(eq(refillSubscriptions.id, s.id));
+          finish.push(finishOn);
+        }
+        return finish;
+      });
+      const due = claimed.length;
+      const left = Math.min(...claimed.map((day) => daysBetween(today, day)));
       if (!due) continue;
       const p = await refillPreferencesOf(userId);
       const channels = (["push", "sms", "email", "whatsapp"] as const).filter((c) => p[c]);
@@ -264,8 +272,10 @@ async function inviteRegulars(): Promise<number> {
   let invited = 0;
   for (const userId of new Set(rows.map((r) => r.userId))) {
     if (!(await customerRefills(userId)).some(isCurrent)) continue;
-    const invitedAt = new Date();
-    await db.insert(refillPreferences).values({ userId, invitedAt }).onDuplicateKeyUpdate({ set: { invitedAt } });
+    // Only the run that sets the date sends the invitation.
+    await db.insert(refillPreferences).values({ userId }).onDuplicateKeyUpdate({ set: { userId } });
+    const [r] = await db.update(refillPreferences).set({ invitedAt: new Date() }).where(and(eq(refillPreferences.userId, userId), isNull(refillPreferences.invitedAt)));
+    if (r.affectedRows !== 1) continue;
     await notify(userId, "refill_invite", {}, "/account/refills");
     invited++;
   }

@@ -7,16 +7,19 @@ export interface MapPoint {
   lat: number;
   lng: number;
   label?: string;
-  kind?: "home" | "store" | "rider";
+  /** "pin": a drop pin, which can be dragged when the map has onPick. */
+  kind?: "home" | "store" | "rider" | "pin";
 }
 
-const COLORS = { home: "#1f9d5c", store: "#0f9b9b", rider: "#1d63b8" };
+const COLORS = { home: "#1f9d5c", store: "#0f9b9b", rider: "#1d63b8", pin: "#168048" };
+
+const PIN_SVG = `<svg width="44" height="58" viewBox="0 0 44 58" aria-hidden="true"><ellipse cx="22" cy="54" rx="9" ry="3.500" opacity=".25"/><path d="M22 0C9.500 0 0 9.500 0 21.500 0 36 22 54 22 54s22-18 22-32.500C44 9.500 34.500 0 22 0z" fill="${COLORS.pin}"/><circle cx="22" cy="21" r="8.500" fill="#fff"/></svg>`;
 
 /**
  * Lightweight Leaflet map using OpenStreetMap tiles (no API key needed for development).
  * - `points`: markers; `path`: polyline (route visualisation); `onPick`: click / drag to choose a location.
  */
-export function Map({ points = [], path = [], onPick, className = "h-64", center }: { points?: MapPoint[]; path?: { lat: number; lng: number }[]; onPick?: (p: { lat: number; lng: number }) => void; className?: string; center?: { lat: number; lng: number } }) {
+export function Map({ points = [], path = [], onPick, className = "h-64", center, zoomPosition = "topleft" }: { points?: MapPoint[]; path?: { lat: number; lng: number }[]; onPick?: (p: { lat: number; lng: number }) => void; className?: string; center?: { lat: number; lng: number }; zoomPosition?: L.ControlPosition }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -31,7 +34,8 @@ export function Map({ points = [], path = [], onPick, className = "h-64", center
       const Lf = (mod as unknown as { default?: typeof L }).default ?? (mod as unknown as typeof L);
       lib.current = Lf;
       const c = center ?? points[0] ?? { lat: 26.8467, lng: 80.9462 };
-      const m = Lf.map(el.current, { zoomControl: true, attributionControl: true }).setView([c.lat, c.lng], 14);
+      const m = Lf.map(el.current, { zoomControl: false, attributionControl: true }).setView([c.lat, c.lng], 14);
+      Lf.control.zoom({ position: zoomPosition }).addTo(m);
       Lf.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(m);
       layer.current = Lf.layerGroup().addTo(m);
       m.on("click", (e: L.LeafletMouseEvent) => pickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
@@ -53,6 +57,13 @@ export function Map({ points = [], path = [], onPick, className = "h-64", center
     layer.current.clearLayers();
     const bounds: [number, number][] = [];
     for (const p of points) {
+      if (p.kind === "pin") {
+        const pin = Lf.marker([p.lat, p.lng], { icon: Lf.divIcon({ html: PIN_SVG, className: "", iconSize: [44, 58], iconAnchor: [22, 54] }), draggable: !!pickRef.current, keyboard: false });
+        pin.on("dragend", () => pickRef.current?.({ lat: pin.getLatLng().lat, lng: pin.getLatLng().lng }));
+        pin.addTo(layer.current);
+        bounds.push([p.lat, p.lng]);
+        continue;
+      }
       const color = COLORS[p.kind ?? "home"];
       const marker = Lf.circleMarker([p.lat, p.lng], { radius: p.kind === "rider" ? 9 : 8, color: "#fff", weight: 3, fillColor: color, fillOpacity: 1 });
       if (p.label) marker.bindTooltip(p.label);

@@ -1,8 +1,7 @@
 "use client";
 import { api } from "@/components/client/fetcher";
-import { Sheet } from "@/components/client/sheet";
 import { useToast } from "@/components/client/toast";
-import { AddressForm, type EditableAddress } from "@/components/shop/address-form";
+import { AddressDialog, type EditableAddress } from "@/components/shop/address-form";
 import { Badge, Card } from "@/components/ui";
 import { Briefcase, Home, MapPin, MoreVertical, Plus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -67,9 +66,17 @@ export function AddressList({ addresses }: { addresses: EditableAddress[] }) {
           ))}
         </Card>
       )}
-      <Sheet open={editing !== null} onClose={() => setEditing(null)} title={editing === "new" ? "Add new address" : "Edit address"}>
-        {editing !== null && <AddressForm key={editing === "new" ? "new" : editing.id} address={editing === "new" ? undefined : editing} onSaved={() => { setEditing(null); router.refresh(); }} />}
-      </Sheet>
+      {editing !== null && (
+        <AddressDialog
+          key={editing === "new" ? "new" : editing.id}
+          address={editing === "new" ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            router.refresh();
+          }}
+        />
+      )}
     </>
   );
 }
