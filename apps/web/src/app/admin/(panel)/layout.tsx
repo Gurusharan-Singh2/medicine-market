@@ -22,7 +22,8 @@ const NAV: (NavItem & { perm?: Permission })[] = [
   { href: "/admin/refills", label: "Refill reminders", icon: "CalendarClock", perm: "coupons.manage" },
   { href: "/admin/storefront", label: "Home page & themes", icon: "Palette", perm: "coupons.manage" },
   { href: "/admin/cms", label: "Wellness CMS", icon: "BookOpen", perm: "cms.write" },
-  { href: "/admin/settings", label: "Zones, PIN codes & settings", icon: "Settings", perm: "settings.manage" },
+  { href: "/admin/areas", label: "Delivery areas", icon: "MapPin", perm: "settings.manage" },
+  { href: "/admin/settings", label: "Settings", icon: "Settings", perm: "settings.manage" },
   { href: "/admin/users", label: "Users & roles", icon: "Users", perm: "users.manage" },
   { href: "/admin/audit", label: "Audit log", icon: "ShieldCheck", perm: "audit.view" },
 ];

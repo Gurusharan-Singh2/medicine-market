@@ -7,6 +7,10 @@ export interface MapPoint {
   lat: number;
   lng: number;
   label?: string;
+  /** Own colour, and a ring around the chosen one. With `id` and the map's onSelect the dot can be clicked. */
+  color?: string;
+  selected?: boolean;
+  id?: string;
   /** "pin": a drop pin, which can be dragged when the map has onPick. */
   kind?: "home" | "store" | "rider" | "pin";
 }
@@ -19,13 +23,15 @@ const PIN_SVG = `<svg width="44" height="58" viewBox="0 0 44 58" aria-hidden="tr
  * Lightweight Leaflet map using OpenStreetMap tiles (no API key needed for development).
  * - `points`: markers; `path`: polyline (route visualisation); `onPick`: click / drag to choose a location.
  */
-export function Map({ points = [], path = [], onPick, className = "h-64", center, zoomPosition = "topleft" }: { points?: MapPoint[]; path?: { lat: number; lng: number }[]; onPick?: (p: { lat: number; lng: number }) => void; className?: string; center?: { lat: number; lng: number }; zoomPosition?: L.ControlPosition }) {
+export function Map({ points = [], path = [], onPick, className = "h-64", center, zoomPosition = "topleft", circles, onSelect }: { points?: MapPoint[]; path?: { lat: number; lng: number }[]; onPick?: (p: { lat: number; lng: number }) => void; className?: string; center?: { lat: number; lng: number }; zoomPosition?: L.ControlPosition; circles?: { lat: number; lng: number; km: number; label?: string }[]; onSelect?: (id: string) => void }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const lib = useRef<typeof L | null>(null);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +62,10 @@ export function Map({ points = [], path = [], onPick, className = "h-64", center
     if (!Lf || !m || !layer.current) return;
     layer.current.clearLayers();
     const bounds: [number, number][] = [];
+    for (const c of circles ?? []) {
+      const ring = Lf.circle([c.lat, c.lng], { radius: c.km * 1000, color: "#2563c9", weight: 1.5, opacity: 0.6, fillOpacity: 0.05, interactive: false }).addTo(layer.current);
+      if (!points.length || circles!.length === 1) m.fitBounds(ring.getBounds(), { padding: [16, 16] });
+    }
     for (const p of points) {
       if (p.kind === "pin") {
         const pin = Lf.marker([p.lat, p.lng], { icon: Lf.divIcon({ html: PIN_SVG, className: "", iconSize: [44, 58], iconAnchor: [22, 54] }), draggable: !!pickRef.current, keyboard: false });
@@ -65,17 +75,19 @@ export function Map({ points = [], path = [], onPick, className = "h-64", center
         continue;
       }
       const color = COLORS[p.kind ?? "home"];
-      const marker = Lf.circleMarker([p.lat, p.lng], { radius: p.kind === "rider" ? 9 : 8, color: "#fff", weight: 3, fillColor: color, fillOpacity: 1 });
+      const marker = Lf.circleMarker([p.lat, p.lng], { radius: p.selected ? 12 : p.kind === "rider" ? 9 : 8, color: p.selected ? "#13231b" : "#fff", weight: 3, fillColor: p.color ?? color, fillOpacity: 1, bubblingMouseEvents: !p.id });
+      if (p.id) marker.on("click", () => selectRef.current?.(p.id!));
       if (p.label) marker.bindTooltip(p.label);
       marker.addTo(layer.current);
       bounds.push([p.lat, p.lng]);
     }
     if (path.length > 1) Lf.polyline(path.map((p) => [p.lat, p.lng] as [number, number]), { color: "#1d63b8", weight: 4, opacity: 0.7, dashArray: "6 6" }).addTo(layer.current);
+    if (circles?.length === 1) return; // the circle decides what is in view
     if (bounds.length > 1) m.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
     else if (bounds.length === 1) m.setView(bounds[0]!, Math.max(m.getZoom(), 15));
   }
 
-  useEffect(draw, [points, path]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(draw, [points, path, circles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={el} className={`z-0 w-full overflow-hidden rounded-card border border-line ${className}`} role="application" aria-label="Map" />;
 }

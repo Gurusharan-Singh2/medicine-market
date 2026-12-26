@@ -45,6 +45,6 @@ Auth: httpOnly cookie `mh_session` (web) or `Authorization: Bearer <token>` (mob
 | GET | /admin/fleet | admin/support | online partners & jobs |
 | POST | /admin/actions | admin/support | `{action, ...}` — see below |
 
-`/admin/actions` actions (each permission-checked and audit-logged): `vendor.kyc`, `vendor.commission`, `partner.kyc`, `lab.kyc`, `doctor.verify`, `rx.review {prescriptionId, decision, reason}`, `order.cancel`, `order.refund`, `order.reassign_vendor`, `order.search_partner`, `product.update`, `category.commission`, `payout.create`, `payout.simulate`, `setting.update`, `zone.update`, `city.update`, `settle`, `coupon.upsert`, `banner.upsert`, `post.save`, `post.transition`, `ticket.update`, `user.status`.
+`/admin/actions` actions (each permission-checked and audit-logged): `vendor.kyc`, `vendor.commission`, `partner.kyc`, `lab.kyc`, `doctor.verify`, `rx.review {prescriptionId, decision, reason}`, `order.cancel`, `order.refund`, `order.reassign_vendor`, `order.search_partner`, `product.update`, `category.commission`, `payout.create`, `payout.simulate`, `setting.update`, `zone.save`, `city.update`, `pincode.save {rows}`, `pincode.update {pincodes, active?, zoneId?}`, `pincode.delete`, `settle`, `coupon.upsert`, `banner.upsert`, `post.save`, `post.transition`, `ticket.update`, `user.status`.
 
 Realtime events (Socket.IO, rooms from the token): `order_updated`, `partner_location`, `vendor_offer`, `delivery_request`, `notification`, `rx_pending`.
