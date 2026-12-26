@@ -64,6 +64,21 @@ describe("refill reminders", () => {
     expect((await inbox(on.userId, "refill_due")).filter((n) => n.channel === "in_app")).toHaveLength(2);
   });
 
+  it("sends one reminder and one invitation per customer, also when the job runs several times at once", async () => {
+    const reminded: number[] = [];
+    const invited: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      const c = await makeCustomer();
+      for (const p of [product, second]) { await bought(c, p, 57); await bought(c, p, 27); }
+      if (i % 3) for (const p of [product, second]) await core.setRefill(c.userId, p, { active: true });
+      (i % 3 ? reminded : invited).push(c.userId);
+    }
+    await Promise.all(Array.from({ length: 8 }, () => core.runRefillReminders()));
+    const count = async (id: number, template: string) => (await inbox(id, template)).filter((n) => n.channel === "in_app").length;
+    expect(await Promise.all(reminded.map((id) => count(id, "refill_due")))).toEqual(reminded.map(() => 1));
+    expect(await Promise.all(invited.map((id) => count(id, "refill_invite")))).toEqual(invited.map(() => 1));
+  });
+
   it("invites a regular customer once, inside the site only", async () => {
     const c = await makeCustomer();
     await bought(c, product, 50);
