@@ -145,10 +145,10 @@ export const DEFAULT_HOME: HomeSettings = {
     FEED,
   ],
   services: [
-    { label: "Medicines", sub: "From pharmacies near you", href: "/medicines", image: "/health/services/medicines.svg", tone: "green", enabled: true },
-    { label: "Lab tests", sub: "Home sample collection", href: "/lab-tests", image: "/health/labs/blood.svg", tone: "teal", enabled: true },
-    { label: "Doctors", sub: "Book a clinic visit", href: "/doctors", image: "/health/doctors/general-physician.svg", tone: "blue", enabled: true },
-    { label: "Upload Rx", sub: "Verified by a pharmacist", href: "/prescriptions/upload", image: "/health/services/upload-rx.svg", tone: "amber", enabled: true },
+    { label: "Medicines", sub: "From pharmacies near you", href: "/medicines", image: "/real/services/medicines.webp", tone: "green", enabled: true },
+    { label: "Lab tests", sub: "Home sample collection", href: "/lab-tests", image: "/real/services/lab-tests.webp", tone: "teal", enabled: true },
+    { label: "Doctors", sub: "Book a clinic visit", href: "/doctors", image: "/real/services/doctors.webp", tone: "blue", enabled: true },
+    { label: "Upload Rx", sub: "Verified by a pharmacist", href: "/prescriptions/upload", image: "/real/services/upload-rx.webp", tone: "amber", enabled: true },
   ],
 };
 
@@ -197,6 +197,19 @@ export const DEFAULT_IMAGES: Record<string, string> = Object.fromEntries([
   ["specialty:diabetologist", "/categories/diabetes-care.svg"],
   ["offer:percent", "/banners/offer-percent.svg"],
   ["offer:flat", "/banners/offer-flat.svg"],
+  // Photorealistic DSLR studio category photographs
+  ["category:vitamins-supplements", "/real/categories/vitamins-supplements.webp"],
+  ["category:skin-care", "/real/categories/skin-care.webp"],
+  ["category:sexual-wellness", "/real/categories/sexual-wellness.webp"],
+  ["category:ayurveda", "/real/categories/ayurveda.webp"],
+  ["category:ayurvedic-wellness", "/real/categories/ayurveda.webp"],
+  ["category:bone-joint-muscle-care", "/real/categories/bone-joint-muscle-care.webp"],
+  ["category:cardiac-care", "/real/categories/cardiac-care.webp"],
+  ["category:heart-care", "/real/categories/cardiac-care.webp"],
+  ["category:food-nutrition", "/real/categories/food-nutrition.webp"],
+  ["category:homeopathy", "/real/categories/homeopathy.webp"],
+  ["category:monitoring-devices", "/real/categories/monitoring-devices.webp"],
+  ["category:healthcare-devices", "/real/categories/monitoring-devices.webp"],
 ]);
 
 /** Picture for a key such as `category:heart-care` or `banner:3`: the admin's upload, else the built-in one, else null. */
