@@ -12,6 +12,9 @@ export const PORTALS: Record<Portal, { home: string; login: string; cookie: stri
   doctor: { home: "/doctor", login: "/doctor/login", cookie: "mh_doctor", roles: ["doctor"] },
 };
 
+/** Colour of the login page, also used for the browser bar of a phone. */
+export const LOGIN_COLOR: Record<Exclude<Portal, "shop">, string> = { delivery: "#12338f", vendor: "#075450", admin: "#101a2c", lab: "#4a2a7d", doctor: "#6b2342" };
+
 export const isPortal = (v: unknown): v is Portal => typeof v === "string" && Object.hasOwn(PORTALS, v);
 
 export function portalOfRole(role: Role): Portal {

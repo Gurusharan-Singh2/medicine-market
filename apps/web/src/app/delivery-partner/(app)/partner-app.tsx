@@ -228,7 +228,7 @@ export function PartnerApp() {
       <div className="space-y-3 bg-white p-4">
         <p className="text-center text-base font-bold" role="status">{!approved ? (s.partner.kycStatus === "pending" ? "We are checking your documents. You can go online after that." : "Your account can't take deliveries. Please contact support.") : s.partner.online ? "You are online. Looking for orders near you" : "You are offline"}</p>
         {s.partner.online ? <BigButton tone="stop" disabled={busy} onClick={toggle}>Go offline</BigButton> : <BigButton disabled={busy || !approved} onClick={toggle}>Go online</BigButton>}
-        {s.partner.online && <p className="text-center text-sm text-ink-3">Keep this screen open. You will hear a sound for a new order.</p>}
+        {s.partner.online && <p className="text-center text-sm text-ink-3 [@media(max-height:680px)]:hidden">Keep this screen open. You will hear a sound for a new order.</p>}
       </div>
     </>
   );

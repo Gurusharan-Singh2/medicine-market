@@ -8,17 +8,17 @@ import { GroupNav, TabNav, type NavItem } from "./nav";
 
 type Vars = CSSProperties & Record<`--${string}`, string>;
 /** The brand colour names keep working inside a portal, only their values change. */
-const BLUE: Vars = { "--brand-50": "#e8efff", "--brand-100": "#d3dfff", "--brand-200": "#a9c0ff", "--brand-500": "#1c4fd6", "--brand-600": "#1c4fd6", "--brand-700": "#12338f", "--bg-2": "#f1f4fa", "--line": "#dde4ef" };
-const TEAL: Vars = { "--brand-50": "#e0f3f1", "--brand-100": "#c5e8e5", "--brand-200": "#93d1cc", "--brand-500": "#0b7a75", "--brand-600": "#0b7a75", "--brand-700": "#075450" };
+export const BLUE: Vars = { "--brand-50": "#e8efff", "--brand-100": "#d3dfff", "--brand-200": "#a9c0ff", "--brand-500": "#1c4fd6", "--brand-600": "#1c4fd6", "--brand-700": "#12338f", "--bg-2": "#f1f4fa", "--line": "#dde4ef" };
+export const TEAL: Vars = { "--brand-50": "#e0f3f1", "--brand-100": "#c5e8e5", "--brand-200": "#93d1cc", "--brand-500": "#0b7a75", "--brand-600": "#0b7a75", "--brand-700": "#075450" };
 
 /** Delivery partner: a phone app, also when it is opened on a computer. */
 export function DeliveryShell({ children }: { children: ReactNode }) {
   return (
     <Providers cart={false} toastTop>
       <div style={BLUE} className="min-h-dvh bg-[#dfe6f3]">
-        <div className="relative mx-auto flex min-h-dvh max-w-md flex-col bg-bg-2 pb-[calc(64px+var(--safe-bottom))]">
+        <div className="relative mx-auto flex min-h-dvh flex-col md:max-w-md bg-bg-2 pb-[calc(64px+var(--safe-bottom))]">
           {children}
-          <TabNav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md" items={[{ href: "/delivery-partner", label: "Home", icon: "Bike" }, { href: "/delivery-partner/earnings", label: "Earnings", icon: "Wallet" }, { href: "/delivery-partner/profile", label: "Profile", icon: "User" }]} />
+          <TabNav className="fixed inset-x-0 bottom-0 z-40 mx-auto md:max-w-md" items={[{ href: "/delivery-partner", label: "Home", icon: "Bike" }, { href: "/delivery-partner/earnings", label: "Earnings", icon: "Wallet" }, { href: "/delivery-partner/profile", label: "Profile", icon: "User" }]} />
         </div>
       </div>
     </Providers>
