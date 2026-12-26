@@ -43,3 +43,97 @@ export function SocialEditor({ value }: { value: AppSettings["social"] }) {
     </form>
   );
 }
+
+const ICON_PRESETS = [
+  { id: "default", label: "Default", bg: "#1f9d5c", fg: "#ffffff" },
+  { id: "festive", label: "Festive", bg: "#d97706", fg: "#ffffff" },
+  { id: "dark", label: "Dark", bg: "#0f172a", fg: "#34d399" },
+  { id: "care", label: "Care Teal", bg: "#0f766e", fg: "#ffffff" },
+] as const;
+
+/** Mobile app animated splash screen & pre-bundled Android launcher icon preset. */
+export function AppBrandingEditor({ value }: { value: AppSettings["app"] }) {
+  const toast = useToast();
+  const [form, setForm] = useState(value);
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api("/api/v1/admin/app-config", { method: "PUT", body: form });
+      toast("Mobile app branding saved");
+    } catch (err) {
+      toast((err as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="space-y-4" onSubmit={(e) => void save(e)}>
+      <div>
+        <h2 className="font-bold">Mobile app (Splash screen &amp; icon)</h2>
+        <p className="text-xs text-ink-3">Controls the animated splash screen and pre-bundled Android launcher icon fetched by the app from <code>/api/v1/app-config</code>.</p>
+      </div>
+      <div className="space-y-2">
+        <div className="text-xs font-semibold text-ink-2">Launcher icon preset</div>
+        <div className="flex flex-wrap gap-2">
+          {ICON_PRESETS.map((p) => {
+            const active = form.iconPreset === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setForm({ ...form, iconPreset: p.id })}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${active ? "border-brand-600 bg-brand-50 text-brand-700" : "border-line bg-white text-ink-2 hover:bg-bg-2"}`}
+              >
+                <span className="grid size-7 place-items-center rounded-lg text-base font-bold" style={{ backgroundColor: p.bg, color: p.fg }}>+</span>
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Splash background color">
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              value={form.splashBg}
+              onChange={(e) => setForm({ ...form, splashBg: e.target.value })}
+              className="h-10 w-12 cursor-pointer rounded-lg border border-line bg-white p-1"
+            />
+            <Input
+              value={form.splashBg}
+              placeholder="#1f9d5c"
+              onChange={(e) => setForm({ ...form, splashBg: e.target.value })}
+            />
+          </div>
+        </Field>
+        <Field label="Splash tagline">
+          <Input
+            value={form.splashTagline}
+            maxLength={120}
+            placeholder="Medicines, lab tests & doctors near you"
+            onChange={(e) => setForm({ ...form, splashTagline: e.target.value })}
+          />
+        </Field>
+      </div>
+      <Field label="Splash logo URL (optional — leave empty for built-in emblem)">
+        <Input
+          value={form.splashLogoUrl}
+          placeholder="https://... or /api/v1/media/..."
+          onChange={(e) => setForm({ ...form, splashLogoUrl: e.target.value })}
+        />
+      </Field>
+      <div className="flex items-center gap-3">
+        <Button size="sm" loading={busy}>Save app branding</Button>
+        <div className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs text-white" style={{ backgroundColor: /^#[0-9a-fA-F]{6}$/.test(form.splashBg) ? form.splashBg : "#1f9d5c" }}>
+          <span className="font-bold">Preview:</span>
+          <span className="truncate max-w-52">{form.splashTagline || "Medicines near you"}</span>
+        </div>
+      </div>
+    </form>
+  );
+}
