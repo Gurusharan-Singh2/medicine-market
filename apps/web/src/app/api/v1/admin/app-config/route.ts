@@ -11,6 +11,12 @@ const schema = z.object({
     .string()
     .max(500)
     .refine((v) => !v || v.startsWith("/") || /^https?:\/\//i.test(v), "Must be a valid URL or path"),
+  splashLottieUrl: z
+    .string()
+    .max(500)
+    .optional()
+    .default("")
+    .refine((v) => !v || v.startsWith("/") || /^https?:\/\//i.test(v), "Must be a valid URL or path"),
   splashTagline: z.string().max(120),
 });
 
