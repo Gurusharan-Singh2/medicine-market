@@ -7,6 +7,7 @@ import { eq, lt, sql } from "drizzle-orm";
 import { expireDeliveryOffer, expireVendorOffer } from "./orders";
 import { getSetting } from "./settings";
 import { sendPush, pushReady } from "./push";
+import { fcmReady } from "./fcm";
 import type { NotificationJob, TimeoutJob } from "./queues";
 import nodemailer, { type Transporter } from "nodemailer";
 
@@ -94,13 +95,14 @@ function whatsappCloud(): Provider {
 export const notificationProviders: Record<"sms" | "email" | "push" | "whatsapp", Provider> = {
   sms: process.env.MSG91_AUTH_KEY ? msg91Sms() : mock("sms"),
   email: process.env.SMTP_HOST ? smtpEmail() : mock("email"),
-  push: pushReady() ? webPush() : mock("push"),
+  push: pushReady() || fcmReady() ? webPush() : mock("push"),
   whatsapp: process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID ? whatsappCloud() : mock("whatsapp"),
 };
 
 /** Which services are connected, for the admin page. */
 export const channelStatus = () => ({
-  push: pushReady(),
+  push: pushReady() || fcmReady(),
+  fcm: fcmReady(),
   sms: !!process.env.MSG91_AUTH_KEY,
   email: !!process.env.SMTP_HOST,
   whatsapp: !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID && process.env.WHATSAPP_REFILL_TEMPLATE),

@@ -1163,6 +1163,23 @@ export const pushSubscriptions = mysqlTable(
   (t) => [uniqueIndex("push_endpoint_uq").on(t.endpointHash), index("push_user_idx").on(t.userId)],
 );
 
+/** Native mobile app device tokens (FCM) for Android/iOS lock-screen and heads-up push notifications. */
+export const devicePushTokens = mysqlTable(
+  "device_push_tokens",
+  {
+    id: id(),
+    userId: ref("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    token: varchar("token", { length: 512 }).notNull(),
+    platform: mysqlEnum("platform", ["android", "ios"]).notNull().default("android"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("device_token_uq").on(t.tokenHash), index("device_user_idx").on(t.userId)],
+);
+
 /** Refill reminder of one customer for one product. When it finishes is worked out from past orders (core/refills.ts). */
 export const refillSubscriptions = mysqlTable(
   "refill_subscriptions",

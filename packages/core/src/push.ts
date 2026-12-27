@@ -2,6 +2,7 @@
 import { db, pushSubscriptions } from "@medical/database";
 import { and, eq, inArray } from "drizzle-orm";
 import { sendNotification } from "web-push";
+import { fcmReady, hasDeviceToken, sendFcm } from "./fcm";
 import { sha256 } from "./crypto";
 import { badRequest } from "./errors";
 import { describeError, logger } from "./logger";
@@ -36,29 +37,43 @@ export async function removePush(userId: number, endpoint: string) {
   await db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpointHash, sha256(endpoint))));
 }
 
-/** False without keys or before the table exists, so that other notifications never depend on push. */
+/** False without keys or before the tables exist, so that other notifications never depend on push. */
 export async function hasPush(userId: number): Promise<boolean> {
-  if (!pushReady()) return false;
-  const [s] = await db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).limit(1).catch(() => []);
-  return !!s;
+  if (pushReady()) {
+    const [s] = await db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).limit(1).catch(() => []);
+    if (s) return true;
+  }
+  return hasDeviceToken(userId);
 }
 
-/** Sends to every browser of the customer and forgets the ones that no longer exist. Fails only when none could be reached. */
+/** Sends to every browser and mobile app device of the customer. Fails only when none could be reached. */
 export async function sendPush(userId: number, message: { title: string; body: string; link: string }) {
-  const subs = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
-  const vapidDetails = { subject: process.env.VAPID_SUBJECT || process.env.NEXT_PUBLIC_SITE_URL || "mailto:support@example.com", publicKey: process.env.VAPID_PUBLIC_KEY!, privateKey: process.env.VAPID_PRIVATE_KEY! };
+  let sent = 0;
   let failed = 0;
-  for (const s of subs) {
-    try {
-      await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(message), { vapidDetails, TTL: 86400, timeout: 10_000 });
-    } catch (e) {
-      const status = (e as { statusCode?: number }).statusCode;
-      if (status === 404 || status === 410) await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, s.id));
-      else {
-        failed++;
-        logger.warn({ status, err: describeError(e) }, "push failed");
+
+  if (pushReady()) {
+    const subs = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).catch(() => []);
+    const vapidDetails = { subject: process.env.VAPID_SUBJECT || process.env.NEXT_PUBLIC_SITE_URL || "mailto:support@example.com", publicKey: process.env.VAPID_PUBLIC_KEY!, privateKey: process.env.VAPID_PRIVATE_KEY! };
+    for (const s of subs) {
+      try {
+        await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(message), { vapidDetails, TTL: 86400, timeout: 10_000 });
+        sent++;
+      } catch (e) {
+        const status = (e as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 410) await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, s.id));
+        else {
+          failed++;
+          logger.warn({ status, err: describeError(e) }, "push failed");
+        }
       }
     }
   }
-  if (failed && failed === subs.length) throw new Error("Push failed");
+
+  if (fcmReady()) {
+    const r = await sendFcm(userId, message);
+    sent += r.sent;
+    failed += r.failed;
+  }
+
+  if (failed && sent === 0) throw new Error("Push failed");
 }

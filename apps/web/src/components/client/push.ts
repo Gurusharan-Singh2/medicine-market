@@ -32,9 +32,14 @@ export async function enablePush(publicKey: string): Promise<PushState> {
   return "on";
 }
 
-/** Before logging out, so that the next person on this browser does not see the notifications. */
+/** Before logging out, so that the next person on this browser or device does not see the notifications. */
 export async function disablePush() {
   try {
+    const fcmToken = typeof localStorage !== "undefined" ? localStorage.getItem("nw_fcm_token") : null;
+    if (fcmToken) {
+      await api("/api/v1/push/device", { method: "DELETE", body: { token: fcmToken } }).catch(() => {});
+      localStorage.removeItem("nw_fcm_token_synced");
+    }
     const sub = supported() ? await current() : null;
     if (!sub) return;
     await api("/api/v1/push", { method: "DELETE", body: { endpoint: sub.endpoint } }).catch(() => {});
