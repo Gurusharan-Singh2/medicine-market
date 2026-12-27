@@ -1,5 +1,4 @@
 import { randomToken } from "@medical/core";
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -21,12 +20,7 @@ export async function GET(req: Request) {
   const reqUrl = new URL(req.url);
   const next = reqUrl.searchParams.get("next");
   const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
-
   const state = randomToken(16);
-  const jar = await cookies();
-  const cookieOpts = { httpOnly: true, sameSite: "lax" as const, secure: origin.startsWith("https://"), path: "/", maxAge: 600 };
-  jar.set("nw_g_state", state, cookieOpts);
-  jar.set("nw_g_next", safeNext, cookieOpts);
 
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authUrl.searchParams.set("client_id", clientId);
@@ -36,5 +30,9 @@ export async function GET(req: Request) {
   authUrl.searchParams.set("state", state);
   authUrl.searchParams.set("prompt", "select_account");
 
-  return NextResponse.redirect(authUrl.toString());
+  const res = NextResponse.redirect(authUrl.toString());
+  const cookieOpts = { httpOnly: true, sameSite: "lax" as const, secure: origin.startsWith("https://"), path: "/", maxAge: 600 };
+  res.cookies.set("nw_g_state", state, cookieOpts);
+  res.cookies.set("nw_g_next", safeNext, cookieOpts);
+  return res;
 }

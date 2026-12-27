@@ -24,9 +24,13 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
   const [err, setErr] = useState<string | null>(
     initialError === "google_not_configured"
       ? "Google Sign-In is not configured yet (add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in Vercel)."
-      : initialError === "google_failed"
-        ? "Google Sign-In was cancelled or failed. Please try again."
-        : initialError || null,
+      : initialError === "google_access_denied"
+        ? "Google blocked access. Publish the app or add your email as a Test User in Google Cloud Console."
+        : initialError === "google_missing_state" || initialError === "google_state_mismatch"
+          ? "Login session cookie was lost during redirect — please try Continue with Google again."
+          : initialError === "google_failed"
+            ? "Google Sign-In was cancelled or failed. Please try again."
+            : initialError || null,
   );
   const [busy, setBusy] = useState(false);
   const verifyingRef = useRef(false);

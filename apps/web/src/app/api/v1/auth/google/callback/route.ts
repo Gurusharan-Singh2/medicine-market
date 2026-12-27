@@ -1,6 +1,6 @@
 import { sessionCookieOptions } from "@/lib/api";
 import { portalOfRole, PORTALS } from "@/lib/portals";
-import { createSession, googleLogin, mergeGuestCart, PORTAL_HOME } from "@medical/core";
+import { createSession, googleLogin, logger, mergeGuestCart, PORTAL_HOME } from "@medical/core";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
@@ -22,18 +22,23 @@ export async function GET(req: Request) {
   const jar = await cookies();
   const savedState = jar.get("nw_g_state")?.value;
   const savedNext = jar.get("nw_g_next")?.value;
-  jar.delete("nw_g_state");
-  jar.delete("nw_g_next");
 
-  if (errParam || !code || !state || !savedState || state !== savedState) {
-    return NextResponse.redirect(`${origin}/login?error=google_failed`);
-  }
+  const fail = (reason: string) => {
+    logger.warn({ reason, errParam, hasCode: !!code, hasState: !!state, hasSavedState: !!savedState }, "google oauth failed");
+    const r = NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(reason)}`);
+    r.cookies.delete("nw_g_state");
+    r.cookies.delete("nw_g_next");
+    return r;
+  };
+
+  if (errParam) return fail(`google_${errParam}`);
+  if (!code) return fail("google_missing_code");
+  if (!savedState) return fail("google_missing_state");
+  if (!state || state !== savedState) return fail("google_state_mismatch");
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    return NextResponse.redirect(`${origin}/login?error=google_not_configured`);
-  }
+  if (!clientId || !clientSecret) return fail("google_not_configured");
 
   try {
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
@@ -47,7 +52,11 @@ export async function GET(req: Request) {
         grant_type: "authorization_code",
       }),
     });
-    if (!tokenRes.ok) throw new Error("Google token exchange failed");
+    if (!tokenRes.ok) {
+      const errText = await tokenRes.text().catch(() => "");
+      logger.warn({ status: tokenRes.status, err: errText.slice(0, 200) }, "google token exchange failed");
+      throw new Error("Google token exchange failed");
+    }
     const tokens = (await tokenRes.json()) as { access_token?: string };
     if (!tokens.access_token) throw new Error("Missing Google access token");
 
@@ -62,13 +71,15 @@ export async function GET(req: Request) {
     const user = await googleLogin(profile.email, profile.name ?? null, ip);
     const { token, expiresAt } = await createSession(user, req.headers.get("user-agent"), ip);
     await mergeGuestCart(user.id, jar.get("mh_cart")?.value ?? null);
-    jar.delete("mh_cart");
-    jar.set(PORTALS[portalOfRole(user.role)].cookie, token, sessionCookieOptions(expiresAt));
 
     const target = savedNext && savedNext.startsWith("/") && !savedNext.startsWith("//") && savedNext !== "/" ? savedNext : PORTAL_HOME[user.role];
-    return NextResponse.redirect(`${origin}${target}`);
+    const res = NextResponse.redirect(`${origin}${target}`);
+    res.cookies.delete("nw_g_state");
+    res.cookies.delete("nw_g_next");
+    res.cookies.delete("mh_cart");
+    res.cookies.set(PORTALS[portalOfRole(user.role)].cookie, token, sessionCookieOptions(expiresAt));
+    return res;
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Google sign-in failed";
-    return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(msg)}`);
+    return fail(e instanceof Error ? e.message : "Google sign-in failed");
   }
 }
