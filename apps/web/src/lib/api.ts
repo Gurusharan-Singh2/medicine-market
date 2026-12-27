@@ -51,6 +51,10 @@ interface Options<S extends ZodType | undefined> {
   body?: S;
   /** Skip the Origin check (only for server-to-server endpoints like signed webhooks). */
   csrfExempt?: boolean;
+  /** Optional Cache-Control header for public GET responses (default: "no-store"). */
+  cacheControl?: string;
+  /** Skip session DB lookup when true (for public endpoints that don't need `user`). */
+  public?: boolean;
 }
 
 type Ctx<S> = { req: Request; user: SessionUser | null; body: S extends ZodType ? z.infer<S> : undefined; ip: string; params: Record<string, string> };
@@ -74,7 +78,8 @@ export function route<S extends ZodType | undefined = undefined>(opts: Options<S
       const mutating = !["GET", "HEAD", "OPTIONS"].includes(req.method);
       if (mutating && !opts.csrfExempt && !sameOrigin(req)) throw new AppError(403, "csrf", "Request origin not allowed");
       const needsAuth = opts.auth || opts.roles || opts.permission;
-      const user = await currentUser(requestPortal(req, opts.roles));
+      const isPublicCached = !needsAuth && !mutating && Boolean(opts.cacheControl);
+      const user = isPublicCached || (opts.public && !needsAuth) ? null : await currentUser(requestPortal(req, opts.roles));
       userId = user?.id;
       if (needsAuth && !user) throw new AppError(401, "unauthorized", "Please log in");
       if (opts.roles && user && !opts.roles.includes(user.role)) throw new AppError(403, "forbidden", "You do not have access to this resource");
@@ -93,7 +98,7 @@ export function route<S extends ZodType | undefined = undefined>(opts: Options<S
         return result;
       }
       log(200);
-      return NextResponse.json(result ?? { ok: true }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(result ?? { ok: true }, { headers: { "Cache-Control": isPublicCached ? opts.cacheControl! : "no-store" } });
     } catch (e) {
       if (e instanceof AppError) {
         // For wrong input, the names of the fields help to find the cause; their values stay out.
