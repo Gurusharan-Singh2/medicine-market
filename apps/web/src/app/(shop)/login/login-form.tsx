@@ -6,7 +6,12 @@ import { PORTALS } from "@/lib/portals";
 import { BRAND } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+const extractOtp = (raw: string) => {
+  const m = raw.match(/\b(\d{6})\b/);
+  return m ? m[1]! : raw.replace(/\D/g, "").slice(0, 6);
+};
 
 export function LoginForm({ next, googleEnabled = false, showGoogle = true, initialError }: { next?: string; googleEnabled?: boolean; showGoogle?: boolean; initialError?: string }) {
   const router = useRouter();
@@ -15,6 +20,7 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
   const [err, setErr] = useState<string | null>(
     initialError === "google_not_configured"
       ? "Google Sign-In is not configured yet (add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in Vercel)."
@@ -23,6 +29,31 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
         : initialError || null,
   );
   const [busy, setBusy] = useState(false);
+  const verifyingRef = useRef(false);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+
+  // WebOTP API: auto-fills real SMS OTPs formatted with `@domain #123456` on supported mobile browsers.
+  useEffect(() => {
+    if (!sent || typeof window === "undefined" || !("OTPCredential" in window)) return;
+    const ac = new AbortController();
+    (navigator.credentials as { get: (opts: unknown) => Promise<{ code?: string } | null> })
+      .get({ otp: { transport: ["sms"] }, signal: ac.signal })
+      .then((cred) => {
+        const otp = cred?.code ? extractOtp(cred.code) : "";
+        if (otp.length === 6) {
+          setCode(otp);
+          void verifyCode(otp);
+        }
+      })
+      .catch(() => {});
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run only when OTP step opens
+  }, [sent]);
 
   async function run(fn: () => Promise<void>) {
     setErr(null);
@@ -35,44 +66,135 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
       setBusy(false);
     }
   }
+
   const done = async (r: { redirect: string }) => {
     await refresh();
     router.push(next ?? r.redirect);
     router.refresh();
   };
 
+  async function verifyCode(val: string) {
+    if (val.length !== 6 || verifyingRef.current) return;
+    verifyingRef.current = true;
+    await run(async () => {
+      await done(await api<{ redirect: string }>("/api/v1/auth/otp/verify", { body: { target, code: val } }));
+    });
+    verifyingRef.current = false;
+  }
+
+  async function sendOtp() {
+    await run(async () => {
+      const r = await api<{ devCode?: string }>("/api/v1/auth/otp/request", { body: { target } });
+      setSent(true);
+      setCode("");
+      setDevCode(r.devCode ?? null);
+      setResendIn(30);
+    });
+  }
+
+  async function pasteOtp() {
+    try {
+      const text = await navigator.clipboard.readText();
+      const otp = extractOtp(text);
+      if (otp.length === 6) {
+        setCode(otp);
+        void verifyCode(otp);
+      } else {
+        setErr("No 6-digit OTP found in clipboard.");
+      }
+    } catch {
+      setErr("Clipboard access blocked — long-press the box and tap Paste.");
+    }
+  }
+
+  function handleCodeChange(raw: string) {
+    const clean = extractOtp(raw);
+    setCode(clean);
+    if (clean.length === 6) {
+      void verifyCode(clean);
+    }
+  }
+
   return (
     <Card className="p-5">
       <h1 className="text-xl font-bold">Welcome to {BRAND}</h1>
       <p className="mt-1 text-sm text-ink-3">Sign in with a code. No password needed.</p>
       {err && <p className="mt-3 rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">{err}</p>}
-        <form
-          className="mt-4 space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              if (!sent) {
-                const r = await api<{ devCode?: string }>("/api/v1/auth/otp/request", { body: { target } });
-                setSent(true);
-                setDevCode(r.devCode ?? null);
-              } else {
-                await done(await api<{ redirect: string }>("/api/v1/auth/otp/verify", { body: { target, code } }));
-              }
-            });
-          }}
-        >
-          <Field label="Mobile number or email">
-            <Input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="10-digit mobile number" inputMode="tel" autoComplete="tel" disabled={sent} required />
+      <form
+        className="mt-4 space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!sent) void sendOtp();
+          else void verifyCode(code);
+        }}
+      >
+        <Field label="Mobile number or email">
+          <Input
+            name="tel"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            placeholder="10-digit mobile number"
+            inputMode="tel"
+            autoComplete="tel"
+            disabled={sent}
+            required
+          />
+        </Field>
+
+        {sent && (
+          <Field
+            label="Enter the 6-digit code"
+            hint={devCode ? `Testing mode — OTP not sent. Code: ${devCode}` : "Sent to your WhatsApp/phone/email. Valid for 5 minutes."}
+          >
+            <div className="flex gap-2">
+              <Input
+                id="otp-input"
+                name="otp"
+                value={code}
+                onChange={(e) => handleCodeChange(e.target.value)}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData("text");
+                  if (pasted) {
+                    e.preventDefault();
+                    handleCodeChange(pasted);
+                  }
+                }}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="• • • • • •"
+                className="text-center text-lg font-bold tracking-[0.45em]"
+                required
+                autoFocus
+              />
+              <Button type="button" variant="outline" onClick={() => void pasteOtp()} className="shrink-0">
+                Paste
+              </Button>
+            </div>
           </Field>
-          {sent && (
-            <Field label="Enter the 6-digit code" hint={devCode ? `Testing mode — OTP not sent. Code: ${devCode}` : "Sent to your phone/email. Valid for 5 minutes."}>
-              <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" required autoFocus />
-            </Field>
-          )}
-          <Button className="w-full" size="lg" loading={busy}>{sent ? "Verify & continue" : "Send code"}</Button>
-          {sent && <button type="button" className="w-full text-sm text-ink-3" onClick={() => { setSent(false); setCode(""); }}>Change number</button>}
-          <p className="text-xs text-ink-3">By continuing you agree to the Terms and Privacy Policy (drafts). We use your number only for login and order updates.</p>
-        </form>
+        )}
+
+        <Button className="w-full" size="lg" loading={busy}>{sent ? "Verify & continue" : "Send code"}</Button>
+
+        {sent && (
+          <div className="flex items-center justify-between text-xs text-ink-3">
+            <button type="button" className="hover:text-ink" onClick={() => { setSent(false); setCode(""); setErr(null); }}>
+              Change number
+            </button>
+            {resendIn > 0 ? (
+              <span>Resend in {resendIn}s</span>
+            ) : (
+              <button type="button" className="font-semibold text-brand-700" onClick={() => void sendOtp()} disabled={busy}>
+                Resend OTP
+              </button>
+            )}
+          </div>
+        )}
+
+        <p className="text-xs text-ink-3">By continuing you agree to the Terms and Privacy Policy (drafts). We use your number only for login and order updates.</p>
+      </form>
+
       {showGoogle && (
         <>
           <div className="my-4 flex items-center gap-3 text-xs text-ink-3">
@@ -95,6 +217,7 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
           {!googleEnabled && <p className="mt-1.5 text-center text-[11px] text-ink-3">Google Sign-In activates once OAuth keys are added in Vercel.</p>}
         </>
       )}
+
       <div className="mt-5 border-t border-line pt-4 text-sm text-ink-3">
         Do you work with us?
         <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 font-semibold text-brand-700">
