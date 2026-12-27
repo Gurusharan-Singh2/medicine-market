@@ -7,9 +7,9 @@ const isPaying = (path: string) => within(path, ["/checkout", "/pay"]);
 /** Cart, checkout and payment: on a phone these pages have their own bar at the bottom. */
 export const isOrdering = (path: string) => isPaying(path) || within(path, ["/cart"]);
 
-/** Leaves the website footer out while someone is paying, and on phones in the cart too. */
+/** The website footer: from tablets up only, and never while someone is paying. */
 export function FooterGate({ children }: { children: ReactNode }) {
   const path = usePathname();
   if (isPaying(path)) return null;
-  return <div className={isOrdering(path) ? "max-md:hidden" : undefined}>{children}</div>;
+  return <div className="max-md:hidden">{children}</div>;
 }

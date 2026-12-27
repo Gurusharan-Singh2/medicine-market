@@ -50,6 +50,13 @@
       "when": 1798345200000,
       "tag": "0006_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1798373000000,
+      "tag": "0007_device_push_tokens",
+      "breakpoints": true
     }
   ]
 }
