@@ -105,12 +105,31 @@ export async function hasDeviceToken(userId: number): Promise<boolean> {
   return !!row;
 }
 
-async function sendToTokenRows(rows: { id: number; token: string }[], message: { title: string; body: string; link: string }): Promise<{ sent: number; failed: number }> {
+export interface PushMessage {
+  title: string;
+  body: string;
+  link: string;
+  image?: string;
+}
+
+function absoluteImageUrl(raw?: string): string | undefined {
+  const v = raw?.trim();
+  if (!v) return undefined;
+  if (/^https:\/\//i.test(v)) return v;
+  if (v.startsWith("/") && !v.startsWith("//")) {
+    const base = (process.env.NEXT_PUBLIC_SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "https://medical-iota-ten.vercel.app")).replace(/\/+$/, "");
+    return `${base}${v}`;
+  }
+  return undefined;
+}
+
+async function sendToTokenRows(rows: { id: number; token: string }[], message: PushMessage): Promise<{ sent: number; failed: number }> {
   const creds = getCreds();
   if (!creds || !rows.length) return { sent: 0, failed: 0 };
 
   const bearer = await accessToken(creds);
   const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(creds.projectId)}/messages:send`;
+  const image = absoluteImageUrl(message.image);
   let sent = 0;
   let failed = 0;
 
@@ -122,8 +141,17 @@ async function sendToTokenRows(rows: { id: number; token: string }[], message: {
         body: JSON.stringify({
           message: {
             token: row.token,
-            notification: { title: message.title, body: message.body },
-            data: { link: message.link, title: message.title, body: message.body },
+            notification: {
+              title: message.title,
+              body: message.body,
+              ...(image ? { image } : {}),
+            },
+            data: {
+              link: message.link,
+              title: message.title,
+              body: message.body,
+              ...(image ? { image } : {}),
+            },
             android: {
               priority: "HIGH",
               notification: {
@@ -132,6 +160,7 @@ async function sendToTokenRows(rows: { id: number; token: string }[], message: {
                 default_sound: true,
                 default_vibrate_timings: true,
                 notification_priority: "PRIORITY_HIGH",
+                ...(image ? { image } : {}),
               },
             },
           },
@@ -157,18 +186,18 @@ async function sendToTokenRows(rows: { id: number; token: string }[], message: {
 }
 
 /** Sends a high-priority heads-up & lock-screen notification to every registered app device for the user. */
-export async function sendFcm(userId: number, message: { title: string; body: string; link: string }): Promise<{ sent: number; failed: number }> {
+export async function sendFcm(userId: number, message: PushMessage): Promise<{ sent: number; failed: number }> {
   const rows = await db.select({ id: devicePushTokens.id, token: devicePushTokens.token }).from(devicePushTokens).where(eq(devicePushTokens.userId, userId)).catch(() => []);
   return sendToTokenRows(rows, message);
 }
 
 /** Sends directly to one FCM token (used for guest welcome push before sign-in). */
-export async function sendFcmToToken(token: string, message: { title: string; body: string; link: string }): Promise<{ sent: number; failed: number }> {
+export async function sendFcmToToken(token: string, message: PushMessage): Promise<{ sent: number; failed: number }> {
   return sendToTokenRows([{ id: 0, token: token.trim() }], message);
 }
 
 /** Sends to all registered app devices (both signed-in and guest installs). */
-export async function sendFcmToAll(message: { title: string; body: string; link: string }, limit = 500): Promise<{ sent: number; failed: number; targeted: number }> {
+export async function sendFcmToAll(message: PushMessage, limit = 500): Promise<{ sent: number; failed: number; targeted: number }> {
   const rows = await db.select({ id: devicePushTokens.id, token: devicePushTokens.token }).from(devicePushTokens).limit(limit).catch(() => []);
   const res = await sendToTokenRows(rows, message);
   return { ...res, targeted: rows.length };

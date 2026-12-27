@@ -18,6 +18,13 @@ const sendSchema = z.object({
     .optional()
     .default("/")
     .refine((v) => !v || (v.startsWith("/") && !v.startsWith("//")), "Link must start with /"),
+  image: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .default("")
+    .refine((v) => !v || /^https:\/\//i.test(v) || (v.startsWith("/") && !v.startsWith("//")), "Image must be an https:// URL or uploaded path"),
   audience: z.enum(AUDIENCES),
   target: z.string().trim().max(160).optional(),
 });
@@ -59,6 +66,7 @@ export const GET = route({ roles: ["admin"], permission: "settings.manage" }, as
 
 export const POST = route({ roles: ["admin"], permission: "settings.manage", body: sendSchema }, async ({ user, body, ip }) => {
   const link = body.link || "/";
+  const image = body.image || undefined;
   let targeted = 0;
   let reached = 0;
   let failed = 0;
@@ -73,7 +81,7 @@ export const POST = route({ roles: ["admin"], permission: "settings.manage", bod
     }
 
     if (fcmReady() && appRows.length) {
-      const fcmRes = await sendFcmToAll({ title: body.title, body: body.body, link });
+      const fcmRes = await sendFcmToAll({ title: body.title, body: body.body, link, image });
       targeted += fcmRes.targeted;
       reached += fcmRes.sent;
       failed += fcmRes.failed;
@@ -97,7 +105,7 @@ export const POST = route({ roles: ["admin"], permission: "settings.manage", bod
           if (webUserSet.has(uid) && pushReady()) {
             targeted++;
             try {
-              await sendPush(uid, { title: body.title, body: body.body, link });
+              await sendPush(uid, { title: body.title, body: body.body, link, image });
               reached++;
             } catch {
               failed++;
@@ -162,7 +170,7 @@ export const POST = route({ roles: ["admin"], permission: "settings.manage", bod
               link,
               status: "sent",
             });
-            await sendPush(uid, { title: body.title, body: body.body, link });
+            await sendPush(uid, { title: body.title, body: body.body, link, image });
             reached++;
           } catch {
             failed++;
@@ -177,7 +185,7 @@ export const POST = route({ roles: ["admin"], permission: "settings.manage", bod
     "notification.broadcast",
     "notification",
     body.audience,
-    { title: body.title, audience: body.audience, targeted, reached, failed, link },
+    { title: body.title, audience: body.audience, targeted, reached, failed, link, hasImage: !!image },
     ip,
   );
 

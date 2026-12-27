@@ -1,6 +1,7 @@
 "use client";
 import { api } from "@/components/client/fetcher";
 import { useToast } from "@/components/client/toast";
+import { ImageField } from "@/components/portal/image-field";
 import { Badge, Button, Card, Field, Input, Select, Stat, Table, Td, Textarea } from "@/components/ui";
 import { Bell, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -41,6 +42,7 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [link, setLink] = useState("/");
+  const [image, setImage] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +66,7 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
           title: title.trim(),
           body: body.trim(),
           link: link.trim() || "/",
+          image: image.trim() || undefined,
           audience,
           target: audience === "user" ? target.trim() : undefined,
         },
@@ -73,6 +76,7 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
       toast(msg);
       setTitle("");
       setBody("");
+      setImage("");
       const fresh = await api<PushStats>("/api/v1/admin/notifications", { method: "GET" }).catch(() => null);
       if (fresh) setStats(fresh);
       router.refresh();
@@ -155,6 +159,21 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
               <Input value={link} onChange={(e) => setLink(e.target.value)} maxLength={200} placeholder="/" />
             </Field>
 
+            <div className="space-y-2 rounded-xl border border-line bg-bg-2/40 p-3">
+              <ImageField
+                label="Banner image (optional — shows large on Android & Chrome)"
+                value={image}
+                onChange={setImage}
+                hint="Best size: 1024 × 512 px (2:1 landscape), under 1 MB. Auto-converted to WebP."
+              />
+              <Input
+                value={image}
+                onChange={(e) => setImage(e.target.value)}
+                maxLength={500}
+                placeholder="Or paste an https:// banner image URL..."
+              />
+            </div>
+
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Button type="submit" loading={busy} className="gap-2">
                 <Send className="size-4" /> Send notification
@@ -190,6 +209,12 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
               <div className="mt-0.5 text-xs leading-relaxed text-ink-2">
                 {body.trim() || "Order before 8 PM for express delivery from a pharmacy near you."}
               </div>
+              {image.trim() && (
+                <div className="mt-2 overflow-hidden rounded-xl border border-line bg-bg-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- live preview of banner URL */}
+                  <img src={image.trim()} alt="" className="aspect-[2/1] w-full object-cover" />
+                </div>
+              )}
               {link.trim() && (
                 <div className="mt-1.5 truncate text-[10px] text-ink-3">Opens: {link.trim()}</div>
               )}
