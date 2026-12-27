@@ -2,7 +2,7 @@
 import { api } from "@/components/client/fetcher";
 import { Button } from "@/components/ui";
 import { useCart } from "@/components/client/cart-context";
-import { cn } from "@/lib/utils";
+import { BRAND, cn } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -10,6 +10,12 @@ import { useEffect, useRef, useState } from "react";
 const extractOtp = (raw: string) => {
   const m = raw.match(/\b(\d{6})\b/);
   return m ? m[1]! : raw.replace(/\D/g, "").slice(0, 6);
+};
+
+/** The 10 digits of an Indian mobile number, also when it is pasted or filled in as +91…, 0091… or 0…. */
+const mobileDigits = (raw: string) => {
+  const d = raw.replace(/\D/g, "").replace(/^0+/, "");
+  return (/^\s*\+\s*91/.test(raw) || d.length > 11 ? d.replace(/^91/, "") : d).slice(0, 10);
 };
 
 export function LoginForm({ next, googleEnabled = false, showGoogle = true, initialError }: { next?: string; googleEnabled?: boolean; showGoogle?: boolean; initialError?: string }) {
@@ -91,6 +97,11 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
   }
 
   async function sendOtp() {
+    if (!byEmail && !/^[6-9]\d{9}$/.test(target)) {
+      setErr("Enter a valid 10-digit mobile number");
+      document.getElementById("login-target")?.focus();
+      return;
+    }
     await run(async () => {
       const r = await api<{ devCode?: string }>("/api/v1/auth/otp/request", { body: { target } });
       setSent(true);
@@ -131,20 +142,19 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
     }
   }
 
-  const digits = /^[\d\s-]*$/.test(target);
-  const shown = byEmail ? target : digits ? `+91 ${target.replace(/\D/g, "").replace(/^(\d{5})(\d{5})$/, "$1 $2")}` : target;
+  const shown = byEmail ? target : `+91 ${target.replace(/^(\d{5})(\d{5})$/, "$1 $2")}`;
   const switchTo = (email: boolean) => { setByEmail(email); setTarget(""); setSent(false); setCode(""); setErr(null); };
-  const link = "font-semibold text-brand-700 underline-offset-2 hover:underline";
+  const link = "font-semibold text-brand-700 underline underline-offset-[3px] hover:no-underline";
 
   return (
-    <div>
-      <h1 className="text-balance text-2xl font-extrabold leading-[1.120] tracking-tight md:text-[31px]">{sent ? "Type the 6\u2011digit code" : "Medicines are one code away"}</h1>
-      <p className="mt-2 text-[15px] text-ink-2 md:text-base">
-        {sent ? <>Sent to <span className="break-all font-semibold text-ink">{shown}</span> <button type="button" className={cn(link, "ml-1")} onClick={() => { setSent(false); setCode(""); setErr(null); }}>Change</button></> : "Sign in with a code, no password."}
+    <div data-step={sent ? "code" : "number"}>
+      <h1 className="text-balance text-[28px] font-extrabold leading-[1.120] tracking-tight md:text-center md:text-[40px]">{sent ? "Enter the 6\u2011digit code" : `Welcome to ${BRAND}`}</h1>
+      <p className="mt-1.5 text-base text-ink-2 md:text-center md:text-lg">
+        {sent ? <>Sent to <span className="break-all font-semibold text-ink">{shown}</span> <button type="button" className={cn(link, "ml-1")} onClick={() => { setSent(false); setCode(""); setErr(null); }}>Change</button></> : "Sign in with a one-time code."}
       </p>
       {err && <p className="mt-3 rounded-xl bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">{err}</p>}
       <form
-        className="mt-5"
+        className="mt-5 md:mt-[clamp(20px,4dvh,40px)]"
         onSubmit={(e) => {
           e.preventDefault();
           if (!sent) void sendOtp();
@@ -153,22 +163,22 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
       >
         {!sent ? (
           <>
-            <div className="mb-2 flex items-center justify-between gap-3 text-sm md:text-[15px]">
-              <label htmlFor="login-target" className="font-semibold">{byEmail ? "Email" : "Mobile number"}</label>
+            <div className="mb-2 flex items-center justify-between gap-3 text-[15px] md:text-base">
+              <label htmlFor="login-target" className="font-bold">{byEmail ? "Email" : "Mobile number"}</label>
               <button type="button" className={cn(link, "-my-2 py-2")} onClick={() => switchTo(!byEmail)}>{byEmail ? "Use mobile number" : "Use email"}</button>
             </div>
-            <div className="flex h-14 items-center rounded-2xl border-[1.5px] border-[#cfd8d3] bg-white px-4 focus-within:border-brand-600 focus-within:ring-4 focus-within:ring-brand-600/15">
-              {!byEmail && digits && <span className="mr-3 border-r-[1.5px] border-line pr-3 font-semibold" aria-hidden>+91</span>}
+            <div className="flex h-14 items-center rounded-xl border-[1.5px] border-brand-700 bg-white px-4 focus-within:border-brand-600 focus-within:ring-4 focus-within:ring-brand-600/15">
+              {!byEmail && <span className="mr-4 border-r-[1.5px] border-[#b9c5c1] pr-4 text-[17px] font-bold" aria-hidden>+91</span>}
               <input
                 key={byEmail ? "email" : "tel"}
                 id="login-target"
                 name={byEmail ? "email" : "tel"}
-                type={byEmail ? "email" : "text"}
+                type={byEmail ? "email" : "tel"}
                 value={target}
-                onChange={(e) => setTarget(e.target.value)}
-                placeholder={byEmail ? "you@example.com" : "10-digit number"}
-                inputMode={byEmail ? "email" : "tel"}
-                autoComplete={byEmail ? "email" : "tel"}
+                onChange={(e) => { setTarget(byEmail ? e.target.value : mobileDigits(e.target.value)); setErr(null); }}
+                placeholder={byEmail ? "you@example.com" : "Enter mobile number"}
+                inputMode={byEmail ? "email" : "numeric"}
+                autoComplete={byEmail ? "email" : "tel-national"}
                 className="login-field h-full min-w-0 flex-1 bg-transparent text-[17px] outline-none placeholder:text-ink-3"
                 required
               />
@@ -180,7 +190,7 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
             <div className="group relative">
               <div className="flex gap-1.5 md:gap-2.5" aria-hidden>
                 {Array.from({ length: 6 }, (_, i) => (
-                  <span key={i} className={cn("grid h-14 min-w-0 flex-1 place-items-center rounded-2xl border-2 border-[#cfd8d3] bg-white text-2xl font-bold md:h-[62px]", i === Math.min(code.length, 5) && "group-focus-within:border-brand-600 group-focus-within:ring-4 group-focus-within:ring-brand-600/15")}>
+                  <span key={i} className={cn("grid h-14 min-w-0 flex-1 place-items-center rounded-xl border-2 border-[#b9c5c1] bg-white text-2xl font-bold md:h-[62px]", i === Math.min(code.length, 5) && "group-focus-within:border-brand-600 group-focus-within:ring-4 group-focus-within:ring-brand-600/15")}>
                     {code[i] ?? (i === code.length && <i className="login-caret hidden h-6 w-0.5 bg-brand-600 group-focus-within:block" />)}
                   </span>
                 ))}
@@ -210,7 +220,7 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
           </>
         )}
 
-        <Button className={cn("h-14! w-full rounded-2xl! text-[17px]!", sent ? "mt-2" : "mt-3.5")} size="lg" loading={busy}>{sent ? "Sign in" : "Send code"}</Button>
+        <Button className={cn("h-14! w-full rounded-xl! text-lg! font-bold!", sent ? "mt-2" : "mt-5")} size="lg" loading={busy}>{sent ? "Sign in" : "Send code"}</Button>
 
         {sent ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 text-sm text-ink-2">
@@ -222,9 +232,9 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
 
       {!sent && showGoogle && (
         <>
-          <div className="my-3.5 flex items-center gap-3.5 text-sm text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</div>
-          <a href={`/api/v1/auth/google?next=${encodeURIComponent(next ?? "/")}`} className="flex h-[52px] w-full items-center justify-center gap-3 rounded-2xl border-[1.5px] border-line bg-white font-semibold text-ink hover:bg-bg-2">
-            <svg className="size-5" viewBox="0 0 24 24" aria-hidden>
+          <div className="my-4 flex items-center gap-4 text-base md:my-[clamp(16px,3dvh,28px)] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</div>
+          <a href={`/api/v1/auth/google?next=${encodeURIComponent(next ?? "/")}`} className="flex h-14 w-full items-center justify-center gap-3 rounded-xl border-[1.5px] border-brand-700 bg-white text-[17px] font-bold text-ink hover:bg-brand-50">
+            <svg className="size-6" viewBox="0 0 24 24" aria-hidden>
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
               <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
               <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
@@ -236,7 +246,7 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
         </>
       )}
 
-      {!sent && <p className="mt-3.5 text-xs leading-relaxed text-ink-3">By continuing you agree to the <Link href="/legal/terms" className="underline underline-offset-2">Terms</Link> and <Link href="/legal/privacy-policy" className="underline underline-offset-2">Privacy Policy</Link> (drafts). We use your number only for login and order updates.</p>}
+      {!sent && <p className="mt-4 text-balance text-center text-sm leading-relaxed text-ink-2">By continuing, you agree to our <Link href="/legal/terms" className={link}>Terms</Link> and <Link href="/legal/privacy-policy" className={link}>Privacy Policy</Link>.</p>}
     </div>
   );
 }
