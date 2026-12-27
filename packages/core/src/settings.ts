@@ -68,7 +68,7 @@ export interface AppSettings {
   /** OTP delivery mode (Testing = no SMS sent, returns code; Live = sends real random 6-digit OTP). */
   otp: {
     mode: "test" | "live";
-    provider: "fast2sms" | "msg91" | "whatsapp";
+    provider: "fast2sms" | "msg91" | "whatsapp" | "openwa";
   };
   /** Mobile app branding: animated splash screen & pre-bundled Android launcher icon preset. */
   app: {

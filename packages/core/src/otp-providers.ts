@@ -1,11 +1,12 @@
 /** OTP delivery providers: Fast2SMS (DLT), MSG91, official WhatsApp Cloud API, and SMTP email. */
 import nodemailer from "nodemailer";
 
-export type OtpProvider = "fast2sms" | "msg91" | "whatsapp";
+export type OtpProvider = "fast2sms" | "msg91" | "whatsapp" | "openwa";
 
 export const fast2smsReady = () => !!(process.env.FAST2SMS_API_KEY && process.env.FAST2SMS_SENDER_ID && (process.env.FAST2SMS_MESSAGE_ID || process.env.FAST2SMS_DLT_TEMPLATE_ID));
 export const msg91Ready = () => !!(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID);
 export const whatsappOtpReady = () => !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID && process.env.WHATSAPP_OTP_TEMPLATE);
+export const openwaReady = () => !!(process.env.OPENWA_URL && process.env.OPENWA_API_KEY && process.env.OPENWA_SESSION);
 export const smtpReady = () => !!process.env.SMTP_HOST;
 export const googleAuthReady = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
@@ -13,9 +14,31 @@ export const otpProviderStatus = () => ({
   fast2sms: fast2smsReady(),
   msg91: msg91Ready(),
   whatsapp: whatsappOtpReady(),
+  openwa: openwaReady(),
   email: smtpReady(),
   google: googleAuthReady(),
 });
+
+export async function sendOpenWaText(phone: string, text: string): Promise<void> {
+  if (!openwaReady()) throw new Error("OpenWA is not configured (set OPENWA_URL, OPENWA_API_KEY, OPENWA_SESSION in Vercel)");
+  const base = process.env.OPENWA_URL!.replace(/\/+$/, "");
+  const session = encodeURIComponent(process.env.OPENWA_SESSION!);
+  const res = await fetch(`${base}/api/sessions/${session}/messages/send-text`, {
+    method: "POST",
+    headers: {
+      "X-API-Key": process.env.OPENWA_API_KEY!,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      chatId: `91${phone}@c.us`,
+      text,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`OpenWA ${res.status}${body ? `: ${body.slice(0, 140)}` : ""}`);
+  }
+}
 
 export async function sendFast2SmsDlt(phone: string, variablesValues: string): Promise<void> {
   const messageId = process.env.FAST2SMS_MESSAGE_ID || process.env.FAST2SMS_DLT_TEMPLATE_ID;
@@ -42,6 +65,11 @@ export async function sendFast2SmsDlt(phone: string, variablesValues: string): P
 
 export async function sendOtpSmsOrWhatsapp(phone: string, code: string, provider: OtpProvider): Promise<void> {
   const brand = process.env.NEXT_PUBLIC_BRAND_NAME ?? "Nearwell";
+  if (provider === "openwa") {
+    const body = `Your ${brand} login OTP is *${code}*.\nIt expires in 5 minutes. Do not share this code.`;
+    await sendOpenWaText(phone, body);
+    return;
+  }
   if (provider === "fast2sms") {
     if (!fast2smsReady()) throw new Error("Fast2SMS DLT is not configured (set FAST2SMS_API_KEY, FAST2SMS_SENDER_ID, FAST2SMS_MESSAGE_ID in Vercel)");
     await sendFast2SmsDlt(phone, code);

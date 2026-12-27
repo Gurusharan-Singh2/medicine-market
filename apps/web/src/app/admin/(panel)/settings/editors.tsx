@@ -50,7 +50,7 @@ export function OtpSettingsEditor({
   status,
 }: {
   value: AppSettings["otp"];
-  status: { fast2sms: boolean; msg91: boolean; whatsapp: boolean; email: boolean; google: boolean };
+  status: { fast2sms: boolean; msg91: boolean; whatsapp: boolean; openwa: boolean; email: boolean; google: boolean };
 }) {
   const { save, busy } = useAdminSave();
   const [cfg, setCfg] = useState(value);
@@ -64,6 +64,7 @@ export function OtpSettingsEditor({
         </div>
         <div className="flex flex-wrap gap-1.5">
           <Badge tone={status.fast2sms ? "green" : "red"}>Fast2SMS DLT: {status.fast2sms ? "Ready" : "Missing keys"}</Badge>
+          <Badge tone={status.openwa ? "green" : "gray"}>OpenWA: {status.openwa ? "Ready" : "Not set"}</Badge>
           <Badge tone={status.whatsapp ? "green" : "gray"}>WhatsApp OTP: {status.whatsapp ? "Ready" : "Not set"}</Badge>
           <Badge tone={status.msg91 ? "green" : "gray"}>MSG91: {status.msg91 ? "Ready" : "Not set"}</Badge>
           <Badge tone={status.google ? "green" : "gray"}>Google Auth: {status.google ? "Ready" : "Not set"}</Badge>
@@ -95,6 +96,7 @@ export function OtpSettingsEditor({
 
         <Field label="SMS / WhatsApp Provider" hint="WhatsApp Cloud API option is preserved alongside Fast2SMS DLT & MSG91.">
           <Select value={cfg.provider} onChange={(e) => setCfg({ ...cfg, provider: e.target.value as AppSettings["otp"]["provider"] })}>
+            <option value="openwa">OpenWA (WhatsApp on Render — testing/spare SIM)</option>
             <option value="fast2sms">Fast2SMS SMS (DLT — ₹0.25/SMS)</option>
             <option value="whatsapp">WhatsApp Cloud API (Official Auth Template)</option>
             <option value="msg91">MSG91 SMS</option>
