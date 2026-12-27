@@ -80,6 +80,10 @@ export interface AppSettings {
     splashLogoUrl: string;
     splashLottieUrl: string;
     splashTagline: string;
+    minVersionCode?: number;
+    latestVersionCode?: number;
+    updateUrl?: string;
+    updateMessage?: string;
   };
 }
 
@@ -139,6 +143,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     splashLogoUrl: "",
     splashLottieUrl: "",
     splashTagline: "Medicines, lab tests & doctors near you",
+    minVersionCode: 0,
+    latestVersionCode: 0,
+    updateUrl: "",
+    updateMessage: "A new version of Nearwell is available with improvements and bug fixes.",
   },
 };
 

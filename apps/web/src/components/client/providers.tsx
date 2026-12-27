@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, type ReactNode } from "react";
+import { AppUpdateGate } from "./app-update-gate";
 import { CartProvider } from "./cart-context";
 import { NativePushBridge } from "./native-push";
 import { ToastProvider } from "./toast";
@@ -44,6 +45,7 @@ export function Providers({ children, cart = true, toastTop }: { children: React
   useNativeSafeArea();
   return (
     <ToastProvider top={toastTop}>
+      <AppUpdateGate />
       <NativePushBridge />
       <NetworkBanner />
       {cart ? <CartProvider>{children}</CartProvider> : children}

@@ -94,9 +94,17 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
 
   async function pasteOtp() {
     try {
-      const text = await navigator.clipboard.readText();
+      const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { Clipboard?: { read: () => Promise<{ value?: string }> } } } }).Capacitor;
+      let text = "";
+      if (cap?.isNativePlatform?.() && cap.Plugins?.Clipboard?.read) {
+        const res = await cap.Plugins.Clipboard.read();
+        text = res?.value ?? "";
+      } else {
+        text = await navigator.clipboard.readText();
+      }
       const otp = extractOtp(text);
       if (otp.length === 6) {
+        setErr(null);
         setCode(otp);
         void verifyCode(otp);
       } else {

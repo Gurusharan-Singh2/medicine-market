@@ -19,10 +19,14 @@ export async function GET() {
       splashLogoUrl: app.splashLogoUrl || images["app:splash"] || images["brand:logo"] || "",
       splashLottieUrl: app.splashLottieUrl || "",
       splashTagline: app.splashTagline || brand.tagline || "",
+      minVersionCode: Number(app.minVersionCode ?? 0),
+      latestVersionCode: Number(app.latestVersionCode ?? 0),
+      updateUrl: app.updateUrl || "",
+      updateMessage: app.updateMessage || "A new version is available with improvements and bug fixes.",
     },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=120, stale-while-revalidate=600",
+        "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
       },
     },
   );

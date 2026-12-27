@@ -19,6 +19,10 @@ const schema = z.object({
   splashLogoUrl: optUrl,
   splashLottieUrl: optUrl,
   splashTagline: z.string().max(120),
+  minVersionCode: z.coerce.number().int().min(0).max(999999).optional().default(0),
+  latestVersionCode: z.coerce.number().int().min(0).max(999999).optional().default(0),
+  updateUrl: optUrl,
+  updateMessage: z.string().max(300).optional().default(""),
 });
 
 export const GET = route({ roles: ["admin"], permission: "settings.manage" }, async () => {
