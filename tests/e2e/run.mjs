@@ -173,10 +173,35 @@ async function main() {
   ok(a2.status === 200 && a2.json.redirect === "/admin", "admin logged in with TOTP");
   const sim = await admin.req("/api/v1/admin/actions", { body: { action: "payout.simulate", ruleId: 1, pickupKm: 1.5, dropKm: 3.5, orderValue: 800, at: "2026-12-23T08:30:00Z" } });
   ok(sim.status === 200 && sim.json.earnings === "56.00", `payout simulator: ₹20 + 4km×₹7 + 1%×₹800 = ₹${sim.json.earnings}`);
+
+  // ---------- uploads by section ----------
+  const tag = Date.now().toString(36);
+  const item = (over) => ({ name: `Test Basmati Rice ${tag}`, category: "Test Staples", price: "120", ...over });
+  const grocery = await admin.req("/api/v1/admin/catalogue/import", { body: { sectionId: 2, addStock: true, defaultStock: 5, rows: [item()] } });
+  ok(grocery.status === 200 && grocery.json.imported === 1, "admin uploads an item to Grocery");
+  const seen = await cust.req(`/api/v1/products?q=${encodeURIComponent(`Test Basmati Rice ${tag}`)}`);
+  ok(!seen.json.items.some((p) => p.name.includes(tag)), "the grocery item is not in the shop");
+  const same = await admin.req("/api/v1/admin/catalogue/import", { body: { rows: [item({ category: "Fever" })] } });
+  ok(same.json.imported === 0 && same.json.errors?.length === 1, "the same item can't be taken over by Medicine (the default section)");
+  const store = { business_name: `Test Store ${tag}`, owner_name: "Test Owner", phone: `9${String(Date.now()).slice(-9)}`, email: `store-${tag}@example.com`, address: "1 Test Road", lat: "26.852", lng: "80.947" };
+  const noLicence = await admin.req("/api/v1/admin/vendors/import", { body: { sectionId: 1, rows: [store] } });
+  ok(noLicence.json.added?.length === 0 && /licence/.test(noLicence.json.errors[0].message), "a pharmacy without a drug licence is refused");
+  const stores = await admin.req("/api/v1/admin/vendors/import", { body: { sectionId: 2, rows: [store, store] } });
+  ok(stores.json.added?.length === 1 && /already exists/.test(stores.json.errors[0].message), "a grocery store is added once");
+  const owner = new Client();
+  const signIn = await owner.req("/api/v1/auth/login", { body: { email: store.email, password: stores.json.added?.[0]?.password, portal: "vendor" } });
+  ok(signIn.status === 200, "the store signs in with its new password");
+  const stock = await owner.req("/api/v1/vendor/inventory");
+  ok(stock.status === 200 && stock.json.items?.every((x) => !/paracetamol/i.test(x.name)), "it sees grocery items only");
+  const foreign = await owner.req("/api/v1/vendor/inventory", { method: "PUT", body: { productId: picks[0].id, price: 1, stock: 1 } });
+  ok(foreign.status === 400, "it can't stock a medicine");
+
   const support = new Client();
   await support.req("/api/v1/auth/login", { body: { email: "support@medical.local", password: "Support@123" } });
   const sp = await support.req("/api/v1/admin/actions", { body: { action: "payout.create", name: "x", basePay: 1, includedKm: 1, perKm: 1, orderValuePct: 0, minPayout: 1, peakMultiplier: 1, weekendBonus: 0, weatherBonus: 0, waitingFreeMins: 0, waitingPerMin: 0, cancellationComp: 0, returnComp: 0 } });
   ok(sp.status === 403, "support staff cannot change payout rules (permission-based)");
+  const sv = await support.req("/api/v1/admin/vendors/import", { body: { sectionId: 2, rows: [store] } });
+  ok(sv.status === 403, "support staff cannot upload stores");
 
   const pages = ["/", "/medicines", "/lab-tests", "/doctors", "/wellness", "/sitemap.xml", "/robots.txt", "/manifest.webmanifest"];
   for (const p of pages) {

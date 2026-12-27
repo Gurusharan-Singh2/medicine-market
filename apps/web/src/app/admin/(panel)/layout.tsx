@@ -18,7 +18,7 @@ const NAV: { title?: string; items: (NavItem & { perm?: Permission })[] }[] = [
     { href: "/admin/operations", label: "Surge & orders", icon: "Zap", perm: "orders.manage" },
   ] },
   { title: "Partners", items: [
-    { href: "/admin/vendors", label: "Pharmacies", icon: "Store", perm: "vendors.verify" },
+    { href: "/admin/vendors", label: "Stores", icon: "Store", perm: "vendors.verify" },
     { href: "/admin/partners", label: "Delivery partners", icon: "Bike", perm: "partners.verify" },
     { href: "/admin/labs-doctors", label: "Labs & doctors", icon: "Stethoscope", perm: "labs.verify" },
     { href: "/admin/areas", label: "Delivery areas", icon: "MapPin", perm: "settings.manage" },

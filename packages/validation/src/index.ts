@@ -227,6 +227,8 @@ export const categorySchema = z.object({
   color: hex,
   sortOrder: z.number().int().min(0).max(9999),
   parentId: id.nullable(),
+  /** Only for a new category; it never moves to another section. */
+  sectionId: id.optional(),
   image: imagePath,
 });
 

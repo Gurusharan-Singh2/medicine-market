@@ -1,4 +1,4 @@
-import { brands, categories, compositions, db, inventoryBatches, manufacturers, orderItems, orders, products, vendorInventory } from "@medical/database";
+import { brands, categories, compositions, db, inventoryBatches, manufacturers, orderItems, orders, products, vendorInventory, SHOP_SECTION } from "@medical/database";
 import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { cached, memoize } from "./redis";
 import { isMongoConfigured, mongoListProducts, mongoSuggestMatches } from "./mongo";
@@ -21,8 +21,11 @@ export interface ProductCard {
   categorySlug: string;
 }
 
+/** What the customer site sells: medicines on sale. Items of other sections stay out until those have pages of their own. */
+export const inShop = and(eq(products.active, true), eq(products.restricted, false), eq(products.sectionId, SHOP_SECTION))!;
+
 export async function listCategories() {
-  return cached("categories:v2", 300, () => db.select().from(categories).orderBy(asc(categories.sortOrder), asc(categories.name)));
+  return cached("categories:v3", 300, () => db.select().from(categories).where(eq(categories.sectionId, SHOP_SECTION)).orderBy(asc(categories.sortOrder), asc(categories.name)));
 }
 
 /** Categories to show to customers: those with at least one product on sale, in the category itself or in a sub-category. */
@@ -30,7 +33,7 @@ export async function shopCategories() {
   return cached("categories:shop", 60, async () => {
     const [all, used] = await Promise.all([
       listCategories(),
-      db.selectDistinct({ id: products.categoryId }).from(products).where(and(eq(products.active, true), eq(products.restricted, false))),
+      db.selectDistinct({ id: products.categoryId }).from(products).where(inShop),
     ]);
     const has = new Set(used.map((u) => u.id));
     return all.filter((c) => has.has(c.id) || all.some((s) => s.parentId === c.id && has.has(s.id)));
@@ -39,6 +42,8 @@ export async function shopCategories() {
 
 /** Sellable stock = stock - reserved, only counting inventory with at least one unexpired batch. */
 const sellable = sql`(${vendorInventory.stock} - ${vendorInventory.reserved})`;
+/** Stock of the shop's own stores only. */
+const inShopStore = sql`${vendorInventory.vendorId} IN (SELECT v.id FROM vendors v WHERE v.section_id = ${SHOP_SECTION})`;
 const hasValidBatch = sql`EXISTS (SELECT 1 FROM ${inventoryBatches} b WHERE b.inventory_id = ${vendorInventory.id} AND b.expiry > CURRENT_DATE AND b.qty > 0)`;
 
 /** Lowest available price per product among the given vendors (or all vendors when none provided). */
@@ -48,7 +53,7 @@ export async function availability(productIds: number[], vendorIds?: number[]) {
   const rows = await db
     .select({ productId: vendorInventory.productId, price: sql<string>`MIN(${vendorInventory.price})`, stock: sql<number>`SUM(${sellable})` })
     .from(vendorInventory)
-    .where(and(inArray(vendorInventory.productId, productIds), eq(vendorInventory.active, true), sql`${sellable} > 0`, hasValidBatch, vendorIds ? inArray(vendorInventory.vendorId, vendorIds) : undefined))
+    .where(and(inArray(vendorInventory.productId, productIds), eq(vendorInventory.active, true), sql`${sellable} > 0`, hasValidBatch, inShopStore, vendorIds ? inArray(vendorInventory.vendorId, vendorIds) : undefined))
     .groupBy(vendorInventory.productId);
   for (const r of rows) out.set(r.productId, { price: String(r.price), stock: Number(r.stock) });
   return out;
@@ -58,7 +63,7 @@ export async function availability(productIds: number[], vendorIds?: number[]) {
 function bestPrice(vendorIds?: number[]) {
   if (vendorIds && !vendorIds.length) return sql`NULL`;
   const near = vendorIds ? sql` AND vi.vendor_id IN (${sql.join(vendorIds.map((id) => sql`${id}`), sql`, `)})` : sql``;
-  return sql`(SELECT MIN(vi.price) FROM vendor_inventory vi WHERE vi.product_id = products.id AND vi.active = 1 AND vi.stock - vi.reserved > 0 AND EXISTS (SELECT 1 FROM inventory_batches b WHERE b.inventory_id = vi.id AND b.expiry > CURRENT_DATE AND b.qty > 0)${near})`;
+  return sql`(SELECT MIN(vi.price) FROM vendor_inventory vi WHERE vi.product_id = products.id AND vi.vendor_id IN (SELECT v.id FROM vendors v WHERE v.section_id = ${SHOP_SECTION}) AND vi.active = 1 AND vi.stock - vi.reserved > 0 AND EXISTS (SELECT 1 FROM inventory_batches b WHERE b.inventory_id = vi.id AND b.expiry > CURRENT_DATE AND b.qty > 0)${near})`;
 }
 
 export interface ProductQuery {
@@ -159,7 +164,7 @@ async function listProductsUncached(qy: ProductQuery) {
       logger.warn({ err: e instanceof Error ? e.message : String(e) }, "[mongo] listProducts failed, falling back to MySQL");
     }
   }
-  const conds: (SQL | undefined)[] = [eq(products.active, true), eq(products.restricted, false)];
+  const conds: (SQL | undefined)[] = [inShop];
   if (qy.ids) conds.push(inArray(products.id, qy.ids.length ? qy.ids : [0]));
   if (qy.q) {
     // Every word must match the name, composition, brand, dosage form or category (incl. parent category).
@@ -287,11 +292,11 @@ async function searchSuggestionsUncached(q: string, limit = 7): Promise<SearchSu
           .select({ name: compositions.name, form: products.form, n: sql<number>`COUNT(*)` })
           .from(products)
           .innerJoin(compositions, eq(compositions.id, products.compositionId))
-          .where(and(eq(products.active, true), eq(products.restricted, false), like(compositions.name, term)))
+          .where(and(inShop, like(compositions.name, term)))
           .groupBy(compositions.name, products.form)
           .orderBy(desc(sql`COUNT(*)`))
           .limit(4),
-    mSugg ? Promise.resolve(mSugg.brands.map((name) => ({ name }))) : db.select({ name: brands.name }).from(brands).where(like(brands.name, term)).limit(2),
+    mSugg ? Promise.resolve(mSugg.brands.map((name) => ({ name }))) : db.select({ name: brands.name }).from(brands).where(and(like(brands.name, term), sql`EXISTS (SELECT 1 FROM products p WHERE p.brand_id = ${brands.id} AND p.section_id = ${SHOP_SECTION})`)).limit(2),
     listProducts({ q, pageSize: 6, sort: "popular" }),
   ]);
   // Dosage forms present in the matching products ("fever tablet", "fever syrup" …).
@@ -318,7 +323,7 @@ export async function autocomplete(q: string, limit = 8) {
     .select({ slug: products.slug, name: products.name, packSize: products.packSize, composition: compositions.name, rxRequired: products.rxRequired })
     .from(products)
     .leftJoin(compositions, eq(compositions.id, products.compositionId))
-    .where(and(eq(products.active, true), eq(products.restricted, false), or(like(products.name, term), like(compositions.name, term))))
+    .where(and(inShop, or(like(products.name, term), like(compositions.name, term))))
     .orderBy(desc(products.popularity))
     .limit(limit);
   return rows;
@@ -340,7 +345,7 @@ async function getProductBySlugUncached(slug: string) {
     .leftJoin(brands, eq(brands.id, products.brandId))
     .leftJoin(manufacturers, eq(manufacturers.id, products.manufacturerId))
     .leftJoin(compositions, eq(compositions.id, products.compositionId))
-    .where(and(eq(products.slug, slug), eq(products.active, true)))
+    .where(and(eq(products.slug, slug), eq(products.active, true), eq(products.sectionId, SHOP_SECTION)))
     .limit(1);
   return p ?? null;
 }
@@ -351,7 +356,7 @@ async function sameCompositionUncached(compositionId: number, excludeId: number)
     .select({ slug: products.slug, name: products.name, mrp: products.mrp, packSize: products.packSize, brand: brands.name })
     .from(products)
     .leftJoin(brands, eq(brands.id, products.brandId))
-    .where(and(eq(products.compositionId, compositionId), sql`${products.id} <> ${excludeId}`, eq(products.active, true), eq(products.restricted, false)))
+    .where(and(eq(products.compositionId, compositionId), sql`${products.id} <> ${excludeId}`, inShop))
     .limit(6);
 }
 
@@ -360,7 +365,7 @@ async function nearestBatchInfoUncached(productId: number, vendorIds?: number[])
     .select({ batchNo: inventoryBatches.batchNo, expiry: inventoryBatches.expiry })
     .from(inventoryBatches)
     .innerJoin(vendorInventory, eq(vendorInventory.id, inventoryBatches.inventoryId))
-    .where(and(eq(vendorInventory.productId, productId), sql`${inventoryBatches.expiry} > CURRENT_DATE`, vendorIds?.length ? inArray(vendorInventory.vendorId, vendorIds) : undefined))
+    .where(and(eq(vendorInventory.productId, productId), sql`${inventoryBatches.expiry} > CURRENT_DATE`, inShopStore, vendorIds?.length ? inArray(vendorInventory.vendorId, vendorIds) : undefined))
     .orderBy(asc(inventoryBatches.expiry))
     .limit(1);
   return rows[0] ?? null;
@@ -375,14 +380,14 @@ export async function shopBrands(category?: string) {
       .select({ slug: brands.slug, name: brands.name, count: sql<number>`COUNT(*)` })
       .from(products)
       .innerJoin(brands, eq(brands.id, products.brandId))
-      .where(and(eq(products.active, true), eq(products.restricted, false), inCat))
+      .where(and(inShop, inCat))
       .groupBy(brands.id, brands.slug, brands.name)
       .orderBy(asc(brands.name));
     return rows.map((r) => ({ ...r, count: Number(r.count) }));
   });
 }
 export async function listManufacturers() {
-  return cached("manufacturers:v1", 300, () => db.select().from(manufacturers).orderBy(asc(manufacturers.name)));
+  return cached("manufacturers:v2", 300, () => db.select().from(manufacturers).where(sql`EXISTS (SELECT 1 FROM products p WHERE p.manufacturer_id = ${manufacturers.id} AND p.section_id = ${SHOP_SECTION})`).orderBy(asc(manufacturers.name)));
 }
 
 /* ------------------------------------------------------------------ cross-selling */
@@ -528,7 +533,7 @@ async function topSellingIdsUncached(limit = 12, days = 30): Promise<number[]> {
     .from(orderItems)
     .innerJoin(orders, eq(orders.id, orderItems.orderId))
     .innerJoin(products, eq(products.id, orderItems.productId))
-    .where(and(sql`${orders.createdAt} >= ${since}`, sql`${orders.status} <> 'cancelled'`, eq(products.active, true), eq(products.restricted, false)))
+    .where(and(sql`${orders.createdAt} >= ${since}`, sql`${orders.status} <> 'cancelled'`, inShop))
     .groupBy(orderItems.productId)
     .orderBy(desc(sql`SUM(${orderItems.qty})`))
     .limit(limit);

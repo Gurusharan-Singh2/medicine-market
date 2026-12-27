@@ -3,7 +3,7 @@
  * the earlier orders, which tells when the last one will finish. Nothing is ordered or charged by itself: the customer
  * gets a reminder and orders with one tap. Reminders go out only for products the customer switched them on for.
  */
-import { db, orderItems, orders, productCategories, products, refillPreferences, refillSubscriptions, users } from "@medical/database";
+import { db, orderItems, orders, productCategories, products, refillPreferences, refillSubscriptions, users, SHOP_SECTION } from "@medical/database";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { cartLines, getOrCreateCart, MAX_QTY, setCartQty } from "./cart";
 import { availability, listCategories } from "./catalogue";
@@ -82,6 +82,7 @@ async function refillable() {
   const hidden = await privateCategoryIds();
   return and(
     eq(products.active, true),
+    eq(products.sectionId, SHOP_SECTION),
     eq(products.restricted, false),
     notInArray(products.form, NOT_REGULAR_FORMS),
     hidden.length ? notInArray(products.categoryId, hidden) : undefined,

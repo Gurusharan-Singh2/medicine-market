@@ -25,6 +25,7 @@ import {
   vendorInventory,
   vendors,
   type OrderStatus,
+  SHOP_SECTION,
 } from "@medical/database";
 import { and, asc, desc, eq, gt, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { audit, type Actor } from "./audit";
@@ -184,7 +185,7 @@ async function loadProducts(ids: number[]) {
   return db
     .select({ id: products.id, slug: products.slug, name: products.name, packSize: products.packSize, imageUrl: products.imageUrl, mrp: products.mrp, gstPct: products.gstPct, rxRequired: products.rxRequired, restricted: products.restricted, active: products.active, categoryId: products.categoryId })
     .from(products)
-    .where(inArray(products.id, ids));
+    .where(and(inArray(products.id, ids), eq(products.sectionId, SHOP_SECTION)));
 }
 
 async function loadCoupon(code?: string | null): Promise<(CouponLike & { id: number; code: string }) | null> {

@@ -1,33 +1,39 @@
 import { ActionButton } from "@/components/portal/action-button";
+import { SectionTabs } from "@/components/portal/sections";
 import { Badge, Card, Table, Td } from "@/components/ui";
+import { adminSections } from "@/lib/sections";
 import { requireUser } from "@/lib/session";
 import { inr } from "@/lib/utils";
 import { getSetting, imageFor } from "@medical/core";
-import { categories, compositions, db, products, vendors } from "@medical/database";
-import { asc, eq, like, or } from "drizzle-orm";
+import { categories, compositions, db, products, SECTION, vendors } from "@medical/database";
+import { and, asc, eq, like, or, sql } from "drizzle-orm";
 import { CategoryManager } from "./category-manager";
 import { ImportCsvCard } from "./import-form";
 
 const A = "/api/v1/admin/actions";
 
-export default async function Catalogue({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default async function Catalogue({ searchParams }: { searchParams: Promise<{ q?: string; section?: string }> }) {
   await requireUser({ roles: ["admin"], permission: "catalog.manage" });
-  const q = (await searchParams).q ?? "";
+  const { q = "", section } = await searchParams;
+  const { all, current } = await adminSections(section);
+  const counts = await db.select({ id: products.sectionId, n: sql<number>`COUNT(*)` }).from(products).groupBy(products.sectionId);
+  const tabs = all.map((s) => ({ ...s, count: Number(counts.find((c) => c.id === s.id)?.n ?? 0) }));
   const [rows, cats, approvedVendors, images] = await Promise.all([
-    db.select({ p: products, cat: categories.name, comp: compositions.name }).from(products).innerJoin(categories, eq(categories.id, products.categoryId)).leftJoin(compositions, eq(compositions.id, products.compositionId)).where(q ? or(like(products.name, `%${q}%`), like(compositions.name, `%${q}%`)) : undefined).orderBy(asc(products.name)).limit(60),
-    db.select().from(categories).orderBy(asc(categories.sortOrder)),
-    db.select({ id: vendors.id, name: vendors.businessName }).from(vendors).where(eq(vendors.kycStatus, "approved")).orderBy(asc(vendors.id)),
+    db.select({ p: products, cat: categories.name, comp: compositions.name }).from(products).innerJoin(categories, eq(categories.id, products.categoryId)).leftJoin(compositions, eq(compositions.id, products.compositionId)).where(and(eq(products.sectionId, current.id), q ? or(like(products.name, `%${q}%`), like(compositions.name, `%${q}%`)) : undefined)).orderBy(asc(products.name)).limit(60),
+    db.select().from(categories).where(eq(categories.sectionId, current.id)).orderBy(asc(categories.sortOrder)),
+    db.select({ id: vendors.id, name: vendors.businessName }).from(vendors).where(and(eq(vendors.kycStatus, "approved"), eq(vendors.sectionId, current.id))).orderBy(asc(vendors.id)),
     getSetting("images"),
   ]);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold">Medicine catalogue</h1>
+        <h1 className="text-xl font-bold">Catalogue</h1>
         <ActionButton url="/api/v1/admin/sync-mongo" variant="outline" done="Synced to MongoDB">Sync MongoDB</ActionButton>
       </div>
-      <p className="text-sm text-ink-3">Product information must come from verified sources and be reviewed by a qualified pharmacist before it is marked “reviewed”. Restricted items can never be ordered online.</p>
-      <ImportCsvCard categories={cats.map((c) => ({ id: c.id, name: c.name }))} vendors={approvedVendors} />
-      <form><input name="q" defaultValue={q} placeholder="Search name or composition" className="h-10 w-full max-w-md rounded-xl border border-line px-3 text-sm" /></form>
+      <SectionTabs sections={tabs} current={current.id} />
+      {current.id === SECTION.medicine && <p className="text-sm text-ink-3">Product information must come from verified sources and be reviewed by a qualified pharmacist before it is marked “reviewed”. Restricted items can never be ordered online.</p>}
+      <ImportCsvCard key={current.id} sections={all} current={current} categories={cats.map((c) => ({ id: c.id, name: c.name }))} vendors={approvedVendors} />
+      <form><input type="hidden" name="section" value={current.id} /><input name="q" defaultValue={q} placeholder="Search name or composition" className="h-10 w-full max-w-md rounded-xl border border-line px-3 text-sm" /></form>
       <Table head={["Product", "Category", "MRP", "Flags", ""]}>
         {rows.map(({ p, cat, comp }) => (
           <tr key={p.id}>
@@ -43,8 +49,9 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
           </tr>
         ))}
       </Table>
+      {!rows.length && <p className="text-sm text-ink-3">{q ? "Nothing found." : `No ${current.name.toLowerCase()} items yet. Upload the first ones above.`}</p>}
       <Card className="p-4">
-        <CategoryManager rows={cats.map((c) => ({ id: c.id, name: c.name, slug: c.slug, color: c.color, sortOrder: c.sortOrder, parentId: c.parentId, image: images[`category:${c.slug}`] ?? "", fallback: imageFor({}, `category:${c.slug}`), commission: c.commissionPct }))} />
+        <CategoryManager key={current.id} sectionId={current.id} rows={cats.map((c) => ({ id: c.id, name: c.name, slug: c.slug, color: c.color, sortOrder: c.sortOrder, parentId: c.parentId, image: images[`category:${c.slug}`] ?? "", fallback: imageFor({}, `category:${c.slug}`), commission: c.commissionPct }))} />
       </Card>
     </div>
   );

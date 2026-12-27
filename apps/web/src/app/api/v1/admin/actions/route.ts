@@ -6,8 +6,7 @@ import {
 } from "@medical/core";
 import { blogPostSchema, categorySchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, storefrontSchema, toneSchema } from "@medical/validation";
 import {
-  banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users,
-  servicePincodes, vendorAssignments, vendorLicences, vendors, zones,
+  banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users, servicePincodes, vendorAssignments, vendorLicences, vendors, zones, SECTION, sections, vendorInventory,
 } from "@medical/database";
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z, type ZodType } from "zod";
@@ -49,6 +48,14 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   "vendor.kyc": h("vendors.verify", z.object({ vendorId: id, status: kyc, note: z.string().max(255).optional() }), async (b) => {
     await db.update(vendors).set({ kycStatus: b.status, kycNote: b.note ?? null }).where(eq(vendors.id, b.vendorId));
     if (b.status === "approved") await db.update(vendorLicences).set({ verified: true }).where(eq(vendorLicences.vendorId, b.vendorId));
+  }),
+  "vendor.section": h("vendors.verify", z.object({ vendorId: id, sectionId: id }), async (b) => {
+    const [s] = await db.select({ id: sections.id }).from(sections).where(eq(sections.id, b.sectionId)).limit(1);
+    if (!s) throw badRequest("Choose a section");
+    const [other] = await db.select({ id: vendorInventory.id }).from(vendorInventory).innerJoin(products, eq(products.id, vendorInventory.productId)).where(and(eq(vendorInventory.vendorId, b.vendorId), ne(products.sectionId, b.sectionId))).limit(1);
+    if (other) throw conflict("This store already sells items of its present section, so it can't be moved");
+    await db.update(vendors).set({ sectionId: b.sectionId }).where(eq(vendors.id, b.vendorId));
+    await areasChanged();
   }),
   "vendor.commission": h("finance.settle", z.object({ vendorId: id, pct: z.number().min(0).max(50).nullable() }), async (b) => {
     await db.update(vendors).set({ commissionPct: money(b.pct) }).where(eq(vendors.id, b.vendorId));
@@ -214,17 +221,19 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   "category.save": h("catalog.manage", categorySchema, async (b) => {
     if (b.parentId && b.parentId === b.id) throw badRequest("A category cannot be its own parent");
     const v = { name: b.name, color: b.color, sortOrder: b.sortOrder, parentId: b.parentId };
+    const [parent] = b.parentId ? await db.select({ sectionId: categories.sectionId }).from(categories).where(eq(categories.id, b.parentId)).limit(1) : [];
     let slug = b.slug;
     if (b.id) {
       // The address of an existing category never changes, so links and search results keep working.
-      const [c] = await db.select({ slug: categories.slug }).from(categories).where(eq(categories.id, b.id)).limit(1);
+      const [c] = await db.select({ slug: categories.slug, sectionId: categories.sectionId }).from(categories).where(eq(categories.id, b.id)).limit(1);
       if (!c) throw notFound();
+      if (parent && parent.sectionId !== c.sectionId) throw badRequest("The main category is in another section");
       slug = c.slug;
       await db.update(categories).set(v).where(eq(categories.id, b.id));
     } else {
       const [dup] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
       if (dup) throw conflict("A category with this address already exists");
-      await db.insert(categories).values({ ...v, slug, icon: "pill" });
+      await db.insert(categories).values({ ...v, slug, icon: "pill", sectionId: parent?.sectionId ?? b.sectionId ?? SECTION.medicine });
     }
     await setImage(`category:${slug}`, b.image);
     await invalidate("categories");
