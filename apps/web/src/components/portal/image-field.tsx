@@ -17,7 +17,7 @@ const QUALITY_OPTIONS = [
 const fmtKb = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
 /** Picture picker: converts uploads to WebP at the selected quality and reports the new address. `fallback` is shown while nothing is set. */
-export function ImageField({ value, onChange, fallback, label = "Picture", hint, className }: { value: string; onChange: (url: string) => void | Promise<void>; fallback?: string | null; label?: string; hint?: string; className?: string }) {
+export function ImageField({ value, onChange, fallback, label = "Picture", hint, className, format }: { value: string; onChange: (url: string) => void | Promise<void>; fallback?: string | null; label?: string; hint?: string; className?: string; format?: "jpeg" }) {
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -28,11 +28,12 @@ export function ImageField({ value, onChange, fallback, label = "Picture", hint,
     try {
       const form = new FormData();
       form.set("file", file);
-      form.set("quality", String(quality));
+      if (format === "jpeg") form.set("format", "jpeg");
+      else form.set("quality", String(quality));
       const res = await api<{ url: string; quality?: number; originalSize?: number; size?: number }>("/api/v1/admin/media", { form });
       await onChange(res.url);
       if (res.originalSize && res.size) {
-        toast(`Converted to WebP (${res.quality ?? quality}%) — ${fmtKb(res.originalSize)} → ${fmtKb(res.size)}`);
+        toast(format === "jpeg" ? `Optimized as JPEG — ${fmtKb(res.originalSize)} → ${fmtKb(res.size)}` : `Converted to WebP (${res.quality ?? quality}%) — ${fmtKb(res.originalSize)} → ${fmtKb(res.size)}`);
       }
     } catch (e) {
       toast((e as Error).message, "err");
@@ -50,17 +51,19 @@ export function ImageField({ value, onChange, fallback, label = "Picture", hint,
       <div className="min-w-0">
         <div className="text-[13px] font-medium text-ink-2">{label}</div>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-          <select
-            aria-label="WebP quality"
-            value={quality}
-            onChange={(e) => setQuality(Number(e.target.value))}
-            disabled={busy}
-            className="h-8 rounded-lg border border-line bg-white px-2 text-xs text-ink-2"
-          >
-            {QUALITY_OPTIONS.map((q) => (
-              <option key={q.value} value={q.value}>WebP {q.label}</option>
-            ))}
-          </select>
+          {format !== "jpeg" && (
+            <select
+              aria-label="WebP quality"
+              value={quality}
+              onChange={(e) => setQuality(Number(e.target.value))}
+              disabled={busy}
+              className="h-8 rounded-lg border border-line bg-white px-2 text-xs text-ink-2"
+            >
+              {QUALITY_OPTIONS.map((q) => (
+                <option key={q.value} value={q.value}>WebP {q.label}</option>
+              ))}
+            </select>
+          )}
           <Button type="button" size="sm" variant="outline" loading={busy} onClick={() => input.current?.click()}>{value ? "Change" : "Upload"}</Button>
           {value && <Button type="button" size="sm" variant="ghost" onClick={() => void onChange("")}>{fallback ? "Use default" : "Remove"}</Button>}
         </div>
