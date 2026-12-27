@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCart } from "./cart-context";
 import { openCart } from "./cart-panel";
+import { isOrdering } from "./footer-gate";
 import { cn } from "@/lib/utils";
 
 const tabs = [
@@ -17,7 +18,7 @@ const tabs = [
 export function BottomNav() {
   const path = usePathname();
   const { count } = useCart();
-  if (path.startsWith("/cart") || path.startsWith("/checkout")) return null; // these pages have their own sticky payment bar
+  if (isOrdering(path)) return null; // these pages have their own payment bar
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 backdrop-blur md:hidden" aria-label="Primary">
       <ul className="grid min-h-[52px] grid-cols-5 items-center">

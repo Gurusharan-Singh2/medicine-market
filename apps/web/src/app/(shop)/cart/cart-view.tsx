@@ -16,7 +16,7 @@ export function CartView() {
     void Promise.all(pairs.map(([id, qty]) => setQty(id!, Math.min(10, qty!)))).finally(() => router.replace("/cart"));
   }, [ready, add]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="-mx-4 -mt-4 bg-[#f4f6fb] md:mx-auto md:mt-0 md:max-w-xl md:rounded-2xl">
+    <div data-cart-page className="-mx-4 -mt-4 bg-[#f4f6fb] md:mx-auto md:mt-0 md:max-w-xl md:rounded-2xl">
       <CartPanel page />
     </div>
   );

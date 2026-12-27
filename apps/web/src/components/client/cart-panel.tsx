@@ -150,7 +150,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
 
   if (!lines.length)
     return (
-      <div className={cn("flex flex-col", page ? "min-h-[60vh]" : "h-full")}>
+      <div className={cn("flex flex-col", page ? "min-h-[60vh] max-md:min-h-[calc(100dvh-118px)]" : "h-full")}>
         {header}
         <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
           <span className="mb-4 grid size-20 place-items-center rounded-full bg-white text-brand-600"><ShoppingBasket className="size-9" /></span>
@@ -163,7 +163,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
 
   if (couponOpen)
     return (
-      <div className={cn("flex flex-col", page ? "min-h-[60vh]" : "h-full")}>
+      <div className={cn("flex flex-col", page ? "min-h-[60vh] max-md:min-h-[calc(100dvh-118px)]" : "h-full")}>
         <CouponList offers={q?.coupons ?? []} applied={q?.couponError ? null : applied} onApply={(c) => { setApplied(c); setCouponOpen(false); }} onBack={() => setCouponOpen(false)} />
       </div>
     );
@@ -171,9 +171,9 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
   const shown = q?.lines ?? lines.map((l) => ({ ...l, name: "…", slug: "", packSize: "", mrp: "0", unitPrice: null as string | null, rxRequired: false, available: true, imageUrl: null as string | null }));
 
   return (
-    <div data-cart-panel className={cn("flex flex-col", page ? "" : "h-full")}>
+    <div data-cart-panel className={cn("flex flex-col", page ? "max-md:min-h-[calc(100dvh-118px)]" : "h-full")}>
       {header}
-      <div className={cn("space-y-3 p-3 md:p-4", page ? "" : "min-h-0 flex-1 overflow-y-auto")}>
+      <div className={cn("space-y-3 p-3 md:p-4", page ? "flex-1" : "min-h-0 flex-1 overflow-y-auto")}>
         {q?.paused && <PausedNotice title={q.paused.title} text={q.paused.text} />}
         {/* Delivery + items */}
         <section className="rounded-2xl bg-white p-4">
