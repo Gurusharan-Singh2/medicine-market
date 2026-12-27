@@ -154,7 +154,7 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, tip: 
       </div>
 
       {/* Phones: address, payment method and the button stay in view */}
-      <div className="pb-safe fixed inset-x-0 bottom-0 z-40 rounded-t-2xl bg-white shadow-[0_-6px_24px_rgb(16_40_28/0.14)] md:hidden">
+      <div data-pay-bar className="pb-safe fixed inset-x-0 bottom-0 z-40 rounded-t-2xl bg-white shadow-[0_-6px_24px_rgb(16_40_28/0.14)] md:hidden">
         <button type="button" onClick={() => show(addressCard)} className="flex w-full items-center gap-3 border-b border-line px-4 py-2.5 text-left">
           <MapPin className="size-5 shrink-0 text-brand-600" aria-hidden />
           <span className="min-w-0 flex-1 leading-tight">
