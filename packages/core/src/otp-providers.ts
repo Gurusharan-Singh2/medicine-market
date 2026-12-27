@@ -88,7 +88,7 @@ export async function sendFast2SmsDlt(phone: string, variablesValues: string): P
 export async function sendOtpSmsOrWhatsapp(phone: string, code: string, provider: OtpProvider): Promise<void> {
   const brand = process.env.NEXT_PUBLIC_BRAND_NAME ?? "Nearwell";
   if (provider === "openwa") {
-    const body = `Your ${brand} login OTP is *${code}*.\nIt expires in 5 minutes. Do not share this code.`;
+    const body = `*${code}* is your ${brand} verification code\n\nValid for 5 minutes. Do not share this code with anyone.`;
     await sendOpenWaText(phone, body);
     return;
   }
