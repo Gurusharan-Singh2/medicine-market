@@ -135,7 +135,7 @@ type Key = keyof AppSettings;
 /* On globalThis, because Next.js loads this module separately for pages and API routes: an admin change must clear both. */
 const g = globalThis as unknown as { __medicalSettings?: Map<Key, { at: number; value: unknown }> };
 const cache = (g.__medicalSettings ??= new Map());
-const TTL = 15_000;
+const TTL = 60_000;
 
 export async function getSetting<K extends Key>(key: K): Promise<AppSettings[K]> {
   const hit = cache.get(key);

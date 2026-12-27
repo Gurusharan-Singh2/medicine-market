@@ -118,6 +118,37 @@ export async function invalidate(prefix = ""): Promise<{ memoryCleared: number; 
   return { memoryCleared, redisCleared };
 }
 
+/** Briefly wait for a cold Redis client to reach "ready" so serverless cold starts hit cache instead of MySQL. */
+async function readyRedis(timeoutMs = 1500): Promise<Redis | null> {
+  const r = getRedis();
+  if (!r) return null;
+  if (r.status === "ready") return r;
+  if (r.status !== "connecting" && r.status !== "connect" && r.status !== "wait") return null;
+  return new Promise<Redis | null>((resolve) => {
+    const t = setTimeout(() => {
+      cleanup();
+      resolve(null);
+    }, timeoutMs);
+    const onReady = () => {
+      cleanup();
+      resolve(r);
+    };
+    const onClose = () => {
+      cleanup();
+      resolve(null);
+    };
+    const cleanup = () => {
+      clearTimeout(t);
+      r.off("ready", onReady);
+      r.off("error", onClose);
+      r.off("close", onClose);
+    };
+    r.once("ready", onReady);
+    r.once("error", onClose);
+    r.once("close", onClose);
+  });
+}
+
 /**
  * Two-level JSON cache: per-instance memory first, then Redis (when connected), then `fn`.
  * Concurrent misses for the same key share one call. Values must be plain JSON (Dates are revived).
@@ -128,7 +159,7 @@ export async function cached<T>(key: string, ttlSec: number, fn: () => Promise<T
   const running = inflight.get(key);
   if (running) return JSON.parse(JSON.stringify(await running), revive) as T;
   const job = (async () => {
-    const r = getRedis();
+    const r = await readyRedis(1500);
     if (r && r.status === "ready") {
       try {
         const hit = await r.get(`c:${key}`);
