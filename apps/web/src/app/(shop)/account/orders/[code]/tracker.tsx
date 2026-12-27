@@ -1,7 +1,9 @@
 "use client";
 import { api } from "@/components/client/fetcher";
 import { Map } from "@/components/client/map";
+import { LottieArt } from "@/components/portal/lottie-art";
 import { useRealtime } from "@/components/client/realtime";
+import { SpinCard, type SpinData } from "@/components/client/spin-card";
 import { useToast } from "@/components/client/toast";
 import { ProductThumb } from "@/components/shop/product-card";
 import { Badge, Button, Card, Skeleton, statusTone, Textarea } from "@/components/ui";
@@ -17,8 +19,9 @@ interface Data {
   partner: { name: string; vehicle: string; rating: string; lat: number | null; lng: number | null } | null;
   history: { id: number; status: string; note: string | null; createdAt: string }[];
   path: { lat: number; lng: number }[];
-  items: { id: number; productId: number; name: string; packSize: string; qty: number; unitPrice: string; mrp: string; rxRequired: boolean; batchNo: string | null; expiry: string | null }[];
+  items: { id: number; productId: number; imageUrl: string | null; form: string; slug: string; name: string; packSize: string; qty: number; unitPrice: string; mrp: string; rxRequired: boolean; batchNo: string | null; expiry: string | null }[];
   etaMins: number | null;
+  spin: SpinData | null;
 }
 
 const STEPS = [
@@ -82,7 +85,7 @@ function Help({ orderId, code }: { orderId: number; code: string }) {
   );
 }
 
-export function OrderTracker({ code }: { code: string }) {
+export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: boolean }) {
   const toast = useToast();
   const [d, setD] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,6 +102,8 @@ export function OrderTracker({ code }: { code: string }) {
   );
   if (!d) return <Skeleton className="h-96" />;
   const o = d.order;
+  const waiting = ["rx_review", "pending_payment"].includes(o.status); // nobody is packing yet, so there is no arrival time
+  const placed = justPlaced && !["pending_payment", "cancelled", "delivery_failed", "returned_to_vendor", "delivered"].includes(o.status);
   const cancelled = ["cancelled", "returned_to_vendor", "delivery_failed"].includes(o.status);
   const stepIdx = STEPS.findIndex((s) => s.match.includes(o.status));
   const stepTime = (i: number) => d.history.find((h) => STEPS[i]!.first.includes(h.status))?.createdAt;
@@ -115,6 +120,17 @@ export function OrderTracker({ code }: { code: string }) {
         <Link href="/account/orders" className="hidden size-10 place-items-center rounded-xl border border-line bg-white md:grid" aria-label="Back to orders"><ArrowLeft className="size-5" /></Link>
         <h1 className="text-xl font-bold md:text-2xl">Order details</h1>
       </div>
+
+      {d.spin && <SpinCard code={o.code} data={d.spin} justPlaced={!!placed} onDone={() => void load()} />}
+
+      {placed && !d.spin && (
+        <div className="relative isolate overflow-hidden rounded-3xl bg-[linear-gradient(180deg,#0f6b3c,#1f9d5c)] px-5 py-6 text-white md:px-8" role="status">
+          <div className="order-pop mb-3 grid size-12 place-items-center rounded-full bg-white text-brand-600"><Check className="size-7 stroke-[3]" aria-hidden /></div>
+          <h2 className="text-2xl font-extrabold tracking-tight md:text-3xl">Order placed</h2>
+          <p className="mt-1 max-w-[52%] text-[15px] text-white/90 md:max-w-md">{o.status === "rx_review" ? "A pharmacist is checking your prescription." : d.etaMins ? `It reaches you in about ${d.etaMins} minutes.` : "We tell you when it is on the way."}</p>
+          <LottieArt src="/animations/delivery-scooter.json" poster="/health/partners/delivery.svg#svgView(viewBox(-46,-2,312,178))" className="absolute -right-4 bottom-0 -z-10 h-28 w-44 sm:h-32 sm:w-56 md:right-8 md:h-40 md:w-72" />
+        </div>
+      )}
 
       <Card className="flex flex-wrap items-center gap-x-6 gap-y-3 p-4 md:p-5">
         <span className="hidden size-12 place-items-center rounded-xl bg-bg-2 sm:grid"><Package className="size-6 text-ink-2" /></span>
@@ -152,8 +168,8 @@ export function OrderTracker({ code }: { code: string }) {
                 </ol>
                 <div className="flex items-start gap-3 rounded-xl bg-bg-2 p-4">
                   <Package className="mt-0.5 size-5 shrink-0 text-ink-2" />
-                  <div className="flex-1 text-sm"><b className="text-base">{title}</b><div className="text-ink-2">{sub}</div></div>
-                  {o.status !== "delivered" && d.etaMins ? <div className="text-right"><div className="text-xs text-ink-3">Arriving in</div><div className="text-lg font-extrabold">~{d.etaMins} min</div></div> : null}
+                  <div className="flex-1 text-sm"><b className="text-base">{title}</b><div className="text-ink-2">{sub}</div>{o.status === "rx_review" && d.etaMins ? <div className="mt-1 text-ink-2">After approval it takes about {d.etaMins} minutes.</div> : null}</div>
+                  {!waiting && o.status !== "delivered" && d.etaMins ? <div className="shrink-0 text-right"><div className="text-xs text-ink-3">Arriving in</div><div className="text-lg font-extrabold">~{d.etaMins} min</div></div> : null}
                 </div>
                 {o.deliveryOtp && ["picked_up", "out_for_delivery", "arrived_at_customer"].includes(o.status) && (
                   <div className="mt-3 flex items-center gap-3 rounded-xl border border-brand-200 bg-brand-50 p-3">
@@ -179,9 +195,9 @@ export function OrderTracker({ code }: { code: string }) {
               {d.items.map((i) => (
                 <li key={i.id} className="grid grid-cols-[1fr_auto] items-center gap-2 px-1 py-3 sm:grid-cols-[1fr_44px_72px_80px] sm:px-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 shrink-0"><ProductThumb name={i.name} form="Tablet" className="h-12" /></div>
+                    <div className="w-12 shrink-0"><ProductThumb name={i.name} form={i.form} imageUrl={i.imageUrl} className="h-12" /></div>
                     <div className="min-w-0 text-sm">
-                      <div className="font-semibold">{i.name} {i.rxRequired && <Badge tone="amber">Rx</Badge>}</div>
+                      <div className="font-semibold"><Link href={`/medicine/${i.slug}`} className="hover:underline">{i.name}</Link> {i.rxRequired && <Badge tone="amber">Rx</Badge>}</div>
                       <div className="text-xs text-ink-3">{i.packSize}{i.batchNo ? ` · Batch ${i.batchNo} · Exp ${i.expiry}` : ""}<span className="sm:hidden"> · {i.qty} × {inr(i.unitPrice)}</span></div>
                     </div>
                   </div>
@@ -207,7 +223,7 @@ export function OrderTracker({ code }: { code: string }) {
             <div className="text-sm text-ink-2">
               {row("MRP total", inr(o.mrpTotal))}
               {Number(o.mrpTotal) > Number(o.itemsTotal) && row("Product discount", `− ${inr(Number(o.mrpTotal) - Number(o.itemsTotal))}`, "text-brand-600")}
-              {Number(o.discount) > 0 && row(o.couponCode ? `Coupon (${o.couponCode})` : "Refill discount", `− ${inr(o.discount)}`, "text-brand-600")}
+              {Number(o.discount) > 0 && row(o.couponCode?.startsWith("SPIN") ? "Spin gift" : o.couponCode ? `Coupon (${o.couponCode})` : "Refill discount", `− ${inr(o.discount)}`, "text-brand-600")}
               {row("Delivery fee", Number(o.deliveryFee) ? inr(o.deliveryFee) : "FREE")}
               {row("Platform fee", inr(o.platformFee))}
               {Number(o.smallCartFee ?? 0) > 0 && row("Small cart charge", inr(o.smallCartFee!))}

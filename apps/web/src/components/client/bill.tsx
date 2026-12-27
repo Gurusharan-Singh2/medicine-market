@@ -45,8 +45,8 @@ export function Bill({ t, refillPct }: { t: NonNullable<Quote["totals"]>; refill
           {mrpSaved > 0 && <span className={was}>{inr(t.mrpTotal)}</span>}
           {inr(t.itemsTotal)}
         </BillRow>
-        {Number(t.discount) > 0 && <BillRow icon={<Tag />} label={t.discountKind === "refill" ? `Refill discount${refillPct ? ` (${refillPct}%)` : ""}` : "Coupon discount"}><span className="text-brand-600">− {inr(t.discount)}</span></BillRow>}
-        <BillRow icon={<Bike />} label="Delivery charge" info="Based on the road distance from the pharmacy to you. Free above the free-delivery order value.">
+        {Number(t.discount) > 0 && <BillRow icon={<Tag />} label={t.discountKind === "refill" ? `Refill discount${refillPct ? ` (${refillPct}%)` : ""}` : t.discountKind === "gift" ? "Spin gift" : "Coupon discount"}><span className="text-brand-600">− {inr(t.discount)}</span></BillRow>}
+        <BillRow icon={<Bike />} label="Delivery charge" info="Based on the road distance from the pharmacy to you. Free above the free-delivery order value or with a free delivery gift.">
           {deliverySaved > 0 && <span className={was}>{inr(deliverySaved)}</span>}
           {delivery > 0 ? inr(delivery) : <span className="font-semibold text-brand-600">FREE</span>}
         </BillRow>

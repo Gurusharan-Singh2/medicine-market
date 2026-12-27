@@ -42,6 +42,12 @@ export interface CouponLike {
   minOrder: string;
 }
 
+/** A spin gift that applies by itself (spin.ts). */
+export interface GiftLike extends CouponLike {
+  id: number;
+  kind: "cart" | "free_delivery";
+}
+
 export function couponDiscount(c: CouponLike, itemsTotal: Paise): { discount: Paise; error?: string } {
   if (itemsTotal < toPaise(c.minOrder)) return { discount: 0, error: `Minimum order value is ₹${Number(c.minOrder)}` };
   let d = c.type === "percent" ? pct(itemsTotal, c.value) : toPaise(c.value);
@@ -56,12 +62,14 @@ export interface Totals {
   itemsTotal: string;
   mrpTotal: string;
   savings: string;
-  /** The better one of the coupon and the refill discount; they do not add up. */
+  /** The best one of the coupon, the refill discount and the spin gift; they do not add up. */
   discount: string;
-  discountKind: "coupon" | "refill" | null;
+  discountKind: "coupon" | "refill" | "gift" | null;
+  /** Spin gifts used for this total: at most one discount and one free delivery. */
+  giftIds: number[];
   /** What the customer pays for delivery, surge included. */
   deliveryFee: string;
-  /** What delivery would have cost, when the order is large enough for free delivery ("0.00" otherwise). */
+  /** What delivery would have cost, when it is free because of the order value or a spin gift ("0.00" otherwise). */
   deliverySaved: string;
   /** The part of deliveryFee that is surge ("0.00" when none applies). */
   surgeFee: string;
@@ -74,7 +82,7 @@ export interface Totals {
   total: string;
 }
 
-export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; roadKm: number; coupon?: CouponLike | null; tip?: number; donation?: number; surge?: { fee: number; avoidAbove: number } | null; refillPct?: number }): Totals & { couponError?: string } {
+export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; roadKm: number; coupon?: CouponLike | null; tip?: number; donation?: number; surge?: { fee: number; avoidAbove: number } | null; refillPct?: number; gifts?: GiftLike[] }): Totals & { couponError?: string } {
   let items = 0, mrp = 0, gst = 0, refillItems = 0;
   for (const l of lines) {
     const lineTotal = toPaise(l.unitPrice) * l.qty;
@@ -85,12 +93,23 @@ export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; 
   }
   const c = opts.coupon ? couponDiscount(opts.coupon, items) : { discount: 0 };
   const refill = pct(refillItems, opts.refillPct ?? 0);
-  const discount = Math.max(c.discount, refill);
+  const giftIds: number[] = [];
+  // A gift is used only when it saves more than the rest, so it is never wasted.
+  let gift = { id: 0, discount: Math.max(c.discount, refill) };
+  for (const g of opts.gifts ?? []) {
+    const d = g.kind === "cart" ? couponDiscount(g, items).discount : 0;
+    if (d > gift.discount) gift = { id: g.id, discount: d };
+  }
+  if (gift.id) giftIds.push(gift.id);
+  const discount = gift.discount;
   const avoid = opts.surge?.avoidAbove ?? 0;
   const surge = opts.surge && !(avoid > 0 && items >= avoid * 100) ? Math.round(opts.surge.fee * 100) : 0;
-  const del = deliveryFee(opts.cfg.deliveryFee, opts.roadKm, items) + surge;
+  const fee = deliveryFee(opts.cfg.deliveryFee, opts.roadKm, items);
+  const freeGift = fee > 0 ? opts.gifts?.find((g) => g.kind === "free_delivery" && items >= toPaise(g.minOrder)) : undefined;
+  if (freeGift) giftIds.push(freeGift.id);
+  const del = (freeGift ? 0 : fee) + surge;
   const freeDelivery = opts.cfg.deliveryFee.freeAbove > 0 && items >= opts.cfg.deliveryFee.freeAbove * 100;
-  const deliverySaved = freeDelivery ? deliveryFee({ ...opts.cfg.deliveryFee, freeAbove: 0 }, opts.roadKm, items) : 0;
+  const deliverySaved = freeDelivery ? deliveryFee({ ...opts.cfg.deliveryFee, freeAbove: 0 }, opts.roadKm, items) : freeGift ? fee : 0;
   const plat = Math.round(opts.cfg.platformFee * 100);
   gst += includedGst(plat, opts.cfg.platformFeeGstPct);
   const sc = opts.cfg.smallCart ?? { below: 0, fee: 0 };
@@ -104,7 +123,8 @@ export function computeTotals(lines: PricedLine[], opts: { cfg: CheckoutConfig; 
     mrpTotal: fromPaise(mrp),
     savings: fromPaise(mrp - items + discount),
     discount: fromPaise(discount),
-    discountKind: !discount ? null : refill > c.discount ? "refill" : "coupon",
+    discountKind: !discount ? null : gift.id ? "gift" : refill > c.discount ? "refill" : "coupon",
+    giftIds,
     deliveryFee: fromPaise(del),
     deliverySaved: fromPaise(deliverySaved),
     surgeFee: fromPaise(surge),

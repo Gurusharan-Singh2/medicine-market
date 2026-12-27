@@ -1,5 +1,5 @@
 import { InfiniteList } from "@/components/client/infinite-list";
-import { EmptyState } from "@/components/ui";
+import { EmptyState, LinkButton } from "@/components/ui";
 import { loadWishlist } from "@/lib/lists/account";
 import { listKey } from "@/lib/lists/key";
 import { getLocation } from "@/lib/location";
@@ -13,7 +13,7 @@ export default async function Wishlist() {
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-bold md:text-2xl">Wishlist</h1>
-      {first.items.length ? <InfiniteList key={key} id={key} first={first} load={loadWishlist} placeholder="product" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" /> : <EmptyState icon={<Heart className="size-6" />} title="Your wishlist is empty" />}
+      {first.items.length ? <InfiniteList key={key} id={key} first={first} load={loadWishlist} placeholder="product" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" /> : <EmptyState icon={<Heart className="size-6" />} title="Nothing saved yet" body="Tap Save on a product to find it here again." action={<LinkButton href="/medicines">Browse medicines</LinkButton>} />}
     </div>
   );
 }

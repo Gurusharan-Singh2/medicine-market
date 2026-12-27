@@ -22,6 +22,28 @@ export function SettingEditor({ k, label, value }: { k: string; label: string; v
   );
 }
 
+/** How customers reach support: shown on the help page. */
+export function ContactEditor({ value }: { value: AppSettings["brand"] }) {
+  const { save, busy } = useAdminSave();
+  const [v, setV] = useState(value);
+  const field = (k: "supportPhone" | "supportWhatsapp" | "supportEmail" | "grievanceOfficer", label: string, type: string, hint?: string) => <Field label={label} hint={hint}><Input type={type} value={v[k] ?? ""} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></Field>;
+  return (
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save({ action: "setting.update", key: "brand", value: v }); }}>
+      <div>
+        <h2 className="font-bold">Customer support contact</h2>
+        <p className="text-xs text-ink-3">Shown on the Help page of the shop. An empty field is not shown.</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {field("supportPhone", "Phone", "tel", value.supportPhone === "1800-000-0000" ? "This is only an example, so customers don't see it." : undefined)}
+        {field("supportWhatsapp", "WhatsApp number", "tel")}
+        {field("supportEmail", "Email", "email", value.supportEmail === "support@example.com" ? "This is only an example, so customers don't see it." : undefined)}
+        {field("grievanceOfficer", "Grievance officer", "text")}
+      </div>
+      <Button size="sm" loading={busy} disabled={JSON.stringify(v) === JSON.stringify(value)}>Save</Button>
+    </form>
+  );
+}
+
 const SOCIAL = [["facebook", "Facebook", "https://www.facebook.com/yourpage"], ["instagram", "Instagram", "https://www.instagram.com/yourpage"], ["snapchat", "Snapchat", "https://www.snapchat.com/add/yourname"], ["linkedin", "LinkedIn", "https://www.linkedin.com/company/yourpage"]] as const;
 
 /** Links behind the social media icons in the footer. */

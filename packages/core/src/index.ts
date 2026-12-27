@@ -24,6 +24,7 @@ export * from "./serviceability";
 export * from "./catalogue";
 export * from "./cart";
 export * from "./fees";
+export * from "./spin";
 export * from "./payout";
 export * from "./ledger";
 export * from "./orders";

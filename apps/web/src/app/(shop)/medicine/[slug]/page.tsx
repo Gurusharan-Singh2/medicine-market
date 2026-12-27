@@ -8,7 +8,7 @@ import { EtaChip, ProductThumb } from "@/components/shop/product-card";
 import { TrackRecentlyViewed } from "@/components/shop/recently-viewed";
 import { Badge, DemoNotice } from "@/components/ui";
 import { deliveryEta, getLocation, servingVendorIds } from "@/lib/location";
-import { BRAND, inr, SITE_URL } from "@/lib/utils";
+import { BRAND, fmtDate, inr, SITE_URL } from "@/lib/utils";
 import { availability, boughtLabel, crossSell, getProductBySlug, nearestBatchInfo, recentPurchaseCounts, sameComposition } from "@medical/core";
 import { BadgeCheck, FileText, FlaskConical, PackageCheck, ShieldAlert, ShieldCheck, Thermometer } from "lucide-react";
 import type { Metadata } from "next";
@@ -34,7 +34,7 @@ function unitPrice(packSize: string, price: number): string | null {
 
 function InfoTile({ icon, title, lines, small }: { icon: React.ReactNode; title: string; lines: string[]; small?: boolean }) {
   return (
-    <div className={`grid w-full place-items-center rounded-2xl bg-bg-2 text-center ${small ? "h-full p-1" : "aspect-square p-8"}`}>
+    <div className={`grid w-full place-items-center rounded-2xl bg-bg-2 text-center ${small ? "h-full p-1" : "h-[min(38dvh,320px)] p-8 md:aspect-square md:h-auto"}`}>
       <div className="flex flex-col items-center gap-2">
         <span className={small ? "text-brand-600 [&_svg]:size-6" : "text-brand-600 [&_svg]:size-14"}>{icon}</span>
         {!small && <span className="text-xs font-semibold uppercase tracking-wide text-ink-3">{title}</span>}
@@ -79,7 +79,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       key: "main",
       label: "Product image",
       thumb: p.product.imageUrl ? <img src={p.product.imageUrl} alt="" className="size-full object-contain" /> : <ProductThumb name={p.product.name} form={p.product.form} className="h-full" />,
-      full: p.product.imageUrl ? <img src={p.product.imageUrl} alt={p.product.name} className="aspect-square w-full object-contain" /> : <ProductThumb name={p.product.name} form={p.product.form} className="aspect-square h-auto [&_svg]:size-24" />,
+      full: p.product.imageUrl ? <img src={p.product.imageUrl} alt={p.product.name} className="h-[min(38dvh,320px)] w-full object-contain md:aspect-square md:h-auto" /> : <ProductThumb name={p.product.name} form={p.product.form} className="h-[min(38dvh,320px)] md:aspect-square md:h-auto [&_svg]:size-24" />,
     },
     { key: "pack", label: "Pack details", thumb: <InfoTile small icon={<PackageCheck />} title="" lines={[]} />, full: <InfoTile icon={<PackageCheck />} title="Pack" lines={[p.product.packSize, p.product.form]} /> },
   ];
@@ -149,7 +149,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 <div className="space-y-1.5 text-sm">
                   {a && <EtaChip mins={eta} />}
                   <p>{!loc ? <OpenLocationLink>Set your location to check availability</OpenLocationLink> : a ? <span className="font-semibold text-brand-600">In stock at a pharmacy near you</span> : <span className="font-semibold text-danger">Not available near your location</span>}</p>
-                  {batch && <p className="text-xs text-ink-3">Nearest batch {batch.batchNo} · expires {batch.expiry}</p>}
+                  {batch && <p className="text-xs text-ink-3">Nearest batch {batch.batchNo} · expires {fmtDate(batch.expiry, false)}</p>}
                 </div>
               </BuyBox>
             </div>

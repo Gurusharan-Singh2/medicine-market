@@ -3,13 +3,14 @@ import { api } from "@/components/client/fetcher";
 import { useToast } from "@/components/client/toast";
 import { Button, Card, Field, Input, LinkButton } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const days = () => Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + i * 86400000)));
 
 export function AppointmentBooking({ doctorId, loggedIn, phone: p0, name: n0 }: { doctorId: number; loggedIn: boolean; phone: string; name: string }) {
   const router = useRouter();
+  const path = usePathname();
   const toast = useToast();
   const ds = days();
   const [date, setDate] = useState(ds[1]!);
@@ -35,7 +36,7 @@ export function AppointmentBooking({ doctorId, loggedIn, phone: p0, name: n0 }: 
         <p className="text-sm text-ink-3">No slots on this day.</p>
       )}
       {!loggedIn ? (
-        <LinkButton href="/login" className="w-full">Login to book</LinkButton>
+        <LinkButton href={`/login?next=${encodeURIComponent(path)}`} className="w-full">Login to book</LinkButton>
       ) : (
         <>
           <Field label="Patient name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>

@@ -1,6 +1,7 @@
 import { SocialLinks } from "@/components/shop/social-links";
 import { HeaderCart, HeaderNav } from "@/components/client/nav";
 import { HeaderShell, type HeaderNotice } from "@/components/client/header-shell";
+import { LoginLink } from "@/components/client/login-link";
 import { LocationButton } from "@/components/client/location-picker";
 import { SearchBar } from "@/components/client/search-bar";
 import { currentUser } from "@/lib/api";
@@ -19,6 +20,8 @@ function Logo({ className }: { className?: string }) {
   );
 }
 
+const ACCOUNT = "flex size-10 shrink-0 items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold transition-colors md:size-11 md:bg-bg-2 md:hover:bg-brand-50 lg:w-auto lg:bg-transparent lg:pl-1 lg:pr-3";
+
 const pickText = ({ title, text }: { title: string; text: string }) => ({ title, text });
 
 /**
@@ -35,6 +38,14 @@ export async function SiteHeader() {
   const promo = theme?.notice.enabled ? (theme.notice.title ? theme.notice : auto) : null;
   // The most important message wins: orders stopped, then surge, then the theme's own strip.
   const notice: HeaderNotice | null = ops.paused ? { kind: "paused", ...pickText(ops.paused) } : ops.surge ? { kind: "surge", ...pickText(ops.surge) } : promo ? { kind: "theme", ...pickText(promo) } : null;
+  const face = (
+    <>
+      <span className="grid place-items-center rounded-full lg:size-9 lg:bg-brand-50 lg:text-brand-700">
+        {name ? <span className="text-[15px] font-bold uppercase text-brand-700">{name[0]}</span> : <User className="size-5" aria-hidden />}
+      </span>
+      <span className="hidden max-w-24 truncate lg:inline">{user ? (name ?? "Account") : "Login"}</span>
+    </>
+  );
   return (
     <HeaderShell theme={theme && { from: theme.colors.from, snow: themeLook(theme).snow }} notice={notice}>
       {preview && theme && (
@@ -55,12 +66,7 @@ export async function SiteHeader() {
         <div className="hidden min-w-0 flex-1 md:block">
           <SearchBar />
         </div>
-        <Link href={user ? "/account" : "/login"} className="flex size-10 shrink-0 items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold transition-colors md:size-11 md:bg-bg-2 md:hover:bg-brand-50 lg:w-auto lg:bg-transparent lg:pl-1 lg:pr-3" aria-label={user ? "Account" : "Login"}>
-          <span className="grid place-items-center rounded-full lg:size-9 lg:bg-brand-50 lg:text-brand-700">
-            {name ? <span className="text-[15px] font-bold uppercase text-brand-700">{name[0]}</span> : <User className="size-5" aria-hidden />}
-          </span>
-          <span className="hidden max-w-24 truncate lg:inline">{user ? (name ?? "Account") : "Login"}</span>
-        </Link>
+        {user ? <Link href="/account" className={ACCOUNT} aria-label="Account">{face}</Link> : <LoginLink className={ACCOUNT} aria-label="Login">{face}</LoginLink>}
         <HeaderCart />
       </div>
       <HeaderNav />
@@ -78,7 +84,7 @@ const PARTNER_CARDS = [
 
 const FOOTER_LINKS: { title: string; links: [label: string, href: string][] }[] = [
   { title: "Services", links: [["Medicines", "/medicines"], ["Lab tests", "/lab-tests"], ["Health packages", "/health-packages"], ["Doctors", "/doctors"], ["Upload prescription", "/prescriptions/upload"], ["Wellness", "/wellness"]] },
-  { title: "Your account", links: [["My account", "/account"], ["Orders", "/account/orders"], ["Lab bookings", "/account/lab-bookings"], ["Appointments", "/account/appointments"], ["Prescriptions", "/account/prescriptions"]] },
+  { title: "Your account", links: [["My account", "/account"], ["Help & support", "/help"], ["Orders", "/account/orders"], ["Lab bookings", "/account/lab-bookings"], ["Appointments", "/account/appointments"], ["Prescriptions", "/account/prescriptions"]] },
   { title: "Partners", links: [["Register your pharmacy", "/vendor/register"], ["Become a delivery partner", "/delivery-partner/register"], ["Lab partner login", "/lab-partner"], ["Doctor login", "/doctor"]] },
   { title: "Policies (drafts)", links: [["Privacy policy", "/legal/privacy-policy"], ["Terms", "/legal/terms"], ["Refunds & cancellation", "/legal/refund-policy"], ["Prescription policy", "/legal/prescription-policy"], ["Grievance redressal", "/legal/grievance"]] },
 ];

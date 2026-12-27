@@ -2,9 +2,10 @@ import crypto from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
 import { badRequest, invalidate, logger, saveProductImage } from "@medical/core";
-import { brands, categories, db, products, SECTION, sections, vendorInventory, vendors } from "@medical/database";
+import { brands, categories, compositions, db, products, SECTION, sections, vendorInventory, vendors } from "@medical/database";
 import { and, eq, sql } from "drizzle-orm";
 import { route } from "@/lib/api";
+import { guessForm, guessPack } from "@/lib/product-details";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -23,6 +24,12 @@ const rowSchema = z.object({
   product_url: z.string().optional().default(""),
   image_urls: z.string().optional().default(""),
   pack_size: z.string().optional().default(""),
+  form: z.string().optional().default(""),
+  composition: z.string().optional().default(""),
+  /** "yes": only with a prescription. */
+  rx_required: z.string().optional().default(""),
+  /** Price printed on the pack, when it is higher than the price. */
+  mrp: z.union([z.string(), z.number()]).optional().default(""),
   stock: z.union([z.string(), z.number()]).optional().default(""),
 });
 
@@ -142,6 +149,13 @@ async function upsertBrand(rawName: string): Promise<number | null> {
   return refetched?.id ?? null;
 }
 
+async function upsertComposition(rawName: string): Promise<number> {
+  const name = truncate(rawName, 160);
+  await db.insert(compositions).values({ name }).onDuplicateKeyUpdate({ set: { name } });
+  const [c] = await db.select({ id: compositions.id }).from(compositions).where(eq(compositions.name, name)).limit(1);
+  return c!.id;
+}
+
 async function resolveCategoryId(
   rowCategoryId: string | number,
   fallbackCategoryId: number | undefined,
@@ -242,10 +256,12 @@ export const POST = route(
         skipped++;
         continue;
       }
-      const mrp = parsePrice(row.price);
-      if (mrp === null) {
+      const price = parsePrice(row.price);
+      const printed = String(row.mrp).trim() ? parsePrice(row.mrp) : price;
+      const mrp = printed !== null && price !== null && Number(printed) < Number(price) ? null : printed;
+      if (mrp === null || price === null) {
         failed++;
-        errors.push(`Row ${idx + 1} (${name}): invalid price "${row.price}"`);
+        errors.push(`Row ${idx + 1} (${name}): ${price !== null && printed !== null ? "the MRP is lower than the price" : `invalid price "${price === null ? row.price : row.mrp}"`}`);
         continue;
       }
 
@@ -280,7 +296,13 @@ export const POST = route(
         }
 
         const description = cleanDescription(row.description);
-        const packSize = truncate(row.pack_size || "1 unit", 60);
+        const packSize = truncate(row.pack_size || guessPack(name) || "1 unit", 60);
+        const details = {
+          ...(row.form.trim() ? { form: truncate(row.form, 40) } : {}),
+          ...(row.pack_size.trim() ? { packSize } : {}),
+          ...(row.rx_required.trim() ? { rxRequired: /^(yes|y|true|1|rx)$/i.test(row.rx_required.trim()) } : {}),
+          ...(row.composition.trim() ? { compositionId: await upsertComposition(row.composition) } : {}),
+        };
         const avail = row.availability.trim().toLowerCase();
         const active = avail === "" || avail.includes("instock") || avail === "true" || avail === "1";
 
@@ -298,6 +320,7 @@ export const POST = route(
               imageUrl: imageUrl ?? existing.imageUrl,
               active,
               isDemo: false,
+              ...details,
             })
             .where(eq(products.id, existing.id));
         } else {
@@ -308,6 +331,8 @@ export const POST = route(
             categoryId,
             brandId,
             packSize,
+            form: guessForm(name) ?? undefined,
+            ...details,
             mrp,
             description,
             imageUrl: imageUrl ?? null,
@@ -319,7 +344,7 @@ export const POST = route(
 
         const rowStock = parseStock(row.stock);
         if (rowStock !== null || body.addStock) {
-          await ensureStockForProduct(productId, mrp, rowStock ?? body.defaultStock, approvedVendorIds);
+          await ensureStockForProduct(productId, price, rowStock ?? body.defaultStock, approvedVendorIds);
         }
         imported++;
       } catch (e) {

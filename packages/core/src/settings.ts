@@ -37,8 +37,49 @@ export const APP_ICON_PRESETS = [
 export type AppIconPreset = (typeof APP_ICON_PRESETS)[number]["id"];
 export const APP_ICON_PRESET_IDS = APP_ICON_PRESETS.map((p) => p.id) as unknown as readonly [AppIconPreset, ...AppIconPreset[]];
 
+export interface SpinGift {
+  id: string;
+  /** coupon: the customer gets a code. cart and free_delivery: applied to the next cart by itself. */
+  kind: "coupon" | "cart" | "free_delivery";
+  type: "percent" | "flat";
+  value: number;
+  /** Most ₹ a percent gift takes off. */
+  maxDiscount: number;
+  minOrder: number;
+  /** Chance in percent; all gifts together make 100. */
+  chance: number;
+  monthlyLimit: number | null;
+}
+
+export interface SpinSettings {
+  enabled: boolean;
+  /** When it was switched on: older orders get no spin. */
+  since: string | null;
+  /** ₹ of items an order needs for a spin (0 = every order). */
+  minOrder: number;
+  validDays: number;
+  monthlyBudget: number;
+  gifts: SpinGift[];
+}
+
+/** Off until the admin switches it on. */
+export const DEFAULT_SPIN: SpinSettings = {
+  enabled: false,
+  since: null,
+  minOrder: 0,
+  validDays: 30,
+  monthlyBudget: 10_000,
+  gifts: [
+    { id: "free-delivery", kind: "free_delivery", type: "flat", value: 0, maxDiscount: 0, minOrder: 0, chance: 35, monthlyLimit: null },
+    { id: "flat-50", kind: "cart", type: "flat", value: 50, maxDiscount: 0, minOrder: 499, chance: 30, monthlyLimit: null },
+    { id: "percent-5", kind: "cart", type: "percent", value: 5, maxDiscount: 50, minOrder: 0, chance: 20, monthlyLimit: null },
+    { id: "percent-10", kind: "coupon", type: "percent", value: 10, maxDiscount: 100, minOrder: 0, chance: 12, monthlyLimit: 200 },
+    { id: "flat-100", kind: "coupon", type: "flat", value: 100, maxDiscount: 0, minOrder: 999, chance: 3, monthlyLimit: 20 },
+  ],
+};
+
 export interface AppSettings {
-  brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; grievanceOfficer: string };
+  brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; /** Mobile number for WhatsApp ("" = not offered). */ supportWhatsapp: string; grievanceOfficer: string };
   /** Links to the social media pages, shown as icons in the footer ("" = no icon). Edited in Admin → settings. */
   social: Record<SocialNetwork, string>;
   service: { maxRadiusKm: number; defaultCity: string; timeZone: string };
@@ -65,6 +106,8 @@ export interface AppSettings {
   operations: OperationsSettings;
   /** Refill reminders: see refills.ts. Edited in Admin → Refill reminders. */
   refills: { enabled: boolean; daysBefore: number; lastDaysBefore: number };
+  /** Spin the wheel after an order: see spin.ts. Edited in Admin → Spin the wheel. */
+  spin: SpinSettings;
   /** OTP delivery mode (Testing = no SMS sent, returns code; Live = sends real random 6-digit OTP). */
   otp: {
     mode: "test" | "live";
@@ -87,8 +130,14 @@ export interface AppSettings {
   };
 }
 
+/** Contact details for customers. The built-in examples are never shown: nobody would answer there. */
+export function shownContact(b: AppSettings["brand"]) {
+  const real = (v: string, example: string) => (v.trim() && v.trim() !== example ? v.trim() : null);
+  return { phone: real(b.supportPhone, DEFAULT_SETTINGS.brand.supportPhone), email: real(b.supportEmail, DEFAULT_SETTINGS.brand.supportEmail), whatsapp: real(b.supportWhatsapp ?? "", "") };
+}
+
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
-export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "social", "app", "otp"] as const;
+export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "spin", "social", "app", "otp"] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
@@ -96,6 +145,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     tagline: "Medicines, lab tests & doctors near you",
     supportPhone: "1800-000-0000",
     supportEmail: "support@example.com",
+    supportWhatsapp: "",
     grievanceOfficer: "Grievance Officer (to be appointed)",
   },
   social: { facebook: "", instagram: "", snapchat: "", linkedin: "" },
@@ -130,6 +180,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   images: {},
   operations: DEFAULT_OPERATIONS,
   refills: { enabled: true, daysBefore: 5, lastDaysBefore: 1 },
+  spin: DEFAULT_SPIN,
   otp: {
     mode: "test",
     provider: "fast2sms",

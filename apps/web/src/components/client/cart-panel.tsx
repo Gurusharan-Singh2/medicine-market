@@ -4,6 +4,7 @@ import { useCart } from "@/components/client/cart-context";
 import { api } from "@/components/client/fetcher";
 import { Bill } from "@/components/client/bill";
 import { CouponList, CouponRow } from "@/components/client/coupons";
+import { CartGifts } from "@/components/client/cart-gifts";
 import { PayButton } from "@/components/client/pay-button";
 import { useToast } from "@/components/client/toast";
 import { ProductRail, ProductThumb } from "@/components/shop/product-card";
@@ -84,9 +85,10 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
   const [customTip, setCustomTip] = useState<string | null>(null);
   const [couponOpen, setCouponOpen] = useState(false);
   const [applied, setApplied] = useState<string | null>(null);
+  const [later, setLater] = useState<number[]>([]); // spin gifts kept for another order
   const [loc, setLoc] = useState<{ ok: boolean; label: string; user: boolean }>({ ok: false, label: "", user: false });
   const lines = useMemo(() => Object.entries(items).map(([id, qty]) => ({ productId: Number(id), qty })), [items]);
-  const key = JSON.stringify(lines) + applied + tip + donate;
+  const key = JSON.stringify(lines) + applied + tip + donate + later;
 
   useEffect(() => {
     const d = document.documentElement.dataset;
@@ -95,7 +97,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
 
   useEffect(() => {
     if (!lines.length) return setQ(null);
-    const t = setTimeout(() => void api<Quote>("/api/v1/checkout/quote", { body: { items: lines, couponCode: applied, tip, donate } }).then(setQ).catch(() => setQ(null)), 150);
+    const t = setTimeout(() => void api<Quote>("/api/v1/checkout/quote", { body: { items: lines, couponCode: applied, tip, donate, laterGiftIds: later } }).then(setQ).catch(() => setQ(null)), 150);
     return () => clearTimeout(t);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -125,6 +127,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
     if (applied) qs.set("coupon", applied);
     if (tip) qs.set("tip", String(tip));
     if (donate && q?.donationOffer) qs.set("donate", "1");
+    if (later.length) qs.set("later", later.join(","));
     const dest = `/checkout${qs.size ? `?${qs}` : ""}`;
     onClose?.();
     router.push(loc.user ? dest : `/login?next=${encodeURIComponent(dest)}`);
@@ -225,12 +228,15 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
 
         <Suggestions ids={lines.map((l) => l.productId)} onNavigate={onClose} />
 
+        <CartGifts gifts={q?.gifts ?? []} onLater={(id) => setLater([...later, id])} onUse={(id) => setLater(later.filter((x) => x !== id))} />
+
         <CouponRow
           offers={q?.coupons ?? []}
           applied={applied}
           error={q?.couponError}
           saved={t?.discountKind === "coupon" ? Number(t.discount) : 0}
           refillWins={t?.discountKind === "refill"}
+          giftWins={t?.discountKind === "gift"}
           onApply={setApplied}
           onRemove={() => setApplied(null)}
           onSeeAll={() => setCouponOpen(true)}

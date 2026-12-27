@@ -36,6 +36,8 @@ export const quoteSchema = z.object({
   couponCode: z.string().trim().max(30).optional().nullable(),
   tip: z.coerce.number().min(0).max(200).optional(),
   donate: z.boolean().optional(),
+  /** Spin gifts the customer keeps for another order. */
+  laterGiftIds: z.array(id).max(50).optional(),
 });
 
 /** Choices for the delivery partner, as shown at checkout. The order needs a code at the door, so there is no "leave at the door". */
@@ -52,6 +54,8 @@ export const placeOrderSchema = z.object({
   note: z.string().trim().max(120).optional(),
   /** Surge charge shown to the customer, so a surge that starts later never surprises them. */
   surgeFee: z.number().min(0).max(1000).optional(),
+  /** Spin gifts in the total that was shown. */
+  giftIds: z.array(id).max(5).optional(),
 });
 
 export const rxReviewSchema = z.object({ action: z.enum(["approved", "rejected", "needs_clarity"]), reason: z.string().trim().max(500).optional() });
@@ -252,3 +256,31 @@ export type AddressInput = z.infer<typeof addressSchema>;
 export type VendorRegistration = z.infer<typeof vendorRegistrationSchema>;
 export type PartnerRegistration = z.infer<typeof partnerRegistrationSchema>;
 export { z };
+
+const rupees = z.number().min(0).max(100_000);
+export const spinSchema = z.object({
+  enabled: z.boolean(),
+  minOrder: rupees,
+  validDays: z.number().int().min(1).max(365),
+  monthlyBudget: z.number().min(0).max(10_000_000),
+  gifts: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+        kind: z.enum(["coupon", "cart", "free_delivery"]),
+        type: z.enum(["percent", "flat"]),
+        value: rupees,
+        maxDiscount: rupees,
+        minOrder: rupees,
+        chance: z.number().min(0).max(100),
+        monthlyLimit: z.number().int().min(0).max(1_000_000).nullable(),
+      })
+        .refine((g) => g.kind === "free_delivery" || g.value > 0, "Every discount needs an amount above 0")
+        .refine((g) => g.kind === "free_delivery" || g.type === "flat" || (g.value <= 100 && g.maxDiscount > 0), "A percent gift needs a highest discount in ₹, and can be at most 100%")
+        .refine((g) => g.kind === "free_delivery" || g.type === "percent" || g.minOrder >= g.value, "A ₹ gift needs a smallest order of at least the same amount"),
+    )
+    .min(2, "Add at least 2 gifts")
+    .max(8),
+})
+  .refine((s) => new Set(s.gifts.map((g) => g.id)).size === s.gifts.length, "Two gifts have the same id")
+  .refine((s) => Math.abs(s.gifts.reduce((n, g) => n + g.chance, 0) - 100) < 0.05, "The chances must add up to 100%");

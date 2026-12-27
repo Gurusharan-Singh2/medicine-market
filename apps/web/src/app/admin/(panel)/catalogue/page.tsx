@@ -8,6 +8,7 @@ import { getSetting, imageFor } from "@medical/core";
 import { categories, compositions, db, products, SECTION, vendors } from "@medical/database";
 import { and, asc, eq, like, or, sql } from "drizzle-orm";
 import { CategoryManager } from "./category-manager";
+import { DetailsCard } from "./details-form";
 import { ImportCsvCard } from "./import-form";
 
 const A = "/api/v1/admin/actions";
@@ -33,6 +34,7 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
       <SectionTabs sections={tabs} current={current.id} />
       {current.id === SECTION.medicine && <p className="text-sm text-ink-3">Product information must come from verified sources and be reviewed by a qualified pharmacist before it is marked “reviewed”. Restricted items can never be ordered online.</p>}
       <ImportCsvCard key={current.id} sections={all} current={current} categories={cats.map((c) => ({ id: c.id, name: c.name }))} vendors={approvedVendors} />
+      {tabs.find((t) => t.id === current.id)?.count ? <DetailsCard key={`d${current.id}`} section={current} /> : null}
       <form><input type="hidden" name="section" value={current.id} /><input name="q" defaultValue={q} placeholder="Search name or composition" className="h-10 w-full max-w-md rounded-xl border border-line px-3 text-sm" /></form>
       <Table head={["Product", "Category", "MRP", "Flags", ""]}>
         {rows.map(({ p, cat, comp }) => (
