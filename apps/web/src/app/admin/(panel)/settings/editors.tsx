@@ -378,6 +378,48 @@ export function AppBrandingEditor({ value, presets }: { value: AppSettings["app"
         </div>
       </Field>
 
+      <div className="space-y-3 rounded-xl border border-line bg-bg-2/40 p-3.5">
+        <div>
+          <div className="text-sm font-bold text-ink">App updates (Force &amp; Soft Update)</div>
+          <div className="text-xs text-ink-3">
+            Compare against the installed Android APK&apos;s <code>versionCode</code> (latest built APK: <b>v1.7 = versionCode 8</b>). Leave <b>0</b> to disable.
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Minimum versionCode (Force update)" hint="Older APKs are blocked until updated (no Later button).">
+            <Input
+              type="number"
+              min={0}
+              value={form.minVersionCode ?? 0}
+              onChange={(e) => setForm({ ...form, minVersionCode: Number(e.target.value) || 0 })}
+            />
+          </Field>
+          <Field label="Latest versionCode (Soft update)" hint="Older APKs see an optional prompt with a Later button.">
+            <Input
+              type="number"
+              min={0}
+              value={form.latestVersionCode ?? 0}
+              onChange={(e) => setForm({ ...form, latestVersionCode: Number(e.target.value) || 0 })}
+            />
+          </Field>
+        </div>
+        <Field label="Update URL (Play Store or direct APK link)" hint="Example: https://play.google.com/store/apps/details?id=in.nearwell.app">
+          <Input
+            value={form.updateUrl ?? ""}
+            placeholder="https://play.google.com/store/apps/details?id=in.nearwell.app"
+            onChange={(e) => setForm({ ...form, updateUrl: e.target.value })}
+          />
+        </Field>
+        <Field label="Update message">
+          <Input
+            value={form.updateMessage ?? ""}
+            maxLength={300}
+            placeholder="A new version of Nearwell is available with improvements and bug fixes."
+            onChange={(e) => setForm({ ...form, updateMessage: e.target.value })}
+          />
+        </Field>
+      </div>
+
       <p className="text-[11px] text-ink-3">
         Note: Uploaded <b>App / PWA icon</b> updates the installable web/PWA icon immediately. Android APK home-screen icons must be compiled inside the APK — use the 4 presets above for live switching, or rebuild the APK to bake in a new custom icon.
       </p>
