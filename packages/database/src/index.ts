@@ -30,9 +30,9 @@ export function getPool(): mysql.Pool {
     globalForDb.__medicalPool = mysql.createPool({
       uri: databaseUrl(),
       ...connectionExtras(),
-      connectionLimit: Number(process.env.DB_POOL_SIZE ?? 10),
-      maxIdle: 2,
-      idleTimeout: 30000,
+      // Few connections that stay open: shared hosts such as Hostinger allow only 500 new ones per hour,
+      // and on Vercel every running copy of the site has a pool of its own.
+      connectionLimit: Number(process.env.DB_POOL_SIZE ?? 2),
       enableKeepAlive: true,
       keepAliveInitialDelay: 10000,
       connectTimeout: 10000,
@@ -44,6 +44,14 @@ export function getPool(): mysql.Pool {
     });
   }
   return globalForDb.__medicalPool;
+}
+
+const UNREACHABLE = new Set(["ER_USER_LIMIT_REACHED", "ER_TOO_MANY_USER_CONNECTIONS", "ER_CON_COUNT_ERROR", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "PROTOCOL_CONNECTION_LOST"]);
+
+/** True if a query failed because the database could not be reached, not because of the query itself. */
+export function isDatabaseUnreachable(e: unknown): boolean {
+  for (let x = e, i = 0; x instanceof Error && i < 5; x = x.cause, i++) if (UNREACHABLE.has(String((x as { code?: unknown }).code))) return true;
+  return false;
 }
 
 /** Shared Drizzle instance (one pool per process; survives Next.js hot reload). */
