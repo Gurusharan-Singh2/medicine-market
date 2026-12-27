@@ -164,7 +164,8 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
                 label="Banner image (optional — shows large on Android & Chrome)"
                 value={image}
                 onChange={setImage}
-                hint="Best size: 1024 × 512 px (2:1 landscape), under 1 MB. Auto-converted to WebP."
+                format="jpeg"
+                hint="Best size: 1024 × 512 px (2:1 landscape). Auto-optimized as JPEG (< 1 MB) for all Android versions."
               />
               <Input
                 value={image}

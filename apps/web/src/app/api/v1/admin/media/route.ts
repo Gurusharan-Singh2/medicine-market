@@ -17,20 +17,28 @@ export const POST = route({ roles: ["admin", "support"] }, async ({ user, req, i
   if (!v.ok) throw badRequest(v.error);
   if (v.ext === "pdf") throw badRequest("Only JPG, PNG or WEBP pictures are allowed");
 
-  const webp = await sharp(buf)
-    .rotate()
-    .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-    .webp({ quality, effort: 5 })
-    .toBuffer();
-  const meta = await sharp(webp).metadata();
-  const key = await saveFile("media", webp, "webp");
-  await audit({ id: user!.id, role: user!.role }, "admin.media.upload", "media", null, { key, format: "webp", quality, originalSize: buf.length, size: webp.length }, ip);
+  const wantJpeg = fd.get("format") === "jpeg";
+  const out = wantJpeg
+    ? await sharp(buf)
+        .rotate()
+        .resize({ width: 1024, height: 512, fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 84, mozjpeg: true })
+        .toBuffer()
+    : await sharp(buf)
+        .rotate()
+        .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+        .webp({ quality, effort: 5 })
+        .toBuffer();
+  const format = wantJpeg ? "jpg" : "webp";
+  const meta = await sharp(out).metadata();
+  const key = await saveFile("media", out, format);
+  await audit({ id: user!.id, role: user!.role }, "admin.media.upload", "media", null, { key, format, quality, originalSize: buf.length, size: out.length }, ip);
   return {
     url: `/api/v1/media/${key}`,
-    format: "webp",
+    format,
     quality,
     originalSize: buf.length,
-    size: webp.length,
+    size: out.length,
     width: meta.width ?? 0,
     height: meta.height ?? 0,
   };
