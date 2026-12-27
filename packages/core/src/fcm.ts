@@ -70,21 +70,33 @@ async function accessToken(creds: FcmCreds): Promise<string> {
   return data.access_token;
 }
 
-export async function saveDeviceToken(userId: number, token: string, platform: "android" | "ios" = "android") {
+export async function saveDeviceToken(userId: number | null, token: string, platform: "android" | "ios" = "android") {
   const clean = token.trim();
   if (clean.length < 20 || clean.length > 512) throw badRequest("Invalid device notification token");
   const tokenHash = sha256(clean);
-  await db
-    .insert(devicePushTokens)
-    .values({ userId, tokenHash, token: clean, platform })
-    .onDuplicateKeyUpdate({ set: { userId, token: clean, platform } });
-  const all = await db.select({ id: devicePushTokens.id }).from(devicePushTokens).where(eq(devicePushTokens.userId, userId)).orderBy(devicePushTokens.id);
-  const old = all.slice(0, -MAX_DEVICES).map((x) => x.id);
-  if (old.length) await db.delete(devicePushTokens).where(inArray(devicePushTokens.id, old));
+  if (userId !== null) {
+    await db
+      .insert(devicePushTokens)
+      .values({ userId, tokenHash, token: clean, platform })
+      .onDuplicateKeyUpdate({ set: { userId, token: clean, platform } });
+    const all = await db.select({ id: devicePushTokens.id }).from(devicePushTokens).where(eq(devicePushTokens.userId, userId)).orderBy(devicePushTokens.id);
+    const old = all.slice(0, -MAX_DEVICES).map((x) => x.id);
+    if (old.length) await db.delete(devicePushTokens).where(inArray(devicePushTokens.id, old));
+  } else {
+    // Guest install: save without overwriting an already-linked user_id if the same token re-registers while logged out.
+    await db
+      .insert(devicePushTokens)
+      .values({ userId: null, tokenHash, token: clean, platform })
+      .onDuplicateKeyUpdate({ set: { token: clean, platform } });
+  }
 }
 
-export async function removeDeviceToken(userId: number, token: string) {
-  await db.delete(devicePushTokens).where(and(eq(devicePushTokens.userId, userId), eq(devicePushTokens.tokenHash, sha256(token.trim()))));
+export async function removeDeviceToken(userId: number | null, token: string) {
+  if (userId === null) return;
+  await db
+    .update(devicePushTokens)
+    .set({ userId: null })
+    .where(and(eq(devicePushTokens.userId, userId), eq(devicePushTokens.tokenHash, sha256(token.trim()))));
 }
 
 export async function hasDeviceToken(userId: number): Promise<boolean> {
@@ -93,12 +105,9 @@ export async function hasDeviceToken(userId: number): Promise<boolean> {
   return !!row;
 }
 
-/** Sends a high-priority heads-up & lock-screen notification to every registered app device for the user. */
-export async function sendFcm(userId: number, message: { title: string; body: string; link: string }): Promise<{ sent: number; failed: number }> {
+async function sendToTokenRows(rows: { id: number; token: string }[], message: { title: string; body: string; link: string }): Promise<{ sent: number; failed: number }> {
   const creds = getCreds();
-  if (!creds) return { sent: 0, failed: 0 };
-  const rows = await db.select().from(devicePushTokens).where(eq(devicePushTokens.userId, userId)).catch(() => []);
-  if (!rows.length) return { sent: 0, failed: 0 };
+  if (!creds || !rows.length) return { sent: 0, failed: 0 };
 
   const bearer = await accessToken(creds);
   const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(creds.projectId)}/messages:send`;
@@ -133,7 +142,7 @@ export async function sendFcm(userId: number, message: { title: string; body: st
         continue;
       }
       const errText = await res.text().catch(() => "");
-      if (res.status === 404 || errText.includes("UNREGISTERED") || errText.includes("NOT_FOUND")) {
+      if (row.id > 0 && (res.status === 404 || errText.includes("UNREGISTERED") || errText.includes("NOT_FOUND"))) {
         await db.delete(devicePushTokens).where(eq(devicePushTokens.id, row.id));
       } else {
         failed++;
@@ -145,4 +154,22 @@ export async function sendFcm(userId: number, message: { title: string; body: st
     }
   }
   return { sent, failed };
+}
+
+/** Sends a high-priority heads-up & lock-screen notification to every registered app device for the user. */
+export async function sendFcm(userId: number, message: { title: string; body: string; link: string }): Promise<{ sent: number; failed: number }> {
+  const rows = await db.select({ id: devicePushTokens.id, token: devicePushTokens.token }).from(devicePushTokens).where(eq(devicePushTokens.userId, userId)).catch(() => []);
+  return sendToTokenRows(rows, message);
+}
+
+/** Sends directly to one FCM token (used for guest welcome push before sign-in). */
+export async function sendFcmToToken(token: string, message: { title: string; body: string; link: string }): Promise<{ sent: number; failed: number }> {
+  return sendToTokenRows([{ id: 0, token: token.trim() }], message);
+}
+
+/** Sends to all registered app devices (both signed-in and guest installs). */
+export async function sendFcmToAll(message: { title: string; body: string; link: string }, limit = 500): Promise<{ sent: number; failed: number; targeted: number }> {
+  const rows = await db.select({ id: devicePushTokens.id, token: devicePushTokens.token }).from(devicePushTokens).limit(limit).catch(() => []);
+  const res = await sendToTokenRows(rows, message);
+  return { ...res, targeted: rows.length };
 }

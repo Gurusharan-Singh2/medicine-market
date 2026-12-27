@@ -43,6 +43,7 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
   const [link, setLink] = useState("/");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -56,6 +57,7 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
     }
     setBusy(true);
     setResult(null);
+    setError(null);
     try {
       const res = await api<{ targeted: number; reached: number; failed: number }>("/api/v1/admin/notifications", {
         body: {
@@ -66,7 +68,7 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
           target: audience === "user" ? target.trim() : undefined,
         },
       });
-      const msg = `Sent to ${res.reached} of ${res.targeted} user(s)${res.failed ? ` (${res.failed} failed)` : ""}.`;
+      const msg = `Sent to ${res.reached} of ${res.targeted} device(s)${res.failed ? ` (${res.failed} failed)` : ""}.`;
       setResult(msg);
       toast(msg);
       setTitle("");
@@ -75,7 +77,9 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
       if (fresh) setStats(fresh);
       router.refresh();
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not send notification", "err");
+      const msg = err instanceof Error ? err.message : "Could not send notification";
+      setError(msg);
+      toast(msg, "err");
     } finally {
       setBusy(false);
     }
@@ -156,6 +160,7 @@ export function NotificationComposer({ initial }: { initial: PushStats }) {
                 <Send className="size-4" /> Send notification
               </Button>
               {result && <span className="text-sm font-medium text-brand-700">{result}</span>}
+              {error && <span className="text-sm font-medium text-red-600">{error}</span>}
             </div>
           </form>
         </Card>
