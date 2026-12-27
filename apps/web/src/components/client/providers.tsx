@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, type ReactNode } from "react";
 import { CartProvider } from "./cart-context";
+import { NativePushBridge } from "./native-push";
 import { ToastProvider } from "./toast";
 
 function useServiceWorker() {
@@ -43,6 +44,7 @@ export function Providers({ children, cart = true, toastTop }: { children: React
   useNativeSafeArea();
   return (
     <ToastProvider top={toastTop}>
+      <NativePushBridge />
       <NetworkBanner />
       {cart ? <CartProvider>{children}</CartProvider> : children}
     </ToastProvider>
