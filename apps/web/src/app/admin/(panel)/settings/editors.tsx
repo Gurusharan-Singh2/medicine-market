@@ -2,7 +2,7 @@
 import { api } from "@/components/client/fetcher";
 import { useToast } from "@/components/client/toast";
 import { useAdminSave } from "@/components/portal/use-admin-save";
-import { Button, Field, Input, Textarea } from "@/components/ui";
+import { Badge, Button, Field, Input, Select, Textarea } from "@/components/ui";
 import type { AppIconPreset, AppSettings } from "@medical/core";
 import { useState } from "react";
 
@@ -41,6 +41,78 @@ export function SocialEditor({ value }: { value: AppSettings["social"] }) {
       </div>
       <Button size="sm" loading={busy} disabled={JSON.stringify(links) === JSON.stringify(value)}>Save</Button>
     </form>
+  );
+}
+
+/** Toggle between Testing OTP (no SMS sent) and Real/Live OTP, while keeping Fast2SMS, MSG91 & WhatsApp options. */
+export function OtpSettingsEditor({
+  value,
+  status,
+}: {
+  value: AppSettings["otp"];
+  status: { fast2sms: boolean; msg91: boolean; whatsapp: boolean; email: boolean; google: boolean };
+}) {
+  const { save, busy } = useAdminSave();
+  const [cfg, setCfg] = useState(value);
+  const changed = cfg.mode !== value.mode || cfg.provider !== value.provider;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-bold">Login OTP & Google Sign-In</h2>
+          <p className="text-xs text-ink-3">Switch between Testing mode (zero SMS cost) and Real/Live mode (sends random 6-digit OTP).</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge tone={status.fast2sms ? "green" : "red"}>Fast2SMS DLT: {status.fast2sms ? "Ready" : "Missing keys"}</Badge>
+          <Badge tone={status.whatsapp ? "green" : "gray"}>WhatsApp OTP: {status.whatsapp ? "Ready" : "Not set"}</Badge>
+          <Badge tone={status.msg91 ? "green" : "gray"}>MSG91: {status.msg91 ? "Ready" : "Not set"}</Badge>
+          <Badge tone={status.google ? "green" : "gray"}>Google Auth: {status.google ? "Ready" : "Not set"}</Badge>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <div className="text-[13px] font-medium text-ink-2">OTP Mode</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setCfg({ ...cfg, mode: "test" })}
+              className={`rounded-xl border px-3 py-2.5 text-left text-sm transition ${cfg.mode === "test" ? "border-amber-500 bg-amber-50 text-amber-900" : "border-line bg-white text-ink-2 hover:bg-bg-2"}`}
+            >
+              <div className="font-bold">Testing mode</div>
+              <div className="text-[11px] opacity-80">OTP not sent (shown on screen)</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCfg({ ...cfg, mode: "live" })}
+              className={`rounded-xl border px-3 py-2.5 text-left text-sm transition ${cfg.mode === "live" ? "border-brand-600 bg-brand-50 text-brand-900" : "border-line bg-white text-ink-2 hover:bg-bg-2"}`}
+            >
+              <div className="font-bold">Real / Live mode</div>
+              <div className="text-[11px] opacity-80">Sends random 6-digit OTP</div>
+            </button>
+          </div>
+        </div>
+
+        <Field label="SMS / WhatsApp Provider" hint="WhatsApp Cloud API option is preserved alongside Fast2SMS DLT & MSG91.">
+          <Select value={cfg.provider} onChange={(e) => setCfg({ ...cfg, provider: e.target.value as AppSettings["otp"]["provider"] })}>
+            <option value="fast2sms">Fast2SMS SMS (DLT — ₹0.25/SMS)</option>
+            <option value="whatsapp">WhatsApp Cloud API (Official Auth Template)</option>
+            <option value="msg91">MSG91 SMS</option>
+          </Select>
+        </Field>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" loading={busy} disabled={!changed} onClick={() => void save({ action: "otp.save", ...cfg })}>
+          Save OTP settings
+        </Button>
+        <span className="text-xs text-ink-3">
+          {cfg.mode === "test"
+            ? "Safe: zero Fast2SMS/WhatsApp credits will be used."
+            : `Live: sends real random 6-digit OTP via ${cfg.provider.toUpperCase()}.`}
+        </span>
+      </div>
+    </div>
   );
 }
 

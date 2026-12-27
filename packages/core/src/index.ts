@@ -18,6 +18,7 @@ export * from "./fcm";
 export * from "./refills";
 export * from "./storage";
 export * from "./auth";
+export * from "./otp-providers";
 export * from "./pincodes";
 export * from "./serviceability";
 export * from "./catalogue";

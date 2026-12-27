@@ -65,6 +65,11 @@ export interface AppSettings {
   operations: OperationsSettings;
   /** Refill reminders: see refills.ts. Edited in Admin → Refill reminders. */
   refills: { enabled: boolean; daysBefore: number; lastDaysBefore: number };
+  /** OTP delivery mode (Testing = no SMS sent, returns code; Live = sends real random 6-digit OTP). */
+  otp: {
+    mode: "test" | "live";
+    provider: "fast2sms" | "msg91" | "whatsapp";
+  };
   /** Mobile app branding: animated splash screen & pre-bundled Android launcher icon preset. */
   app: {
     iconPreset: AppIconPreset;
@@ -78,7 +83,7 @@ export interface AppSettings {
 }
 
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
-export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "social", "app"] as const;
+export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "social", "app", "otp"] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
@@ -120,6 +125,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   images: {},
   operations: DEFAULT_OPERATIONS,
   refills: { enabled: true, daysBefore: 5, lastDaysBefore: 1 },
+  otp: {
+    mode: "test",
+    provider: "fast2sms",
+  },
   app: {
     iconPreset: "default",
     appIconUrl: "",

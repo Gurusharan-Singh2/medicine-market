@@ -4,6 +4,8 @@ import { hashPassword, numericCode, randomToken, sha256, verifyPassword, verifyT
 import { badRequest, forbidden, tooMany, unauthorized } from "./errors";
 import { rateLimit } from "./redis";
 import { audit } from "./audit";
+import { getSetting } from "./settings";
+import { sendOtpEmail, sendOtpSmsOrWhatsapp, type OtpProvider } from "./otp-providers";
 
 export interface SessionUser {
   id: number;
@@ -31,14 +33,50 @@ export function normalisePhone(p: string): string {
   return digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
 }
 
-/** Sends a login OTP. With the mock SMS provider the code is logged; in development it is also returned. */
-export async function requestOtp(rawTarget: string, ip: string): Promise<{ sent: true; devCode?: string }> {
-  const target = rawTarget.includes("@") ? rawTarget.trim().toLowerCase() : normalisePhone(rawTarget);
+/** Sends a login OTP. In Admin Testing mode, nothing is sent and `devCode` is returned. In Live mode, a random 6-digit OTP is sent via the configured provider. */
+export async function requestOtp(rawTarget: string, ip: string): Promise<{ sent: true; mode: "test" | "live"; provider?: OtpProvider | "email"; devCode?: string }> {
+  const isEmail = rawTarget.includes("@");
+  const target = isEmail ? rawTarget.trim().toLowerCase() : normalisePhone(rawTarget);
   if (!(await rateLimit(`otp:t:${target}`, 5, 600)) || !(await rateLimit(`otp:ip:${ip}`, 30, 600))) throw tooMany();
   const code = numericCode(6);
+  const otpCfg = await getSetting("otp");
+  const isLive = otpCfg.mode === "live";
+
   await db.insert(otpCodes).values({ target, purpose: "login", codeHash: sha256(`${target}:${code}`), expiresAt: new Date(Date.now() + OTP_TTL_MIN * 60_000) });
-  console.info(`[sms:mock] OTP for ${target.replace(/.(?=.{3})/g, "•")}: ${otpEchoEnabled() ? code : "******"}`);
-  return otpEchoEnabled() ? { sent: true, devCode: code } : { sent: true };
+
+  if (!isLive) {
+    console.info(`[otp:test] OTP for ${target.replace(/.(?=.{3})/g, "•")}: ${code} (not sent — testing mode)`);
+    return { sent: true, mode: "test", devCode: code };
+  }
+
+  try {
+    if (isEmail) {
+      await sendOtpEmail(target, code);
+      return { sent: true, mode: "live", provider: "email" };
+    }
+    await sendOtpSmsOrWhatsapp(target, code, otpCfg.provider);
+    return { sent: true, mode: "live", provider: otpCfg.provider };
+  } catch (e) {
+    throw badRequest(e instanceof Error ? e.message : "Failed to send OTP");
+  }
+}
+
+/** Signs in or creates a customer account using a verified Google email address. Staff accounts must still use password + 2FA. */
+export async function googleLogin(rawEmail: string, name: string | null, ip: string): Promise<SessionUser> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email.includes("@")) throw badRequest("Invalid Google email address");
+  const [existing] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  let user = existing;
+  if (!user) {
+    const [res] = await db.insert(users).values({ role: "customer", email, name: name?.slice(0, 120) || null, dataConsentAt: new Date() });
+    await db.insert(customerProfiles).values({ userId: res.insertId });
+    [user] = await db.select().from(users).where(eq(users.id, res.insertId)).limit(1);
+  }
+  if (!user || user.status === "suspended" || user.status === "deleted") throw forbidden("This account is not active");
+  if (STAFF_ROLES.includes(user.role)) throw forbidden("Staff accounts must sign in with email, password and 2FA");
+  await db.update(users).set({ lastLoginAt: new Date(), ...(name && !user.name ? { name: name.slice(0, 120) } : {}) }).where(eq(users.id, user.id));
+  await audit({ id: user.id, role: user.role }, "auth.google_login", "user", user.id, undefined, ip);
+  return { id: user.id, role: user.role, name: user.name, phone: user.phone, email: user.email };
 }
 
 export async function verifyOtp(rawTarget: string, code: string, ip: string, roles?: Role[]): Promise<SessionUser> {

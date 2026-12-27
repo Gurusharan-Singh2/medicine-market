@@ -8,6 +8,7 @@ import { expireDeliveryOffer, expireVendorOffer } from "./orders";
 import { getSetting } from "./settings";
 import { sendPush, pushReady } from "./push";
 import { fcmReady } from "./fcm";
+import { fast2smsReady, sendFast2SmsDlt } from "./otp-providers";
 import type { NotificationJob, TimeoutJob } from "./queues";
 import nodemailer, { type Transporter } from "nodemailer";
 
@@ -24,6 +25,16 @@ const mock = (channel: string): Provider => ({
     console.info(`[${channel}:mock] to=${maskTo(to)} | ${title}${process.env.NODE_ENV === "production" ? "" : ` — ${body}`}`);
   },
 });
+
+function fast2smsSms(): Provider {
+  return {
+    name: "fast2sms",
+    async send(to, _title, body, job) {
+      const vars = job.vars?.code ? String(job.vars.code) : body;
+      await sendFast2SmsDlt(to, vars);
+    },
+  };
+}
 
 function msg91Sms(): Provider {
   return {
@@ -93,7 +104,7 @@ function whatsappCloud(): Provider {
 }
 
 export const notificationProviders: Record<"sms" | "email" | "push" | "whatsapp", Provider> = {
-  sms: process.env.MSG91_AUTH_KEY ? msg91Sms() : mock("sms"),
+  sms: fast2smsReady() ? fast2smsSms() : process.env.MSG91_AUTH_KEY ? msg91Sms() : mock("sms"),
   email: process.env.SMTP_HOST ? smtpEmail() : mock("email"),
   push: pushReady() || fcmReady() ? webPush() : mock("push"),
   whatsapp: process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID ? whatsappCloud() : mock("whatsapp"),
@@ -103,7 +114,8 @@ export const notificationProviders: Record<"sms" | "email" | "push" | "whatsapp"
 export const channelStatus = () => ({
   push: pushReady() || fcmReady(),
   fcm: fcmReady(),
-  sms: !!process.env.MSG91_AUTH_KEY,
+  sms: fast2smsReady() || !!process.env.MSG91_AUTH_KEY,
+  fast2sms: fast2smsReady(),
   email: !!process.env.SMTP_HOST,
   whatsapp: !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID && process.env.WHATSAPP_REFILL_TEMPLATE),
 });
