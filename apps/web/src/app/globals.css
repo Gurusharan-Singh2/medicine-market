@@ -289,6 +289,17 @@ body {
   transition: background-color 99999s;
 }
 
+/* New delivery: the time left to answer. */
+.time-bar {
+  transform-origin: 0 50%;
+  animation: time-bar linear forwards;
+}
+@keyframes time-bar {
+  to {
+    transform: scaleX(0);
+  }
+}
+
 /* Login page of delivery partners: clouds that pass by, and words and a scooter that ride in. */
 .cloud {
   position: absolute;

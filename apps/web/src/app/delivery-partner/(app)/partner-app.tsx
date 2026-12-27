@@ -4,9 +4,12 @@ import { Map } from "@/components/client/map";
 import { beep, useRealtime } from "@/components/client/realtime";
 import { useToast } from "@/components/client/toast";
 import { Countdown } from "@/components/portal/countdown";
+import { LottieArt } from "@/components/portal/lottie-art";
+import { Sky } from "@/components/portal/sky";
 import { Card, Skeleton } from "@/components/ui";
-import { cn, inr } from "@/lib/utils";
-import { MapPin, Navigation, Phone, Star, Store } from "lucide-react";
+import { cn, fmtDate, inr, statusLabel } from "@/lib/utils";
+import { ChevronRight, MapPin, Navigation, Phone, Star, Store } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 interface Pt { lat: number; lng: number }
@@ -16,6 +19,7 @@ interface S {
   active: { orderId: number; code: string; status: string; earnings: string; arrivedAtPharmacy: boolean; pickup: { name: string; address: string; phone: string } & Pt; drop: { name: string; address: string; instructions: string | null; phoneMasked: string | null } & Pt; collect: string } | null;
   failed: { orderId: number; code: string } | null;
   earnings: { today: string; todayCount: number; week: string; month: string; pending: string };
+  history: { id: number; kind: string; amount: string; tip: string; createdAt: string }[];
 }
 
 const nav = (p: Pt) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving`;
@@ -43,6 +47,24 @@ function Place({ icon, title, address, children }: { icon: ReactNode; title: str
   );
 }
 const act2 = "flex h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-bold";
+
+const SCOOTER = "/health/partners/delivery.svg#svgView(viewBox(-46,-2,312,178))";
+const SKY = "linear-gradient(180deg, #1c4fd6 0%, #2f6be4 100%)";
+
+/** Online or offline: the one switch of the home screen. */
+function OnlineSwitch({ on, ...rest }: { on: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label="Take orders" {...rest} className={cn("flex h-11 items-center gap-2 rounded-full p-1 text-[15px] font-bold transition-colors disabled:opacity-60", on ? "bg-[#168048] pl-4" : "flex-row-reverse bg-white/20 pr-4")}>
+      {on ? "Online" : "Offline"}<span className="size-9 rounded-full bg-white shadow" aria-hidden />
+    </button>
+  );
+}
+
+/** The time left to answer, as a line that gets shorter. */
+function TimeBar({ to }: { to: string }) {
+  const [secs] = useState(() => Math.max(1, (new Date(to).getTime() - Date.now()) / 1000));
+  return <div className="h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden><i className="time-bar block h-full rounded-full bg-brand-600" style={{ animationDuration: `${secs}s` }} /></div>;
+}
 
 export function PartnerApp() {
   const toast = useToast();
@@ -146,8 +168,14 @@ export function PartnerApp() {
           <div className="flex items-baseline justify-between gap-3"><h1 className="text-xl font-extrabold">{STEPS[step]}</h1><b className="text-brand-700">{inr(a.earnings)}</b></div>
           <div className="mt-3 flex gap-1.5" role="img" aria-label={`Step ${step + 1} of 4`}>{STEPS.map((x, i) => <i key={x} className={cn("h-1.5 flex-1 rounded-full", i <= step ? "bg-brand-600" : "bg-brand-100")} />)}</div>
         </header>
-        <Map key={step} className={cn("w-full rounded-none! border-x-0!", step === 0 || step === 2 ? "h-60" : "h-36")} points={points} />
-        <div className="flex-1 space-y-3 p-4">
+        <Map key={step} className={cn("w-full rounded-none! border-0! [&_.leaflet-bottom]:bottom-5!", step === 0 || step === 2 ? "h-[clamp(12rem,31dvh,22rem)] [@media(max-height:680px)]:h-40" : "h-36")} points={points} />
+        <div className="relative z-10 -mt-5 flex-1 space-y-3 rounded-t-3xl bg-bg-2 p-4 pt-5">
+          {step >= 2 && (Number(a.collect) > 0 || a.drop.instructions) && (
+            <div className="rounded-2xl bg-warn-bg px-4 py-3 text-warn">
+              {Number(a.collect) > 0 && <p className="text-lg font-extrabold">Collect {inr(a.collect)} in cash</p>}
+              {a.drop.instructions && <p className="text-[15px] font-semibold">Customer note: {a.drop.instructions}</p>}
+            </div>
+          )}
           {step < 2 ? (
             <Place icon={<Store className="mt-0.5 size-6 shrink-0 text-brand-600" aria-hidden />} title={a.pickup.name} address={a.pickup.address}>
               <a href={nav(a.pickup)} target="_blank" className={cn(act2, "bg-brand-600 text-white")}><Navigation className="size-5" aria-hidden /> Directions</a>
@@ -159,8 +187,6 @@ export function PartnerApp() {
               {a.drop.phoneMasked && <p className="col-span-2 text-sm text-ink-3">Phone {a.drop.phoneMasked}. The number is hidden; support can call the customer for you.</p>}
             </Place>
           )}
-          {step >= 2 && a.drop.instructions && <p className="rounded-2xl bg-warn-bg px-4 py-3 text-[15px] font-semibold text-warn">Customer note: {a.drop.instructions}</p>}
-          {step >= 2 && Number(a.collect) > 0 && <p className="rounded-2xl bg-warn-bg px-4 py-3 text-lg font-extrabold text-warn">Collect {inr(a.collect)} in cash</p>}
           <p className="px-1 text-sm text-ink-3">Order #{a.code}</p>
         </div>
         <div className="sticky bottom-[calc(57px+var(--safe-bottom))] z-20 space-y-3 border-t border-line bg-white p-4">
@@ -193,43 +219,80 @@ export function PartnerApp() {
     const o = s.offer;
     return (
       <>
-        <Map key="offer" className="min-h-44 w-full flex-1 rounded-none! border-0!" points={points} />
-        <div className="relative -mt-6 rounded-t-3xl bg-white px-5 pb-6 pt-5 shadow-pop">
-          <div className="flex items-center justify-between text-lg"><h1 className="font-bold">New delivery</h1><Countdown to={o.expiresAt} onEnd={() => void load()} /></div>
-          <div className="mt-1 text-[52px] font-extrabold leading-tight tracking-tight">{inr(o.earningsEstimate)}</div>
-          <p className="text-[15px] text-ink-2">{o.totalKm} km in total, about {o.etaMins} min</p>
-          <dl className="mt-4 space-y-2.5 text-[15px]">
-            <div className="flex gap-3"><Store className="size-5 shrink-0 text-brand-600" aria-hidden /><div><dt className="font-bold">{o.vendorName}, {o.pickupKm} km away</dt><dd className="text-ink-3">{o.vendorAddress}</dd></div></div>
-            <div className="flex gap-3"><MapPin className="size-5 shrink-0 text-danger" aria-hidden /><div><dt className="font-bold">Deliver to PIN {o.area}, {o.dropKm} km further</dt><dd className="text-ink-3">{Number(o.collectAmount) > 0 ? `Collect ${inr(o.collectAmount)} in cash` : "Already paid, no cash"}</dd></div></div>
+        <div className="relative isolate overflow-hidden px-5 pb-12 text-white" style={{ background: SKY, paddingTop: "calc(var(--safe-top) + 1.25rem)" }}>
+          <div className="absolute inset-0 -z-10"><Sky /></div>
+          <h1 className="text-lg font-bold">New delivery</h1>
+          <p className="mt-3 text-[15px] text-white/90">You will earn</p>
+          <div className="text-[56px] font-extrabold leading-tight tracking-tight">{inr(o.earningsEstimate)}</div>
+          <div className="mt-2 flex flex-wrap gap-2 text-[15px] font-semibold"><span className="rounded-full bg-white/20 px-3 py-1">{o.totalKm} km in total</span><span className="rounded-full bg-white/20 px-3 py-1">About {o.etaMins} min</span><span className={cn("rounded-full px-3 py-1", Number(o.collectAmount) > 0 ? "bg-white text-warn" : "bg-white/20")}>{Number(o.collectAmount) > 0 ? `Collect ${inr(o.collectAmount)} cash` : "Already paid"}</span></div>
+        </div>
+        <div className="relative z-10 -mt-6 flex flex-1 flex-col rounded-t-3xl bg-white px-5 pb-5 pt-5">
+          <TimeBar key={o.id} to={o.expiresAt} />
+          <div className="mt-2 flex justify-between text-[15px] text-ink-2"><span>Time to answer</span><Countdown to={o.expiresAt} onEnd={() => void load()} /></div>
+          <dl className="mt-5 text-[15px]">
+            <div className="relative flex gap-3 pb-5">
+              <i className="absolute bottom-1 left-[19px] top-11 border-l-2 border-dashed border-line" aria-hidden />
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-50"><Store className="size-5 text-brand-600" aria-hidden /></span>
+              <div className="min-w-0"><dt className="font-bold">{o.vendorName}</dt><dd className="text-ink-3">{o.vendorAddress}</dd><dd className="mt-0.5 font-semibold text-ink-2">{o.pickupKm} km away</dd></div>
+            </div>
+            <div className="flex gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-danger-bg"><MapPin className="size-5 text-danger" aria-hidden /></span>
+              <div><dt className="font-bold">Customer in PIN {o.area}</dt><dd className="mt-0.5 font-semibold text-ink-2">{o.dropKm} km further</dd></div>
+            </div>
           </dl>
-          <BigButton className="mt-5 h-16 text-xl" disabled={busy} onClick={() => call(`/api/v1/delivery/offers/${o.id}`, { accept: true }, "Accepted. Go to the pharmacy")}>Accept</BigButton>
-          <button disabled={busy} onClick={() => call(`/api/v1/delivery/offers/${o.id}`, { accept: false, reason: "declined" }, "Rejected")} className="mt-2 h-11 w-full text-base font-semibold text-ink-2">Reject</button>
+        </div>
+        <div className="sticky bottom-[calc(57px+var(--safe-bottom))] z-20 bg-white px-5 pb-3 pt-2">
+          <BigButton className="h-16 text-xl" disabled={busy} onClick={() => call(`/api/v1/delivery/offers/${o.id}`, { accept: true }, "Accepted. Go to the pharmacy")}>Accept</BigButton>
+          <button disabled={busy} onClick={() => call(`/api/v1/delivery/offers/${o.id}`, { accept: false, reason: "declined" }, "Rejected")} className="mt-1 h-10 w-full text-base font-semibold text-ink-2">Reject</button>
         </div>
       </>
     );
   }
 
   const approved = s.partner.kycStatus === "approved";
+  const on = s.partner.online;
+  const [title, text] = !approved
+    ? s.partner.kycStatus === "pending" ? ["We are checking your documents", "You can go online after that."] : ["Your account can't take deliveries", "Please contact support."]
+    : on ? ["Looking for orders near you", "Keep this screen open. You will hear a sound for a new order."] : ["You are offline", "Go online to get orders near you."];
   return (
     <>
-      <header className="bg-brand-600 px-5 pb-5 text-white" style={{ paddingTop: "calc(var(--safe-top) + 1.25rem)" }}>
-        <div className="flex items-center justify-between text-[15px]"><b>{s.partner.name}</b><span className="flex items-center gap-1 font-semibold"><Star className="size-4 fill-current" aria-hidden /> {s.partner.rating}</span></div>
-        <p className="mt-5 text-[15px] text-white/90">Earned today</p>
-        <div className="text-[48px] font-extrabold leading-tight tracking-tight">{inr(s.earnings.today)}</div>
-        <p className="text-[15px] text-white/90">{s.earnings.todayCount} {Number(s.earnings.todayCount) === 1 ? "delivery" : "deliveries"} today, {inr(s.earnings.week)} this week</p>
-      </header>
-      {s.failed && (
-        <div className="m-4 mb-0 space-y-3 rounded-2xl bg-warn-bg p-4 text-warn">
-          <p className="font-semibold">Return order #{s.failed.code} to the pharmacy.</p>
-          <BigButton tone="blue" disabled={busy} onClick={() => call(`/api/v1/delivery/orders/${s.failed!.orderId}`, { action: "return_to_vendor" }, "Returned to the pharmacy")}>I have returned it</BigButton>
+      <header className="relative isolate overflow-hidden px-5 pb-16 text-white" style={{ background: SKY, paddingTop: "calc(var(--safe-top) + 1rem)" }}>
+        <div className="absolute inset-0 -z-10"><Sky /></div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0"><b className="block truncate text-lg leading-tight">{s.partner.name}</b><span className="mt-0.5 flex items-center gap-1 text-[15px] font-semibold"><Star className="size-4 fill-current" aria-hidden /> {s.partner.rating}</span></div>
+          {approved && <OnlineSwitch on={on} disabled={busy} onClick={toggle} />}
         </div>
-      )}
-      <Map key="wait" className="min-h-52 w-full flex-1 rounded-none! border-0!" points={points} />
-      <div className="space-y-3 bg-white p-4">
-        <p className="text-center text-base font-bold" role="status">{!approved ? (s.partner.kycStatus === "pending" ? "We are checking your documents. You can go online after that." : "Your account can't take deliveries. Please contact support.") : s.partner.online ? "You are online. Looking for orders near you" : "You are offline"}</p>
-        {s.partner.online ? <BigButton tone="stop" disabled={busy} onClick={toggle}>Go offline</BigButton> : <BigButton disabled={busy || !approved} onClick={toggle}>Go online</BigButton>}
-        {s.partner.online && <p className="text-center text-sm text-ink-3 [@media(max-height:680px)]:hidden">Keep this screen open. You will hear a sound for a new order.</p>}
+        <div className="mx-auto mt-2 h-[clamp(8rem,24dvh,13rem)] max-w-xs">
+          {on ? <LottieArt src="/animations/delivery-scooter.json" poster={SCOOTER} className="h-full w-full" /> : <img src={SCOOTER} alt="" className="h-full w-full object-contain" /> /* eslint-disable-line @next/next/no-img-element -- small SVG */}
+        </div>
+        <div className="mt-2 text-center" role="status"><h1 className="text-[22px] font-extrabold leading-tight">{title}</h1><p className="mx-auto mt-1.5 max-w-xs text-[15px] text-white/90">{text}</p></div>
+      </header>
+      <div className="relative z-10 -mt-10 flex-1 space-y-4 px-4 pb-4">
+        {s.failed && (
+          <div className="space-y-3 rounded-3xl bg-warn-bg p-4 text-warn">
+            <p className="font-semibold">Return order #{s.failed.code} to the pharmacy.</p>
+            <BigButton tone="blue" disabled={busy} onClick={() => call(`/api/v1/delivery/orders/${s.failed!.orderId}`, { action: "return_to_vendor" }, "Returned to the pharmacy")}>I have returned it</BigButton>
+          </div>
+        )}
+        <Link href="/delivery-partner/earnings" className="block rounded-3xl bg-white p-5 shadow-card">
+          <div className="flex items-end justify-between gap-3">
+            <div><div className="text-[15px] text-ink-2">Earned today</div><div className="text-[40px] font-extrabold leading-tight tracking-tight">{inr(s.earnings.today)}</div></div>
+            <ChevronRight className="mb-3 size-5 text-ink-3" aria-hidden />
+          </div>
+          <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-line pt-3">
+            {[["Deliveries", String(s.earnings.todayCount)], ["This week", inr(s.earnings.week)], ["To be paid", inr(s.earnings.pending)]].map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-sm text-ink-3">{k}</dt><dd className="truncate text-lg font-bold">{v}</dd></div>)}
+          </dl>
+        </Link>
+        {s.history.length > 0 && (
+          <section className="rounded-3xl bg-white px-5 pb-1 pt-4 shadow-card">
+            <h2 className="font-bold">Latest earnings</h2>
+            <ul className="divide-y divide-line">
+              {s.history.slice(0, 3).map((h) => <li key={h.id} className="flex items-center justify-between gap-3 py-3 text-[15px]"><span><span className="block font-medium">{statusLabel(h.kind)}</span><span className="block text-sm text-ink-3">{fmtDate(h.createdAt)}</span></span><b>{inr(Number(h.amount) + Number(h.tip))}</b></li>)}
+            </ul>
+          </section>
+        )}
       </div>
+      {!on && approved && <div className="sticky bottom-[calc(57px+var(--safe-bottom))] z-20 border-t border-line bg-white p-4"><BigButton disabled={busy} onClick={toggle}>Go online</BigButton></div>}
     </>
   );
 }
