@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { sessionCookieOptions } from "@/lib/api";
 import { portalOfRole, PORTALS } from "@/lib/portals";
 import { createSession, googleLogin, logger, mergeGuestCart, PORTAL_HOME } from "@medical/core";
@@ -13,32 +14,43 @@ function originOf(req: Request): string {
   return `${proto}://${host}`;
 }
 
+function verifyState(raw: string | null, secret: string): string | null {
+  if (!raw || !raw.includes(".")) return null;
+  const [payload, sig] = raw.split(".");
+  if (!payload || !sig) return null;
+  const expected = createHmac("sha256", secret).update(payload).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { x?: string; t?: number };
+    if (!parsed.t || Date.now() - parsed.t > 10 * 60_000 || Date.now() < parsed.t - 60_000) return null;
+    return parsed.x && parsed.x.startsWith("/") && !parsed.x.startsWith("//") ? parsed.x : "/";
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(req: Request) {
   const origin = originOf(req);
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const errParam = url.searchParams.get("error");
-  const jar = await cookies();
-  const savedState = jar.get("nw_g_state")?.value;
-  const savedNext = jar.get("nw_g_next")?.value;
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
   const fail = (reason: string) => {
-    logger.warn({ reason, errParam, hasCode: !!code, hasState: !!state, hasSavedState: !!savedState }, "google oauth failed");
-    const r = NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(reason)}`);
-    r.cookies.delete("nw_g_state");
-    r.cookies.delete("nw_g_next");
-    return r;
+    logger.warn({ reason, errParam, hasCode: !!code, hasState: !!state }, "google oauth failed");
+    return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(reason)}`);
   };
 
   if (errParam) return fail(`google_${errParam}`);
-  if (!code) return fail("google_missing_code");
-  if (!savedState) return fail("google_missing_state");
-  if (!state || state !== savedState) return fail("google_state_mismatch");
-
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) return fail("google_not_configured");
+  if (!code) return fail("google_missing_code");
+
+  const savedNext = verifyState(state, process.env.APP_ENCRYPTION_KEY || clientSecret);
+  if (!savedNext) return fail("google_state_mismatch");
 
   try {
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
@@ -67,15 +79,14 @@ export async function GET(req: Request) {
     const profile = (await profileRes.json()) as { email?: string; email_verified?: boolean; name?: string };
     if (!profile.email || profile.email_verified === false) throw new Error("Google email not verified");
 
+    const jar = await cookies();
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "0.0.0.0";
     const user = await googleLogin(profile.email, profile.name ?? null, ip);
     const { token, expiresAt } = await createSession(user, req.headers.get("user-agent"), ip);
     await mergeGuestCart(user.id, jar.get("mh_cart")?.value ?? null);
 
-    const target = savedNext && savedNext.startsWith("/") && !savedNext.startsWith("//") && savedNext !== "/" ? savedNext : PORTAL_HOME[user.role];
+    const target = savedNext !== "/" ? savedNext : PORTAL_HOME[user.role];
     const res = NextResponse.redirect(`${origin}${target}`);
-    res.cookies.delete("nw_g_state");
-    res.cookies.delete("nw_g_next");
     res.cookies.delete("mh_cart");
     res.cookies.set(PORTALS[portalOfRole(user.role)].cookie, token, sessionCookieOptions(expiresAt));
     return res;

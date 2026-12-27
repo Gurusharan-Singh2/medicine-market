@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { randomToken } from "@medical/core";
 import { NextResponse } from "next/server";
 
@@ -10,17 +11,24 @@ function originOf(req: Request): string {
   return `${proto}://${host}`;
 }
 
+function signState(next: string, secret: string): string {
+  const payload = Buffer.from(JSON.stringify({ n: randomToken(10), x: next, t: Date.now() })).toString("base64url");
+  const sig = createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
 export async function GET(req: Request) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const origin = originOf(req);
-  if (!clientId || !process.env.GOOGLE_CLIENT_SECRET) {
+  if (!clientId || !clientSecret) {
     return NextResponse.redirect(`${origin}/login?error=google_not_configured`);
   }
 
   const reqUrl = new URL(req.url);
   const next = reqUrl.searchParams.get("next");
   const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
-  const state = randomToken(16);
+  const state = signState(safeNext, process.env.APP_ENCRYPTION_KEY || clientSecret);
 
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authUrl.searchParams.set("client_id", clientId);
@@ -30,9 +38,5 @@ export async function GET(req: Request) {
   authUrl.searchParams.set("state", state);
   authUrl.searchParams.set("prompt", "select_account");
 
-  const res = NextResponse.redirect(authUrl.toString());
-  const cookieOpts = { httpOnly: true, sameSite: "lax" as const, secure: origin.startsWith("https://"), path: "/", maxAge: 600 };
-  res.cookies.set("nw_g_state", state, cookieOpts);
-  res.cookies.set("nw_g_next", safeNext, cookieOpts);
-  return res;
+  return NextResponse.redirect(authUrl.toString());
 }
