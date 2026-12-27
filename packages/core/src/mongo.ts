@@ -35,6 +35,8 @@ export interface MongoProductDoc {
   categoryName: string;
   categorySlugs: string[];
   categoryNames: string[];
+  sectionId: number;
+  sectionSlug: string;
   bestPrice: number | null;
   bestPriceStr: string | null;
   discountPct: number;
@@ -143,6 +145,7 @@ async function ensureProductIndexes(col: Collection<MongoProductDoc>): Promise<v
   await Promise.all([
     col.createIndex({ slug: 1 }, { unique: true, name: "slug_uq" }),
     col.createIndex({ active: 1, restricted: 1, popularity: -1, _id: 1 }, { name: "active_pop_idx" }),
+    col.createIndex({ active: 1, restricted: 1, sectionId: 1, popularity: -1, _id: 1 }, { name: "section_pop_idx" }),
     col.createIndex({ active: 1, restricted: 1, categorySlugs: 1, popularity: -1, _id: 1 }, { name: "cat_pop_idx" }),
     col.createIndex({ active: 1, restricted: 1, mrp: 1, _id: 1 }, { name: "mrp_idx" }),
     col.createIndex({ active: 1, restricted: 1, brandSlug: 1, popularity: -1, _id: 1 }, { name: "brand_pop_idx" }),
@@ -214,6 +217,7 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
       popularity: products.popularity,
       imageUrl: products.imageUrl,
       categoryId: products.categoryId,
+      sectionId: sql<number>`products.section_id`,
       brand: brands.name,
       brandSlug: brands.slug,
       manufacturer: manufacturers.name,
@@ -249,6 +253,13 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
     list.push(link.categoryId);
   }
   const availByProd = new Map(availRows.map((a) => [a.productId, String(a.price)]));
+  const sectionSlugById = new Map<number, string>([[1, "medicine"]]);
+  try {
+    const [secRows] = (await db.execute(sql`SELECT id, slug FROM sections`)) as unknown as [{ id: number; slug: string }[]];
+    for (const s of secRows ?? []) sectionSlugById.set(Number(s.id), String(s.slug));
+  } catch {
+    /* default section 1 = medicine if sections table is unavailable */
+  }
 
   const now = new Date();
   const docs: MongoProductDoc[] = prodRows.map((r) => {
@@ -301,6 +312,8 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
       categoryName: primaryCat?.name ?? "",
       categorySlugs: [...slugSet],
       categoryNames,
+      sectionId: Number(r.sectionId ?? 1),
+      sectionSlug: sectionSlugById.get(Number(r.sectionId ?? 1)) ?? "medicine",
       bestPrice: bestPriceNum,
       bestPriceStr,
       discountPct,
