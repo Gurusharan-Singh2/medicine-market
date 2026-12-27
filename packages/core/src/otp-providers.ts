@@ -19,21 +19,43 @@ export const otpProviderStatus = () => ({
   google: googleAuthReady(),
 });
 
+const openwaCache: { id?: string; at?: number } = {};
+
+async function resolveOpenWaSessionId(base: string, apiKey: string, wanted: string, force = false): Promise<string> {
+  if (!force && openwaCache.id && openwaCache.at && Date.now() - openwaCache.at < 60_000) return openwaCache.id;
+  const res = await fetch(`${base}/api/sessions`, { headers: { "X-API-Key": apiKey } });
+  if (!res.ok) throw new Error(`OpenWA sessions ${res.status}`);
+  const list = (await res.json()) as { id: string; name?: string; status?: string }[];
+  const found =
+    list.find((s) => s.id === wanted || s.name === wanted) ??
+    list.find((s) => s.status === "ready");
+  if (!found) throw new Error(`OpenWA session "${wanted}" not found or not connected`);
+  openwaCache.id = found.id;
+  openwaCache.at = Date.now();
+  return found.id;
+}
+
 export async function sendOpenWaText(phone: string, text: string): Promise<void> {
   if (!openwaReady()) throw new Error("OpenWA is not configured (set OPENWA_URL, OPENWA_API_KEY, OPENWA_SESSION in Vercel)");
   const base = process.env.OPENWA_URL!.replace(/\/+$/, "");
-  const session = encodeURIComponent(process.env.OPENWA_SESSION!);
-  const res = await fetch(`${base}/api/sessions/${session}/messages/send-text`, {
+  const apiKey = process.env.OPENWA_API_KEY!;
+  const wanted = process.env.OPENWA_SESSION!;
+  const payload = JSON.stringify({ chatId: `91${phone}@c.us`, text });
+
+  let sessionId = await resolveOpenWaSessionId(base, apiKey, wanted);
+  let res = await fetch(`${base}/api/sessions/${encodeURIComponent(sessionId)}/messages/send-text`, {
     method: "POST",
-    headers: {
-      "X-API-Key": process.env.OPENWA_API_KEY!,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      chatId: `91${phone}@c.us`,
-      text,
-    }),
+    headers: { "X-API-Key": apiKey, "Content-Type": "application/json" },
+    body: payload,
   });
+  if (res.status === 404) {
+    sessionId = await resolveOpenWaSessionId(base, apiKey, wanted, true);
+    res = await fetch(`${base}/api/sessions/${encodeURIComponent(sessionId)}/messages/send-text`, {
+      method: "POST",
+      headers: { "X-API-Key": apiKey, "Content-Type": "application/json" },
+      body: payload,
+    });
+  }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(`OpenWA ${res.status}${body ? `: ${body.slice(0, 140)}` : ""}`);
