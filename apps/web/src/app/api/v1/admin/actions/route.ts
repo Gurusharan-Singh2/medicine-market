@@ -180,11 +180,13 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     if (bannerId) await db.update(banners).set(v).where(eq(banners.id, bannerId));
     else bannerId = (await db.insert(banners).values(v))[0].insertId;
     if (b.image !== undefined) await setImage(`banner:${bannerId}`, b.image);
+    await invalidate("banners:");
     return { id: bannerId };
   }),
   "banner.delete": h("coupons.manage", z.object({ id }), async (b) => {
     await db.delete(banners).where(eq(banners.id, b.id));
     await setImage(`banner:${b.id}`, "");
+    await invalidate("banners:");
   }),
   "storefront.save": h("coupons.manage", storefrontSchema, async (b) => {
     await setSetting("storefront", b);

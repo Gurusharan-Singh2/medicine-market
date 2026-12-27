@@ -12,7 +12,7 @@ export interface SavedLocation {
 
 export const LOCATION_COOKIE = "mh_loc";
 
-export async function getLocation(): Promise<SavedLocation | null> {
+export const getLocation = cache(async (): Promise<SavedLocation | null> => {
   const raw = (await cookies()).get(LOCATION_COOKIE)?.value;
   if (!raw) return null;
   try {
@@ -22,15 +22,15 @@ export async function getLocation(): Promise<SavedLocation | null> {
     /* ignore */
   }
   return null;
-}
+});
 
 /** Vendor ids that can serve the saved location (for location-based availability and pricing). */
-export async function servingVendorIds(loc: SavedLocation | null): Promise<number[] | undefined> {
+export const servingVendorIds = cache(async (loc: SavedLocation | null): Promise<number[] | undefined> => {
   if (!loc) return undefined;
   const area = await resolveArea(loc);
   if (!area) return [];
   return (await nearbyRetailVendors(loc, area.maxRadiusKm)).map((v) => v.id);
-}
+});
 
 
 /** Delivery ETA (minutes) for the saved location — memoised per request. */

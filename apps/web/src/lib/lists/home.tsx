@@ -11,7 +11,7 @@ import { currentUser } from "@/lib/api";
 import { deliveryEta, getLocation, servingVendorIds } from "@/lib/location";
 import { getImages } from "@/lib/storefront";
 import { inr } from "@/lib/utils";
-import { bannerImage, categoryTree, getSetting, homeSections, imageFor, listLabTests, listPosts, listProducts, searchDoctors, topSellingIds, type HomeSection, type HomeSectionType } from "@medical/core";
+import { bannerImage, cached, categoryTree, getSetting, homeSections, imageFor, listLabTests, listPosts, listProducts, searchDoctors, topSellingIds, type HomeSection, type HomeSectionType } from "@medical/core";
 import { banners, coupons, db, orderItems, orders } from "@medical/database";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -46,7 +46,10 @@ function Titled({ s, href, children }: { s: HomeSection; href?: string; children
 }
 
 async function slides(offers: Coupon[]): Promise<OfferSlide[]> {
-  const [rows, images] = await Promise.all([db.select().from(banners).where(eq(banners.active, true)).orderBy(banners.sortOrder), getImages()]);
+  const [rows, images] = await Promise.all([
+    cached("banners:active", 120, () => db.select().from(banners).where(eq(banners.active, true)).orderBy(banners.sortOrder)),
+    getImages(),
+  ]);
   return [
     ...rows.map((b) => ({ key: `b${b.id}`, title: b.title, subtitle: b.subtitle, cta: b.cta, href: b.href, tone: b.tone, image: bannerImage(images, b), customImage: !!images[`banner:${b.id}`] })),
     ...offers.map((c, i) => ({
@@ -159,7 +162,9 @@ export async function loadHomeSections(at: number): Promise<Chunk> {
   const enabled = homeSections(home).filter((s) => s.enabled && s.type !== "feed");
   const to = from + (from ? NEXT : FIRST);
   const part = enabled.slice(from, to);
-  const offers = part.some((s) => s.type === "slider") ? await db.select().from(coupons).where(eq(coupons.active, true)).limit(4) : [];
+  const offers = part.some((s) => s.type === "slider")
+    ? await cached("coupons:home", 60, () => db.select().from(coupons).where(eq(coupons.active, true)).limit(4))
+    : [];
   const ctx: Ctx = { loc, vendorIds, eta, offers };
   const nodes = await Promise.all(part.map((s) => SECTIONS[s.type](s, ctx)));
   return { items: part.map((s, i) => ({ id: s.id, node: nodes[i] })).filter((x) => x.node), next: to < enabled.length ? to : FEED + 1 };
