@@ -48,7 +48,7 @@ export function CouponList({ offers, applied, onApply, onBack }: { offers: Coupo
         <h2 className="text-lg font-bold">Coupons</h2>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 md:p-4">
-        <form className="flex items-center gap-2 rounded-2xl bg-white p-2.5 pl-4" onSubmit={(e) => { e.preventDefault(); if (typed) onApply(typed); }}>
+        <form className="flex items-center gap-2 rounded-2xl bg-white p-2.5 pl-4 has-[input:focus]:ring-2 has-[input:focus]:ring-brand-500" onSubmit={(e) => { e.preventDefault(); if (typed) onApply(typed); }}>
           <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={30} autoCapitalize="characters" placeholder="Type coupon code here" aria-label="Coupon code" className="h-10 min-w-0 flex-1 bg-transparent text-base uppercase outline-none placeholder:normal-case md:text-sm" />
           <button disabled={!typed} className="h-10 rounded-lg bg-brand-600 px-5 text-sm font-bold text-white disabled:bg-[#aeb7b2]">Apply</button>
         </form>

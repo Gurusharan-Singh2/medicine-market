@@ -79,9 +79,12 @@ body {
 * {
   scrollbar-width: thin;
 }
-:focus-visible {
-  outline: 2px solid var(--brand-500);
-  outline-offset: 2px;
+/* In the base layer, so that a field with a focus border of its own can switch it off (outline-none). */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
 }
 
 .pb-safe {

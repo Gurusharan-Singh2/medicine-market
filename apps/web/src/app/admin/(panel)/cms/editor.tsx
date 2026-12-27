@@ -28,7 +28,7 @@ export function PostEditor({ categories }: { categories: { id: number; name: str
         <Field label="SEO description / excerpt" className="sm:col-span-2"><Textarea value={f.excerpt} onChange={(e) => setF({ ...f, excerpt: e.target.value, seoDescription: e.target.value })} /></Field>
       </div>
       <ImageField label="Cover picture" value={f.imageUrl} onChange={(imageUrl) => setF({ ...f, imageUrl })} hint="Wide picture, about 1280 × 720. Without one, the topic picture is used." />
-      <div className="rounded-xl border border-line">
+      <div className="rounded-xl border border-line has-[[contenteditable]:focus]:border-brand-500">
         <div className="flex gap-1 border-b border-line p-1">
           {[[Bold, "bold"], [Italic, "italic"], [List, "insertUnorderedList"]].map(([I, c]) => { const Ic = I as typeof Bold; return <button key={c as string} type="button" onClick={() => cmd(c as string)} className="grid size-8 place-items-center rounded hover:bg-bg-2"><Ic className="size-4" /></button>; })}
           <button type="button" onClick={() => cmd("formatBlock", "h2")} className="grid size-8 place-items-center rounded hover:bg-bg-2"><Heading2 className="size-4" /></button>
