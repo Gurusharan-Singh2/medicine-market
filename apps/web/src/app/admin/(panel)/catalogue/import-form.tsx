@@ -111,7 +111,7 @@ export function ImportCsvCard({ sections, current, categories, vendors }: { sect
           <div className="my-3 max-w-52"><SectionSelect sections={sections} current={current.id} /></div>
           <p className="text-xs text-ink-3">
             Converts images to WebP, uploads to Backblaze B2, and upserts brands &amp; products in batches of {batchSize} (use 5 on Vercel, 20–50 locally).
-            Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>. Optional <code className="rounded bg-slate-100 px-1">stock</code> column overrides the default qty.
+            Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>. Optional <code className="rounded bg-slate-100 px-1">stock</code> column overrides the default qty. Also read: <code className="rounded bg-slate-100 px-1">form</code>, <code className="rounded bg-slate-100 px-1">pack_size</code>, <code className="rounded bg-slate-100 px-1">composition</code>, <code className="rounded bg-slate-100 px-1">rx_required</code> (yes/no) and <code className="rounded bg-slate-100 px-1">mrp</code> (higher than price = discount).
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-ink-2">
             <label className="flex cursor-pointer items-center gap-1.5 font-medium">

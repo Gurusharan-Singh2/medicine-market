@@ -1,6 +1,7 @@
 import { getLocation } from "@/lib/location";
 import { requireUser } from "@/lib/session";
 import { addresses, db, prescriptions, servicePincodes } from "@medical/database";
+import { paymentProvider } from "@medical/core";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { CheckoutForm } from "./checkout-form";
 
@@ -18,8 +19,9 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
   const active = new Set(pins.map((p) => p.pincode));
   return (
     <CheckoutForm
-      addresses={addr.map((a) => ({ id: a.id, label: a.label, text: `${a.recipientName}, ${a.line1}${a.line2 ? `, ${a.line2}` : ""}, ${a.city} ${a.pincode}`, lat: Number(a.lat), lng: Number(a.lng), deliverable: active.has(a.pincode) }))}
-      prescriptions={rx.map((r) => ({ id: r.id, status: r.status, label: `${r.patientName ?? "Prescription"} · ${new Date(r.createdAt).toLocaleDateString("en-IN")}` }))}
+      addresses={addr.map((a) => ({ id: a.id, label: a.label, name: a.recipientName, text: `${a.line1}${a.line2 ? `, ${a.line2}` : ""}, ${a.city} ${a.pincode}`, lat: Number(a.lat), lng: Number(a.lng), deliverable: active.has(a.pincode) }))}
+      prescriptions={rx.map((r) => ({ id: r.id, status: r.status, label: `${r.patientName ?? "Prescription"}, ${new Date(r.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}` }))}
+      sandbox={paymentProvider() === "mock"}
       location={loc}
       coupon={sp.coupon ?? null}
       donate={sp.donate === "1"}

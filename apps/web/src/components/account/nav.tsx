@@ -17,12 +17,12 @@ export const ACCOUNT_NAV = [
   { href: "/account/wishlist", label: "Wishlist", icon: Heart },
   { href: "/account/notifications", label: "Notifications", icon: Bell },
   { href: "/account/privacy", label: "Account privacy", icon: ShieldCheck },
-  { href: "/legal/grievance", label: "Help & support", icon: LifeBuoy },
+  { href: "/help", label: "Help & support", icon: LifeBuoy },
 ];
 
 function useActive() {
   const path = usePathname();
-  return (href: string, exact?: boolean) => (exact ? path === href : path === href || path.startsWith(`${href}/`));
+  return (href: string, exact?: boolean) => (exact ? path === href || path === `${href}/profile` : path === href || path.startsWith(`${href}/`));
 }
 
 function Logout({ className }: { className?: string }) {
@@ -62,8 +62,10 @@ export function AccountNav({ name, contact }: { name: string | null; contact: st
             {ACCOUNT_NAV.map((i) => {
               const on = active(i.href, i.exact);
               return (
-                <li key={i.href} className={cn(i.exact && "hidden md:block")}>
-                  <Link href={i.href} aria-current={on ? "page" : undefined} className={cn("relative flex items-center gap-3 px-4 py-3.5 text-[15px]", on ? "bg-brand-50/70 font-semibold text-ink" : "text-ink-2 hover:bg-bg-2")}>
+                <li key={i.href}>
+                  {/* On phones the account page is this menu, so the profile has a page of its own. */}
+                  {i.exact && <Link href="/account/profile" className="flex items-center gap-3 px-4 py-3.5 text-[15px] text-ink-2 md:hidden"><i.icon className="size-5 text-ink-3" /><span className="flex-1">{i.label}</span><ChevronRight className="size-4 text-ink-3" /></Link>}
+                  <Link href={i.href} aria-current={on ? "page" : undefined} className={cn("relative flex items-center gap-3 px-4 py-3.5 text-[15px]", i.exact && "max-md:hidden", on ? "bg-brand-50/70 font-semibold text-ink" : "text-ink-2 hover:bg-bg-2")}>
                     {on && <span className="absolute inset-y-0 left-0 w-1 bg-brand-600" />}
                     <i.icon className={cn("size-5", on ? "text-brand-600" : "text-ink-3")} />
                     <span className="flex-1">{i.label}</span>
@@ -72,6 +74,9 @@ export function AccountNav({ name, contact }: { name: string | null; contact: st
                 </li>
               );
             })}
+            <li className="flex flex-wrap gap-x-5 px-4 py-2 text-[13px] text-ink-3 md:hidden">
+              {[["Privacy", "privacy-policy"], ["Terms", "terms"], ["Refunds", "refund-policy"], ["Prescriptions", "prescription-policy"], ["Complaints", "grievance"]].map(([label, slug]) => <Link key={slug} href={`/legal/${slug}`} className="py-2 underline underline-offset-2">{label}</Link>)}
+            </li>
             <li>
               <Logout className="flex w-full items-center gap-3 px-4 py-3.5 text-[15px] text-ink-2 hover:bg-bg-2" />
             </li>

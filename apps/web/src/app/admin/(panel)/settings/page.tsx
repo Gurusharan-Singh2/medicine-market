@@ -1,7 +1,7 @@
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { getSetting, otpProviderStatus, APP_ICON_PRESETS, type AppSettings, type OWN_EDITOR_KEYS } from "@medical/core";
-import { AppBrandingEditor, OtpSettingsEditor, SettingEditor, SocialEditor } from "./editors";
+import { AppBrandingEditor, ContactEditor, OtpSettingsEditor, SettingEditor, SocialEditor } from "./editors";
 
 type EditableKey = Exclude<keyof AppSettings, (typeof OWN_EDITOR_KEYS)[number]>;
 
@@ -21,12 +21,13 @@ export default async function Settings() {
   await requireUser({ roles: ["admin"], permission: "settings.manage" });
   const keys = Object.keys(LABELS) as EditableKey[]; // themes and home page have their own editor
   const values = await Promise.all(keys.map((k) => getSetting(k)));
-  const [social, app, otp] = await Promise.all([getSetting("social"), getSetting("app"), getSetting("otp")]);
+  const [brand, social, app, otp] = await Promise.all([getSetting("brand"), getSetting("social"), getSetting("app"), getSetting("otp")]);
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Settings</h1>
       <Card className="p-4"><OtpSettingsEditor value={otp} status={otpProviderStatus()} /></Card>
       <Card className="p-4"><AppBrandingEditor value={app} presets={APP_ICON_PRESETS} /></Card>
+      <Card className="p-4"><ContactEditor value={brand} /></Card>
       <Card className="p-4"><SocialEditor value={social} /></Card>
       <div className="grid gap-4 lg:grid-cols-2">
         {keys.map((k, i) => <Card key={k} className="p-4"><SettingEditor k={k} label={LABELS[k]} value={values[i] as unknown as Record<string, unknown>} /></Card>)}

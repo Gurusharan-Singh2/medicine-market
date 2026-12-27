@@ -336,6 +336,18 @@ body {
   }
 }
 
+/* Order placed: the tick pops in. */
+@media (prefers-reduced-motion: no-preference) {
+  .order-pop {
+    animation: order-pop 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) 0.15s backwards;
+  }
+}
+@keyframes order-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
 /* New delivery: the time left to answer. */
 .time-bar {
   transform-origin: 0 50%;

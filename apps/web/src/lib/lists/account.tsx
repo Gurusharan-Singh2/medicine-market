@@ -43,7 +43,7 @@ export async function loadOrders(before: number): Promise<Chunk> {
   const u = await requireUser({ next: "/account/orders" });
   const all = await db.select().from(orders).where(and(eq(orders.userId, u.id), at ? lt(orders.id, at) : undefined)).orderBy(desc(orders.id)).limit(ORDERS + 1);
   const rows = all.slice(0, ORDERS);
-  const items = rows.length ? await db.select({ orderId: orderItems.orderId, name: orderItems.name, qty: orderItems.qty, form: products.form, slug: products.slug }).from(orderItems).innerJoin(products, eq(products.id, orderItems.productId)).where(inArray(orderItems.orderId, rows.map((r) => r.id))) : [];
+  const items = rows.length ? await db.select({ orderId: orderItems.orderId, name: orderItems.name, qty: orderItems.qty, form: products.form, slug: products.slug, imageUrl: products.imageUrl }).from(orderItems).innerJoin(products, eq(products.id, orderItems.productId)).where(inArray(orderItems.orderId, rows.map((r) => r.id))) : [];
   return {
     next: nextId(all, ORDERS),
     items: rows.map((o) => {
@@ -67,7 +67,7 @@ export async function loadOrders(before: number): Promise<Chunk> {
               <div className="no-scrollbar flex gap-2 overflow-x-auto">
                 {its.slice(0, 5).map((i, k) => (
                   <div key={k} className="relative w-16 shrink-0 rounded-xl border border-line bg-white p-1" title={`${i.qty} × ${i.name}`}>
-                    <ProductThumb name={i.name} form={i.form} className="h-14" />
+                    <ProductThumb name={i.name} form={i.form} imageUrl={i.imageUrl} className="h-14" />
                     {i.qty > 1 && <span className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full bg-ink text-[10px] font-bold text-white">{i.qty}</span>}
                   </div>
                 ))}

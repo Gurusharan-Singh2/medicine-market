@@ -174,6 +174,8 @@ export interface Quote {
   /** Donation offered in the cart (null when switched off by the admin). */
   donationOffer?: { title: string; description: string; amount: string } | null;
   codAllowed: boolean;
+  /** Why cash on delivery can't be chosen for this order. */
+  codReason?: string;
   unavailable: number[];
   /** Set while the shop has stopped taking orders; the cart stays usable but cannot be ordered. */
   paused?: OrdersPaused | null;
@@ -307,6 +309,7 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
     refillPct: totals.discountKind === "refill" ? refill!.pct : undefined,
     vendorPreview: { distanceKm: route.km, etaMins: best.avgPrepMins + 5 + route.minutes },
     codAllowed: cod.enabled && Number(totals.total) <= cod.maxOrderValue,
+    codReason: !cod.enabled ? "Not available right now" : Number(totals.total) > cod.maxOrderValue ? `Only for orders up to ₹${cod.maxOrderValue.toLocaleString("en-IN")}` : undefined,
     unavailable: [],
   };
 }

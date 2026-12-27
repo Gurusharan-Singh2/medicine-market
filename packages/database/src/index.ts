@@ -27,7 +27,7 @@ export function connectionExtras(): Partial<mysql.ConnectionOptions> {
 
 export function getPool(): mysql.Pool {
   if (!globalForDb.__medicalPool) {
-    globalForDb.__medicalPool = mysql.createPool({
+    const pool = mysql.createPool({
       uri: databaseUrl(),
       ...connectionExtras(),
       // Few connections that stay open: shared hosts such as Hostinger allow only 500 new ones per hour,
@@ -42,6 +42,10 @@ export function getPool(): mysql.Pool {
       supportBigNumbers: true,
       bigNumberStrings: false,
     });
+    // Times are read as UTC, so the server must also send them in UTC, whatever its own time zone is.
+    // Sent before the first query of the connection. Without it, orders on an Indian server show 5½ hours late.
+    pool.pool.on("connection", (c) => c.query("SET time_zone = '+00:00'"));
+    globalForDb.__medicalPool = pool;
   }
   return globalForDb.__medicalPool;
 }

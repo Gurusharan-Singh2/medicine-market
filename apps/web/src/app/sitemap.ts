@@ -17,7 +17,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ]);
   const u = (path: string, priority = 0.6) => ({ url: `${SITE_URL}${path}`, priority, changeFrequency: "daily" as const });
   return [
-    u("/", 1), u("/medicines", 0.9), u("/lab-tests", 0.9), u("/health-packages", 0.8), u("/doctors", 0.8), u("/wellness", 0.7), u("/categories", 0.7),
+    u("/", 1), u("/medicines", 0.9), u("/lab-tests", 0.9), u("/health-packages", 0.8), u("/doctors", 0.8), u("/wellness", 0.7), u("/help", 0.5), u("/categories", 0.7),
     ...c.map((x) => u(`/medicines/category/${x.slug}`, 0.8)),
     ...p.map((x) => u(`/medicine/${x.slug}`)),
     ...t.map((x) => u(`/lab-tests/${x.slug}`)),

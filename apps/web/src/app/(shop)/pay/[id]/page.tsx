@@ -17,7 +17,7 @@ export default async function Pay({ params }: { params: Promise<{ id: string }> 
   let back = "/account";
   if (p.refType === "order") {
     const [o] = await db.select({ code: orders.code }).from(orders).where(eq(orders.id, p.refId)).limit(1);
-    back = `/account/orders/${o?.code}`;
+    back = `/account/orders/${o?.code}?placed=1`;
   } else if (p.refType === "lab_booking") {
     const [b] = await db.select({ code: labBookings.code }).from(labBookings).where(eq(labBookings.id, p.refId)).limit(1);
     back = `/account/lab-bookings?booked=${b?.code}`;

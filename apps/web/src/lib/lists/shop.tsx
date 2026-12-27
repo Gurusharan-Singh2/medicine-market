@@ -1,13 +1,10 @@
 "use server";
 import type { Chunk } from "@/components/client/infinite-list";
-import { DoctorListCard } from "@/components/shop/doctor-list";
-import { ArticleCard } from "@/components/shop/health-cards";
+import { ArticleCard, DoctorCard, LabTestCard, PackageCard } from "@/components/shop/health-cards";
 import { ProductCard } from "@/components/shop/product-card";
-import { Badge, Card } from "@/components/ui";
 import { deliveryEta, getLocation, servingVendorIds } from "@/lib/location";
-import { fmtDate, inr } from "@/lib/utils";
+import { fmtDate } from "@/lib/utils";
 import { listLabTests, listPosts, listProducts, searchDoctors } from "@medical/core";
-import Link from "next/link";
 import { z } from "zod";
 
 /*
@@ -53,25 +50,7 @@ export async function loadLabTests(filter: { packages: boolean; q?: unknown; cat
   return {
     items: rows.slice(0, LABS).map((t) => ({
       id: t.id,
-      node: (
-        <Link href={`/lab-tests/${t.slug}`}>
-          {f.packages ? (
-            <Card className="h-full bg-gradient-to-br from-teal-50 to-white p-4">
-              <Badge tone="teal">{t.includes?.length} tests · {t.parameters} parameters</Badge>
-              <h2 className="mt-2 font-bold">{t.name}</h2>
-              <p className="mt-1 line-clamp-2 text-xs text-ink-3">{t.includes?.join(", ")}</p>
-              <div className="mt-2 text-sm"><b>{t.minPrice ? inr(t.minPrice) : inr(t.mrp)}</b> <span className="text-xs text-danger line-through">{inr(t.mrp)}</span></div>
-            </Card>
-          ) : (
-            <Card className="h-full p-4 hover:border-teal-500">
-              <div className="flex items-start justify-between gap-2"><h2 className="font-semibold">{t.name}</h2>{t.popular && <Badge tone="teal">Popular</Badge>}</div>
-              <p className="mt-1 text-xs text-ink-3">{t.parameters} parameter{t.parameters > 1 ? "s" : ""} · {t.sampleType} · Report in {t.reportHours}h</p>
-              {t.preparation && <p className="mt-1 text-xs text-warn">{t.preparation}</p>}
-              <div className="mt-2 text-sm"><b>{t.minPrice ? `From ${inr(t.minPrice)}` : inr(t.mrp)}</b> {t.minPrice && <span className="text-xs text-danger line-through">{inr(t.mrp)}</span>}</div>
-            </Card>
-          )}
-        </Link>
-      ),
+      node: f.packages ? <PackageCard pack={t} /> : <LabTestCard test={t} grid />,
     })),
     next: rows.length > LABS ? at + LABS : null,
   };
@@ -85,7 +64,7 @@ export async function loadDoctors(filter: { city?: string; spec?: unknown; q?: u
   const at = cursor.parse(from);
   const f = doctorFilter.parse(filter);
   const rows = await searchDoctors({ city: f.city, specialization: f.spec, q: f.q, maxKm: f.km, point: f.near ? await getLocation() : undefined, limit: DOCTORS + 1, offset: at });
-  return { items: rows.slice(0, DOCTORS).map((d) => ({ id: d.id, node: <DoctorListCard d={d} /> })), next: rows.length > DOCTORS ? at + DOCTORS : null };
+  return { items: rows.slice(0, DOCTORS).map((d) => ({ id: d.id, node: <DoctorCard doctor={d} grid /> })), next: rows.length > DOCTORS ? at + DOCTORS : null };
 }
 
 const POSTS = 12;

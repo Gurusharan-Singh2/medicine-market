@@ -44,6 +44,7 @@ Auth: httpOnly cookie `mh_session` (web) or `Authorization: Bearer <token>` (mob
 | POST | /doctor/appointments/{id} · PUT /doctor/profile | doctor | |
 | GET | /admin/fleet | admin/support | online partners & jobs |
 | POST | /admin/catalogue/import | admin | adds items from a CSV: `{sectionId (default 1, medicine), categoryId?, addStock, defaultStock, vendorId?, rows}` |
+| GET/POST | /admin/catalogue/details | admin | `?section=` all items as CSV with what is missing; POST `{rows}` corrects them by id (empty cell = no change) |
 | POST | /admin/vendors/import | admin | adds stores from a CSV: `{sectionId, rows}`; the new passwords are in the answer once |
 | POST | /admin/actions | admin/support | `{action, ...}` — see below |
 

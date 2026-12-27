@@ -51,6 +51,8 @@ export function BuyBox({ productId, available, children }: { productId: number; 
       {children}
       {available ? (
         <>
+          {/* Phones have the bar at the bottom for this */}
+          <div className="space-y-4 max-md:hidden">
           <label className="block">
             <span className="mb-1.5 block text-sm text-ink-2">Quantity</span>
             <span className="relative block">
@@ -66,6 +68,7 @@ export function BuyBox({ productId, available, children }: { productId: number; 
           {inCart > 0 && (
             <button onClick={() => setQty(productId, 0)} className="-mt-2 w-full text-center text-sm font-semibold text-ink-3 hover:text-danger">Remove from cart</button>
           )}
+          </div>
         </>
       ) : (
         <div className="rounded-xl bg-bg-2 p-4 text-center text-sm font-medium text-ink-2">Not available near your location</div>

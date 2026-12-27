@@ -53,11 +53,13 @@ function labArt(images: Record<string, string>, t: LabTest) {
   return [imageFor(images, `lab:${cat}`) ?? "/health/labs/blood.svg", LAB_TINT[cat] ?? "bg-[#eaf2f9]"];
 }
 
-export async function LabTestCard({ test: t }: { test: LabTest }) {
+/** `grid`: as wide as its column, for the list pages; else the fixed width of the rows on the home page. */
+export async function LabTestCard({ test: t, grid }: { test: LabTest; grid?: boolean }) {
   const [src, tint] = labArt(await getImages(), t);
   return (
-    <Link href={`/lab-tests/${t.slug}`} className={cn(CARD, "w-[212px] shrink-0 snap-start flex-col sm:w-60")}>
-      <div className={cn("grid h-32 place-items-center", tint)}>
+    <Link href={`/lab-tests/${t.slug}`} className={cn(CARD, "flex-col", grid ? "h-full" : "w-[212px] shrink-0 snap-start sm:w-60")}>
+      <div className={cn("relative grid h-32 place-items-center", tint)}>
+        {grid && t.popular && <span className="absolute left-2.5 top-2.5 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-teal-600">Popular</span>}
         <Art src={src!} className={cn("size-[104px] object-contain", ZOOM)} />
       </div>
       <div className="flex flex-1 flex-col p-3.5">
@@ -66,7 +68,8 @@ export async function LabTestCard({ test: t }: { test: LabTest }) {
           <span className="flex items-center gap-1"><FlaskConical className="size-3.5 text-teal-600" aria-hidden /> {t.parameters} parameter{t.parameters > 1 ? "s" : ""}</span>
           <span className="flex items-center gap-1"><Clock className="size-3.5 text-teal-600" aria-hidden /> Report in {t.reportHours}h</span>
         </div>
-        <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+        {grid && t.preparation && <p className="mt-2 line-clamp-2 text-xs text-warn">{t.preparation}</p>}
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-3">
           <Price price={t.minPrice} mrp={t.mrp} from />
           <span className={cn(PILL, "bg-teal-600")}>Book</span>
         </div>
@@ -116,15 +119,16 @@ const SPECIALTY_TINT: Record<string, string> = {
   paediatrician: "bg-[#e3f5f6]", gynaecologist: "bg-[#fdebf2]", dermatologist: "bg-[#fdeef3]", cardiologist: "bg-[#fdebee]", diabetologist: "bg-[#e6f3f8]", dentist: "bg-[#e0f3f7]", psychiatrist: "bg-[#edecfb]", gastroenterologist: "bg-[#fdeeea]",
 };
 
-export async function DoctorCard({ doctor: d }: { doctor: Doctor }) {
+export async function DoctorCard({ doctor: d, grid }: { doctor: Doctor; grid?: boolean }) {
   const images = await getImages();
   const src = imageFor(images, `specialty:${d.specializationSlug}`) ?? "/health/doctors/general-physician.svg";
   const tint = SPECIALTY_TINT[d.specializationSlug] ?? "bg-[#e6f0fb]";
   return (
-    <Link href={`/doctor/${d.slug}`} className={cn(CARD, "w-[232px] shrink-0 snap-start flex-col sm:w-64")}>
+    <Link href={`/doctor/${d.slug}`} className={cn(CARD, "flex-col", grid ? "h-full" : "w-[232px] shrink-0 snap-start sm:w-64")}>
       <div className={cn("relative grid h-32 place-items-center overflow-hidden", tint)}>
         {d.photoUrl ? <Art src={d.photoUrl} className={cn("absolute inset-0 size-full object-cover object-top", ZOOM)} /> : <Art src={src} className={cn("size-[104px] object-contain", ZOOM)} />}
         <span className="absolute left-3 top-3 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-ink-2">{d.experienceYears} yrs exp</span>
+        {grid && d.isDemo && <span className="absolute bottom-2 right-2 rounded-full bg-ink/70 px-2 py-0.5 text-[10px] font-semibold text-white">Demo profile</span>}
       </div>
       <div className="flex flex-1 flex-col p-3.5">
         <h3 className="flex items-center gap-1 text-[15px] font-bold">
@@ -137,7 +141,7 @@ export async function DoctorCard({ doctor: d }: { doctor: Doctor }) {
           <span className="truncate">{d.clinicName}</span>
           {d.distanceKm !== null && <span className="shrink-0">· {d.distanceKm} km</span>}
         </div>
-        <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-3">
           <div>
             <div className="text-base font-extrabold leading-tight">{inr(d.fee)}</div>
             <div className="text-xs text-ink-3">Consultation</div>

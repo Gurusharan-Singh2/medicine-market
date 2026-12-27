@@ -38,7 +38,7 @@ export type AppIconPreset = (typeof APP_ICON_PRESETS)[number]["id"];
 export const APP_ICON_PRESET_IDS = APP_ICON_PRESETS.map((p) => p.id) as unknown as readonly [AppIconPreset, ...AppIconPreset[]];
 
 export interface AppSettings {
-  brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; grievanceOfficer: string };
+  brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; /** Mobile number for WhatsApp ("" = not offered). */ supportWhatsapp: string; grievanceOfficer: string };
   /** Links to the social media pages, shown as icons in the footer ("" = no icon). Edited in Admin → settings. */
   social: Record<SocialNetwork, string>;
   service: { maxRadiusKm: number; defaultCity: string; timeZone: string };
@@ -87,6 +87,12 @@ export interface AppSettings {
   };
 }
 
+/** Contact details for customers. The built-in examples are never shown: nobody would answer there. */
+export function shownContact(b: AppSettings["brand"]) {
+  const real = (v: string, example: string) => (v.trim() && v.trim() !== example ? v.trim() : null);
+  return { phone: real(b.supportPhone, DEFAULT_SETTINGS.brand.supportPhone), email: real(b.supportEmail, DEFAULT_SETTINGS.brand.supportEmail), whatsapp: real(b.supportWhatsapp ?? "", "") };
+}
+
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
 export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "social", "app", "otp"] as const;
 
@@ -96,6 +102,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     tagline: "Medicines, lab tests & doctors near you",
     supportPhone: "1800-000-0000",
     supportEmail: "support@example.com",
+    supportWhatsapp: "",
     grievanceOfficer: "Grievance Officer (to be appointed)",
   },
   social: { facebook: "", instagram: "", snapchat: "", linkedin: "" },
