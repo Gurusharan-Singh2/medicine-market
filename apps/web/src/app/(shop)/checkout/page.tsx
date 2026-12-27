@@ -7,7 +7,7 @@ import { CheckoutForm } from "./checkout-form";
 
 export const metadata = { title: "Checkout", robots: { index: false } };
 
-export default async function Checkout({ searchParams }: { searchParams: Promise<{ coupon?: string; tip?: string; donate?: string }> }) {
+export default async function Checkout({ searchParams }: { searchParams: Promise<{ coupon?: string; tip?: string; donate?: string; later?: string }> }) {
   const user = await requireUser({ next: "/checkout" });
   const [addr, rx, loc, sp, pins] = await Promise.all([
     db.select().from(addresses).where(eq(addresses.userId, user.id)).orderBy(desc(addresses.isDefault), desc(addresses.id)),
@@ -24,6 +24,7 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
       sandbox={paymentProvider() === "mock"}
       location={loc}
       coupon={sp.coupon ?? null}
+      later={(sp.later ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 50)}
       donate={sp.donate === "1"}
       tip={Math.min(200, Math.max(0, Math.round(Number(sp.tip) || 0)))}
     />

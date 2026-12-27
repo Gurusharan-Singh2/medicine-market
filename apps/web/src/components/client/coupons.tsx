@@ -8,7 +8,7 @@ const title = (c: CouponOffer) => (c.type === "flat" ? `Flat ${inr(Number(c.valu
 const usable = (c: CouponOffer) => Number(c.gap) === 0 && Number(c.discount) > 0;
 
 /** Row in the cart: the applied coupon, or the best one with a button to use it, and the way to all coupons. */
-export function CouponRow({ offers, applied, error, saved, refillWins, onApply, onRemove, onSeeAll }: { offers: CouponOffer[]; applied: string | null; error?: string; saved: number; refillWins: boolean; onApply: (code: string) => void; onRemove: () => void; onSeeAll: () => void }) {
+export function CouponRow({ offers, applied, error, saved, refillWins, giftWins, onApply, onRemove, onSeeAll }: { offers: CouponOffer[]; applied: string | null; error?: string; saved: number; refillWins: boolean; giftWins?: boolean; onApply: (code: string) => void; onRemove: () => void; onSeeAll: () => void }) {
   const best = offers.find(usable);
   const next = best ? null : offers.find((c) => Number(c.gap) > 0);
   const button = "h-9 shrink-0 rounded-lg px-4 text-sm font-bold";
@@ -18,10 +18,10 @@ export function CouponRow({ offers, applied, error, saved, refillWins, onApply, 
         <span className={cn("grid size-11 shrink-0 place-items-center rounded-xl", applied && !error ? "bg-brand-600 text-white" : "bg-[#e8f1fd] text-[#2563c9]")}>{applied && !error ? <Check className="size-6" aria-hidden /> : <TicketPercent className="size-6" aria-hidden />}</span>
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block text-sm font-bold">
-            {applied ? (error ? `${applied} can't be used` : refillWins ? `${applied} added` : `${applied} applied`) : best ? `Save ${inr(best.discount)} with ${best.code}` : next ? `Add ${inr(next.gap)} more to use ${next.code}` : "Have a coupon code?"}
+            {applied ? (error ? `${applied} can't be used` : refillWins || giftWins ? `${applied} added` : `${applied} applied`) : best ? `Save ${inr(best.discount)} with ${best.code}` : next ? `Add ${inr(next.gap)} more to use ${next.code}` : "Have a coupon code?"}
           </span>
           <span className={cn("mt-0.5 block text-xs", error && applied ? "text-danger" : "text-ink-3")}>
-            {applied ? (error ? error : refillWins ? "Your refill discount is higher than this coupon, so you get the refill discount." : saved > 0 ? `You save ${inr(saved)} with this coupon` : "") : (best ?? next)?.description ?? "Enter it to get your discount"}
+            {applied ? (error ? error : refillWins ? "Your refill discount is higher than this coupon, so you get the refill discount." : giftWins ? "Your spin gift takes off more, so you get the gift." : saved > 0 ? `You save ${inr(saved)} with this coupon` : "") : (best ?? next)?.description ?? "Enter it to get your discount"}
           </span>
         </span>
         {applied ? (
@@ -69,7 +69,7 @@ function Ticket({ c, best, applied, onApply }: { c: CouponOffer; best: boolean; 
     Number(c.minOrder) > 0 ? `For orders of ${inr(Number(c.minOrder))} or more` : "No minimum order",
     ...(c.maxDiscount ? [`Maximum discount is ${inr(Number(c.maxDiscount))}`] : []),
     ...(c.validTo ? [`Valid until ${new Date(c.validTo).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`] : []),
-    "One coupon per order. If you have a refill discount, you get the higher of the two.",
+    "One coupon per order. If you also have a refill discount or a spin gift, you get the highest one.",
   ];
   return (
     <li className={cn("relative rounded-2xl bg-white ring-1", applied || best ? "ring-brand-500" : "ring-transparent")}>

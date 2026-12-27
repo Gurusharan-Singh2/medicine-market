@@ -3,6 +3,7 @@ import { api } from "@/components/client/fetcher";
 import { Map } from "@/components/client/map";
 import { LottieArt } from "@/components/portal/lottie-art";
 import { useRealtime } from "@/components/client/realtime";
+import { SpinCard, type SpinData } from "@/components/client/spin-card";
 import { useToast } from "@/components/client/toast";
 import { ProductThumb } from "@/components/shop/product-card";
 import { Badge, Button, Card, Skeleton, statusTone, Textarea } from "@/components/ui";
@@ -20,6 +21,7 @@ interface Data {
   path: { lat: number; lng: number }[];
   items: { id: number; productId: number; imageUrl: string | null; form: string; slug: string; name: string; packSize: string; qty: number; unitPrice: string; mrp: string; rxRequired: boolean; batchNo: string | null; expiry: string | null }[];
   etaMins: number | null;
+  spin: SpinData | null;
 }
 
 const STEPS = [
@@ -119,7 +121,9 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
         <h1 className="text-xl font-bold md:text-2xl">Order details</h1>
       </div>
 
-      {placed && (
+      {d.spin && <SpinCard code={o.code} data={d.spin} justPlaced={!!placed} onDone={() => void load()} />}
+
+      {placed && !d.spin && (
         <div className="relative isolate overflow-hidden rounded-3xl bg-[linear-gradient(180deg,#0f6b3c,#1f9d5c)] px-5 py-6 text-white md:px-8" role="status">
           <div className="order-pop mb-3 grid size-12 place-items-center rounded-full bg-white text-brand-600"><Check className="size-7 stroke-[3]" aria-hidden /></div>
           <h2 className="text-2xl font-extrabold tracking-tight md:text-3xl">Order placed</h2>
@@ -219,7 +223,7 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
             <div className="text-sm text-ink-2">
               {row("MRP total", inr(o.mrpTotal))}
               {Number(o.mrpTotal) > Number(o.itemsTotal) && row("Product discount", `− ${inr(Number(o.mrpTotal) - Number(o.itemsTotal))}`, "text-brand-600")}
-              {Number(o.discount) > 0 && row(o.couponCode ? `Coupon (${o.couponCode})` : "Refill discount", `− ${inr(o.discount)}`, "text-brand-600")}
+              {Number(o.discount) > 0 && row(o.couponCode?.startsWith("SPIN") ? "Spin gift" : o.couponCode ? `Coupon (${o.couponCode})` : "Refill discount", `− ${inr(o.discount)}`, "text-brand-600")}
               {row("Delivery fee", Number(o.deliveryFee) ? inr(o.deliveryFee) : "FREE")}
               {row("Platform fee", inr(o.platformFee))}
               {Number(o.smallCartFee ?? 0) > 0 && row("Small cart charge", inr(o.smallCartFee!))}

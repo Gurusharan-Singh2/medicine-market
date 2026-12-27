@@ -7,6 +7,7 @@ import {
   addresses,
   categories,
   coupons,
+  spinGifts,
   db,
   deliveryAssignments,
   deliveryEarnings,
@@ -33,6 +34,7 @@ import { humanCode } from "./codes";
 import { numericCode } from "./crypto";
 import { AppError, badRequest, conflict, forbidden, notFound } from "./errors";
 import { computeTotals, couponDiscount, type CouponLike, type Totals } from "./fees";
+import { activeGifts, autoGifts, giftOffers, withoutTable, type ActiveGift, type GiftOffer } from "./spin";
 import { haversineKm, roadProvider, type LatLng } from "./geo";
 import { postLedger } from "./ledger";
 import { fromPaise, pct, toPaise } from "./money";
@@ -168,6 +170,8 @@ export interface Quote {
   couponError?: string;
   /** Coupons that can be used now, best discount for this cart first. */
   coupons?: CouponOffer[];
+  /** Spin gifts that apply by themselves. */
+  gifts?: GiftOffer[];
   /** Set when the discount is the customer's refill discount. */
   refillPct?: number;
   vendorPreview?: { distanceKm: number; etaMins: number };
@@ -190,8 +194,11 @@ async function loadProducts(ids: number[]) {
     .where(and(inArray(products.id, ids), eq(products.sectionId, SHOP_SECTION)));
 }
 
-async function loadCoupon(code?: string | null): Promise<(CouponLike & { id: number; code: string }) | null> {
+/** The coupon of a code: one for everybody, or a spin gift of this customer. */
+async function loadCoupon(code: string | null | undefined, gifts: ActiveGift[]): Promise<(CouponLike & { id: number; code: string; gift?: boolean }) | null> {
   if (!code) return null;
+  const gift = gifts.find((g) => g.kind === "coupon" && g.code === code.toUpperCase().trim());
+  if (gift) return { ...gift, gift: true };
   const [c] = await db
     .select()
     .from(coupons)
@@ -202,7 +209,7 @@ async function loadCoupon(code?: string | null): Promise<(CouponLike & { id: num
 }
 
 /** Active coupons that have not expired or run out, with what each takes off a cart of `itemsTotal` paise. */
-async function couponOffers(itemsTotal: number): Promise<CouponOffer[]> {
+async function couponOffers(itemsTotal: number, gifts: ActiveGift[]): Promise<CouponOffer[]> {
   const rows = await cached("coupons:open", 30, () =>
     db
       .select({ code: coupons.code, description: coupons.description, type: coupons.type, value: coupons.value, maxDiscount: coupons.maxDiscount, minOrder: coupons.minOrder, validTo: coupons.validTo })
@@ -210,7 +217,8 @@ async function couponOffers(itemsTotal: number): Promise<CouponOffer[]> {
       .where(and(eq(coupons.active, true), or(isNull(coupons.validTo), gt(coupons.validTo, new Date())), or(isNull(coupons.usageLimit), sql`${coupons.used} < ${coupons.usageLimit}`)))
       .limit(30),
   );
-  return rows
+  const mine = gifts.filter((g) => g.kind === "coupon").map((g) => ({ code: g.code, description: "Your gift from the wheel. It works once.", type: g.type, value: g.value, maxDiscount: g.maxDiscount, minOrder: g.minOrder, validTo: g.expiresAt }));
+  return [...mine, ...rows]
     .map((c) => ({ ...c, off: couponDiscount(c, itemsTotal).discount, missing: Math.max(0, toPaise(c.minOrder) - itemsTotal) }))
     .sort((a, b) => b.off - a.off || a.missing - b.missing)
     .map(({ off, missing, ...c }) => ({ ...c, discount: fromPaise(off), gap: fromPaise(missing) }));
@@ -229,7 +237,7 @@ export async function quote(...args: Parameters<typeof priceCart>): Promise<Quot
   return { ...q, paused: ops.paused, surge: ops.surge };
 }
 
-async function priceCart(point: (LatLng & { pincode?: string | null }) | null, items: CartLine[], opts: { couponCode?: string | null; tip?: number; donate?: boolean; userId?: number | null } = {}): Promise<Quote> {
+async function priceCart(point: (LatLng & { pincode?: string | null }) | null, items: CartLine[], opts: { couponCode?: string | null; tip?: number; donate?: boolean; userId?: number | null; laterGiftIds?: number[] } = {}): Promise<Quote> {
   const prods = await loadProducts(items.map((i) => i.productId));
   const pmap = new Map(prods.map((p) => [p.id, p]));
   const valid = items.filter((i) => {
@@ -292,10 +300,13 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
   const route = await roadProvider().route({ lat: best.lat, lng: best.lng }, point);
   const cfg = await getSetting("checkout");
   const donation = await getSetting("donation");
-  const [coupon, refill] = await Promise.all([loadCoupon(opts.couponCode), refillDiscount(opts.userId)]);
+  const won = await activeGifts(opts.userId);
+  const auto = autoGifts(won);
+  const later = opts.laterGiftIds ?? [];
+  const [coupon, refill] = await Promise.all([loadCoupon(opts.couponCode, won), refillDiscount(opts.userId)]);
   const totals = computeTotals(
     lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice!, mrp: l.mrp, gstPct: pmap.get(l.productId)!.gstPct, refill: refill?.productIds.has(l.productId) })),
-    { cfg, roadKm: route.km, coupon, refillPct: refill?.pct, tip: opts.tip, donation: await donationAmount(opts.donate), surge: (await currentOperations()).surge },
+    { cfg, roadKm: route.km, coupon, refillPct: refill?.pct, gifts: auto.filter((g) => !later.includes(g.id)), tip: opts.tip, donation: await donationAmount(opts.donate), surge: (await currentOperations()).surge },
   );
   const couponError = opts.couponCode && !coupon ? "Invalid or expired coupon" : totals.couponError;
   return {
@@ -305,7 +316,8 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
     donationOffer: donation.enabled ? { title: donation.title, description: donation.description, amount: Math.min(donation.maxAmount, Math.max(0, donation.amount)).toFixed(2) } : null,
     rxRequired,
     couponError,
-    coupons: await couponOffers(toPaise(totals.itemsTotal)),
+    coupons: await couponOffers(toPaise(totals.itemsTotal), won),
+    gifts: giftOffers(auto, toPaise(totals.itemsTotal), totals.giftIds, later),
     refillPct: totals.discountKind === "refill" ? refill!.pct : undefined,
     vendorPreview: { distanceKm: route.km, etaMins: best.avgPrepMins + 5 + route.minutes },
     codAllowed: cod.enabled && Number(totals.total) <= cod.maxOrderValue,
@@ -383,6 +395,8 @@ export interface PlaceOrderInput {
   instructions?: string;
   /** Surge charge (₹) the customer was shown. If a higher one applies by now, the order is refused so they can see the new total. */
   surgeFee?: number;
+  /** Spin gifts in the total the customer was shown. Left out: the best ones are used. */
+  giftIds?: number[];
 }
 
 export async function placeOrder(input: PlaceOrderInput) {
@@ -422,7 +436,9 @@ export async function placeOrder(input: PlaceOrderInput) {
   const area = await resolveArea(point);
   const pmap = new Map(prods.map((p) => [p.id, p]));
 
-  const [coupon, refill] = await Promise.all([loadCoupon(input.couponCode), refillDiscount(input.userId)]);
+  const won = await activeGifts(input.userId);
+  const gifts = autoGifts(won).filter((g) => !input.giftIds || input.giftIds.includes(g.id));
+  const [coupon, refill] = await Promise.all([loadCoupon(input.couponCode, won), refillDiscount(input.userId)]);
   for (const vendor of ranked) {
     try {
       // Everything that needs other queries is computed before the transaction, so a transaction never
@@ -430,18 +446,25 @@ export async function placeOrder(input: PlaceOrderInput) {
       const route = await roadProvider().route({ lat: vendor.lat, lng: vendor.lng }, point);
       const totals = computeTotals(
         vendor.lines.map((l) => ({ qty: l.qty, unitPrice: l.price, mrp: pmap.get(l.productId)!.mrp, gstPct: pmap.get(l.productId)!.gstPct, refill: refill?.productIds.has(l.productId) })),
-        { cfg, roadKm: route.km, coupon, refillPct: refill?.pct, tip: input.tip, donation, surge: ops.surge },
+        { cfg, roadKm: route.km, coupon, refillPct: refill?.pct, gifts, tip: input.tip, donation, surge: ops.surge },
       );
       if (input.surgeFee !== undefined && Number(totals.surgeFee) > input.surgeFee) throw new AppError(409, "surge_changed", "Delivery charges have just gone up due to high demand. Please check the new total and try again.");
+      if (input.giftIds?.some((g) => !totals.giftIds.includes(g))) throw new AppError(409, "gift_changed", "Your spin gift can't be used for this order any more. Please check the new total and try again.");
       const commission = await commissionFor(
         vendor.id,
         vendor.lines.map((l) => ({ productId: l.productId, total: toPaise(l.price) * l.qty })),
       );
-      // A coupon that lost to a better refill discount is not used up.
-      const couponCode = totals.discountKind === "refill" ? null : (input.couponCode?.toUpperCase() ?? null);
+      // A coupon that lost to a better refill discount or spin gift is not used up.
+      const discountGift = totals.discountKind === "gift" ? gifts.find((g) => totals.giftIds.includes(g.id) && g.kind === "cart") : undefined;
+      const couponCode = totals.discountKind === "refill" ? null : (discountGift?.code ?? coupon?.code ?? null);
+      // [gift, ₹ it takes off this order]
+      const used: [number, string][] = [
+        ...(discountGift ? [[discountGift.id, totals.discount] as [number, string]] : coupon?.gift && couponCode ? [[coupon.id, totals.discount] as [number, string]] : []),
+        ...gifts.filter((g) => g.kind === "free_delivery" && totals.giftIds.includes(g.id)).map((g): [number, string] => [g.id, totals.deliverySaved]),
+      ];
       const result = await db.transaction(async (tx) => {
         if (!(await reserve(tx, vendor.id, input.items))) throw new AppError(409, "stock_changed", "retry");
-        if (couponCode) {
+        if (couponCode && !discountGift && !coupon?.gift) {
           const r = await tx
             .update(coupons)
             .set({ used: sql`${coupons.used} + 1` })
@@ -484,6 +507,10 @@ export async function placeOrder(input: PlaceOrderInput) {
           etaMins: vendor.avgPrepMins + 5 + route.minutes,
         });
         const orderId = res.insertId;
+        for (const [giftId, cost] of used) {
+          const r = await tx.update(spinGifts).set({ usedOrderId: orderId, usedCost: cost }).where(and(eq(spinGifts.id, giftId), isNull(spinGifts.usedOrderId)));
+          if (affected(r) !== 1) throw new AppError(409, "gift_changed", "Your spin gift was already used. Please check the new total and try again.");
+        }
         await tx.insert(orderItems).values(
           vendor.lines.map((l) => {
             const p = pmap.get(l.productId)!;
@@ -1000,6 +1027,7 @@ export async function cancelOrder(actor: Actor | null, orderId: number, reason: 
       }
     }
     if (o.couponCode) await tx.update(coupons).set({ used: sql`GREATEST(${coupons.used} - 1, 0)` }).where(eq(coupons.code, o.couponCode));
+    await tx.update(spinGifts).set({ usedOrderId: null, usedCost: null }).where(eq(spinGifts.usedOrderId, orderId)).catch(withoutTable(null)); // the customer gets the gift back
   });
   await audit(actor, "order.cancel", "order", orderId, { reason, system });
   if (o.paymentStatus === "paid") {

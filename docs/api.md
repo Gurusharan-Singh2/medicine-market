@@ -15,6 +15,7 @@ Auth: httpOnly cookie `mh_session` (web) or `Authorization: Bearer <token>` (mob
 | GET | /products/{slug} · /categories · /search/autocomplete?q= | public | |
 | GET/PUT | /cart | public | server cart (guest cookie or user) `{productId, qty}` |
 | POST | /checkout/quote | public | `{items, couponCode?, tip?, addressId?}` → totals, ETA, COD eligibility |
+| POST | /orders/:code/spin | customer | spins the wheel of the order: `{gifts, index, won}`; a second call returns the same gift (GET /orders/:code has `spin`) |
 | GET/POST | /orders | customer | list / place from cart `{addressId, paymentMethod, couponCode?, prescriptionId?, tip?}` → `{code, payUrl?}` |
 | GET | /orders/{code} · /orders/{code}/invoice | owner, staff | tracking (partner location, timeline, delivery OTP for owner) / printable invoice |
 | POST | /orders/{code}/cancel | owner | before pickup |
@@ -48,6 +49,6 @@ Auth: httpOnly cookie `mh_session` (web) or `Authorization: Bearer <token>` (mob
 | POST | /admin/vendors/import | admin | adds stores from a CSV: `{sectionId, rows}`; the new passwords are in the answer once |
 | POST | /admin/actions | admin/support | `{action, ...}` — see below |
 
-`/admin/actions` actions (each permission-checked and audit-logged): `vendor.kyc`, `vendor.section {vendorId, sectionId}`, `vendor.commission`, `partner.kyc`, `lab.kyc`, `doctor.verify`, `rx.review {prescriptionId, decision, reason}`, `order.cancel`, `order.refund`, `order.reassign_vendor`, `order.search_partner`, `product.update`, `category.commission`, `payout.create`, `payout.simulate`, `setting.update`, `zone.save`, `city.update`, `pincode.save {rows}`, `pincode.update {pincodes, active?, zoneId?}`, `pincode.delete`, `settle`, `coupon.upsert`, `banner.upsert`, `post.save`, `post.transition`, `ticket.update`, `user.status`.
+`/admin/actions` actions (each permission-checked and audit-logged): `vendor.kyc`, `vendor.section {vendorId, sectionId}`, `vendor.commission`, `partner.kyc`, `lab.kyc`, `doctor.verify`, `rx.review {prescriptionId, decision, reason}`, `order.cancel`, `order.refund`, `order.reassign_vendor`, `order.search_partner`, `product.update`, `category.commission`, `payout.create`, `payout.simulate`, `setting.update`, `zone.save`, `city.update`, `pincode.save {rows}`, `pincode.update {pincodes, active?, zoneId?}`, `pincode.delete`, `settle`, `coupon.upsert`, `spin.save`, `banner.upsert`, `post.save`, `post.transition`, `ticket.update`, `user.status`.
 
 Realtime events (Socket.IO, rooms from the token): `order_updated`, `partner_location`, `vendor_offer`, `delivery_request`, `notification`, `rx_pending`.

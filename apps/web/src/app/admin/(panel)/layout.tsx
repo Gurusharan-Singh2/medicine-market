@@ -27,6 +27,7 @@ const NAV: { title?: string; items: (NavItem & { perm?: Permission })[] }[] = [
     { href: "/admin/catalogue", label: "Catalogue", icon: "Boxes", perm: "catalog.manage" },
     { href: "/admin/storefront", label: "Home page & themes", icon: "Palette", perm: "coupons.manage" },
     { href: "/admin/marketing", label: "Coupons", icon: "Megaphone", perm: "coupons.manage" },
+    { href: "/admin/spin", label: "Spin the wheel", icon: "Gift", perm: "coupons.manage" },
     { href: "/admin/refills", label: "Refill reminders", icon: "CalendarClock", perm: "coupons.manage" },
     { href: "/admin/notifications", label: "Notifications", icon: "Bell", perm: "settings.manage" },
     { href: "/admin/cms", label: "Wellness CMS", icon: "BookOpen", perm: "cms.write" },

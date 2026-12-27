@@ -4,7 +4,7 @@ import {
   AppError, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, runRefillReminders, setRefillDiscount, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
-import { blogPostSchema, categorySchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, storefrontSchema, toneSchema } from "@medical/validation";
+import { blogPostSchema, categorySchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, spinSchema, storefrontSchema, toneSchema } from "@medical/validation";
 import {
   banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users, servicePincodes, vendorAssignments, vendorLicences, vendors, zones, SECTION, sections, vendorInventory,
 } from "@medical/database";
@@ -214,6 +214,11 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     await setRefillDiscount(b.userId, b.pct);
   }),
   "refills.run": h("coupons.manage", z.object({}), async () => runRefillReminders()),
+  "spin.save": h("coupons.manage", spinSchema, async (b) => {
+    clearSettingsCache();
+    const before = await getSetting("spin");
+    await setSetting("spin", { ...b, since: b.enabled && !(before.enabled && before.since) ? new Date().toISOString() : before.since });
+  }),
   "home.save": h("coupons.manage", homeSchema, async (b) => {
     await setSetting("home", b);
   }),

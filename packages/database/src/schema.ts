@@ -1242,6 +1242,36 @@ export const refillPreferences = mysqlTable("refill_preferences", {
   updatedAt: updatedAt(),
 });
 
+/** What a customer won on the wheel after an order (core/spin.ts). It works once, for that customer, after the order is delivered. */
+export const spinGifts = mysqlTable(
+  "spin_gifts",
+  {
+    id: id(),
+    userId: ref("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The order that gave the spin: one spin per order. */
+    orderId: ref("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    code: varchar("code", { length: 30 }).notNull(),
+    /** Id of the gift in the settings, to count its monthly limit. */
+    giftKey: varchar("gift_key", { length: 40 }).notNull(),
+    kind: mysqlEnum("kind", ["coupon", "cart", "free_delivery"]).notNull(),
+    type: mysqlEnum("type", ["percent", "flat"]).notNull().default("flat"),
+    value: money("value").notNull().default("0.00"),
+    maxDiscount: money("max_discount"),
+    minOrder: money("min_order").notNull().default("0.00"),
+    /** The most this gift can cost; counts towards the monthly budget until it is used or has expired. */
+    maxCost: money("max_cost").notNull().default("0.00"),
+    expiresAt: datetime("expires_at").notNull(),
+    usedOrderId: ref("used_order_id"),
+    usedCost: money("used_cost"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("spin_gift_order_uq").on(t.orderId), uniqueIndex("spin_gift_code_uq").on(t.code), index("spin_gift_user_idx").on(t.userId, t.usedOrderId), index("spin_gift_created_idx").on(t.createdAt), index("spin_gift_used_idx").on(t.usedOrderId)],
+);
+
 export const supportTickets = mysqlTable(
   "support_tickets",
   {

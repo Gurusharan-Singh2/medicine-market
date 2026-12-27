@@ -2,6 +2,7 @@
 import { useCart } from "@/components/client/cart-context";
 import { api } from "@/components/client/fetcher";
 import { Bill } from "@/components/client/bill";
+import { CartGifts } from "@/components/client/cart-gifts";
 import { PayButton } from "@/components/client/pay-button";
 import { useToast } from "@/components/client/toast";
 import { AddressDialog } from "@/components/shop/address-form";
@@ -31,7 +32,7 @@ const RX_STATUS: Record<string, string> = { pending: "Not checked yet", approved
 /** In the order of DELIVERY_INSTRUCTIONS. */
 const INSTRUCTION_ICONS = [Phone, BellOff, DoorOpen, PawPrint];
 
-export function CheckoutForm({ addresses, prescriptions, location, coupon, sandbox, tip: initialTip = 0, donate: initialDonate = false }: { addresses: Addr[]; prescriptions: Rx[]; location: { lat: number; lng: number } | null; coupon: string | null; sandbox: boolean; tip?: number; donate?: boolean }) {
+export function CheckoutForm({ addresses, prescriptions, location, coupon, sandbox, tip: initialTip = 0, later = [], donate: initialDonate = false }: { addresses: Addr[]; prescriptions: Rx[]; location: { lat: number; lng: number } | null; coupon: string | null; sandbox: boolean; later?: number[]; tip?: number; donate?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const { items, refresh } = useCart();
@@ -57,7 +58,7 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
 
   const loadQuote = () => {
     if (!lines.length || !addressId) return;
-    void api<Quote>("/api/v1/checkout/quote", { body: { items: lines, couponCode: coupon, tip, donate, addressId } }).then(setQ).catch(() => setQ(null));
+    void api<Quote>("/api/v1/checkout/quote", { body: { items: lines, couponCode: coupon, tip, donate, addressId, laterGiftIds: later } }).then(setQ).catch(() => setQ(null));
   };
   useEffect(() => {
     loadQuote();
@@ -71,7 +72,7 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
     }
     setBusy(true);
     try {
-      const r = await api<{ code: string; payUrl?: string }>("/api/v1/orders", { body: { addressId, paymentMethod: method, couponCode: coupon, prescriptionId: q?.rxRequired ? rxId : null, tip, donate: donate && !!q?.donationOffer, instructions, note, surgeFee: Number(q?.totals?.surgeFee ?? 0) } });
+      const r = await api<{ code: string; payUrl?: string }>("/api/v1/orders", { body: { addressId, paymentMethod: method, couponCode: coupon, prescriptionId: q?.rxRequired ? rxId : null, tip, donate: donate && !!q?.donationOffer, instructions, note, surgeFee: Number(q?.totals?.surgeFee ?? 0), giftIds: q?.totals?.giftIds ?? [] } });
       await refresh();
       router.push(r.payUrl ?? `/account/orders/${r.code}?placed=1`);
     } catch (e) {
@@ -196,6 +197,7 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
       <div className="space-y-3 md:sticky md:top-32 md:self-start">
         {q?.paused && <PausedNotice title={q.paused.title} text={q.paused.text} />}
         {q?.donationOffer && <DonationCard offer={q.donationOffer} checked={donate} onChange={setDonate} />}
+        <CartGifts gifts={(q?.gifts ?? []).filter((g) => g.state === "applied")} />
         {q?.totals ? <Bill t={q.totals} refillPct={q.refillPct} /> : <Card className="p-4"><p className="text-sm text-ink-3">{q?.reason ?? (addressId ? "Calculating…" : "Add an address to see delivery charges")}</p></Card>}
         <PayButton {...pay} className="max-md:hidden" />
       </div>
