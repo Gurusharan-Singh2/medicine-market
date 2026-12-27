@@ -47,7 +47,7 @@ export async function hasPush(userId: number): Promise<boolean> {
 }
 
 /** Sends to every browser and mobile app device of the customer. Fails only when none could be reached. */
-export async function sendPush(userId: number, message: { title: string; body: string; link: string }) {
+export async function sendPush(userId: number, message: { title: string; body: string; link: string; image?: string }) {
   let sent = 0;
   let failed = 0;
 

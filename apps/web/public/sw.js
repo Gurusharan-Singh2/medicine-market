@@ -33,7 +33,15 @@ self.addEventListener("fetch", (e) => {
 });
 self.addEventListener("push", (e) => {
   const d = e.data ? e.data.json() : { title: "Update", body: "" };
-  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", data: { link: d.link } }));
+  e.waitUntil(
+    self.registration.showNotification(d.title, {
+      body: d.body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      ...(d.image ? { image: d.image } : {}),
+      data: { link: d.link },
+    }),
+  );
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
