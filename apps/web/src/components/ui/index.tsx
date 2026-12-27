@@ -113,7 +113,7 @@ export function SectionTitle({ title, href, cta = "See all", sub }: { title: str
         {sub && <p className="text-xs text-ink-3">{sub}</p>}
       </div>
       {href && (
-        <Link href={href} className="shrink-0 text-sm font-semibold text-brand-600 hover:underline">
+        <Link href={href} className="shrink-0 whitespace-nowrap shrink-0 text-sm font-semibold text-brand-600 hover:underline">
           {cta}
         </Link>
       )}

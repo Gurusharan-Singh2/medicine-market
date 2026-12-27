@@ -351,13 +351,17 @@ async function getProductBySlugUncached(slug: string) {
 }
 
 /** Products with the same composition (shown as information only — never auto-substituted for Rx items). */
-async function sameCompositionUncached(compositionId: number, excludeId: number) {
-  return db
-    .select({ slug: products.slug, name: products.name, mrp: products.mrp, packSize: products.packSize, brand: brands.name })
+/** Other brands of the same medicine as cards; those that can be bought nearby come first. */
+async function sameCompositionUncached(compositionId: number, excludeId: number, vendorIds?: number[]): Promise<ProductCard[]> {
+  const rows = await db
+    .select({ id: products.id })
     .from(products)
-    .leftJoin(brands, eq(brands.id, products.brandId))
     .where(and(eq(products.compositionId, compositionId), sql`${products.id} <> ${excludeId}`, inShop))
-    .limit(6);
+    .orderBy(desc(products.popularity), asc(products.id))
+    .limit(12);
+  if (!rows.length) return [];
+  const { items } = await listProducts({ ids: rows.map((r) => r.id), vendorIds, pageSize: 12 });
+  return [...items.filter((i) => i.available), ...items.filter((i) => !i.available)];
 }
 
 async function nearestBatchInfoUncached(productId: number, vendorIds?: number[]) {
@@ -547,7 +551,7 @@ export const listProducts = memoize("lp", 60, listProductsUncached);
 export const getProductBySlug = memoize("pdp", 300, getProductBySlugUncached);
 
 /** Cached for 600s (memory + Redis). */
-export const sameComposition = memoize("samecomp", 600, sameCompositionUncached);
+export const sameComposition = memoize("samecomp:v2", 600, sameCompositionUncached);
 
 /** Cached for 120s (memory + Redis). */
 export const nearestBatchInfo = memoize("batch", 120, nearestBatchInfoUncached);

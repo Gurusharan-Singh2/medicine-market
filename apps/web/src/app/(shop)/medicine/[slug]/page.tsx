@@ -52,11 +52,11 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const [avail, batch, alts, rows, eta] = await Promise.all([
     availability([p.product.id], vendorIds),
     nearestBatchInfo(p.product.id, vendorIds),
-    p.compositionId ? sameComposition(p.compositionId, p.product.id) : [],
+    p.compositionId ? sameComposition(p.compositionId, p.product.id, vendorIds) : [],
     crossSell({ id: p.product.id, categoryId: p.product.categoryId, brandId: p.product.brandId }, vendorIds),
     deliveryEta(),
   ]);
-  const bought = await recentPurchaseCounts([p.product.id, ...rows.flatMap((r) => r.items.map((i) => i.id))]);
+  const bought = await recentPurchaseCounts([p.product.id, ...[...alts, ...rows.flatMap((r) => r.items)].map((i) => i.id)]);
   const a = avail.get(p.product.id);
   const price = a?.price;
   const off = price ? Math.round((1 - Number(price) / Number(p.product.mrp)) * 100) : 0;
@@ -92,7 +92,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   });
 
   return (
-    <div className="pb-24 md:pb-0">
+    <div className="pb-[calc(1.75rem+var(--safe-bottom))] md:pb-0">
       <TrackRecentlyViewed id={p.product.id} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(crumbs) }} />
@@ -196,25 +196,14 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           </Carousel>
         ))}
         {alts.length > 0 && (
-          <section>
-            <h2 className="text-xl font-bold md:text-2xl">Same composition</h2>
-            <p className="mb-2 mt-1 text-xs text-ink-3">For information only. Don&apos;t switch prescription medicines without your doctor&apos;s or pharmacist&apos;s advice — we never substitute them automatically.</p>
-            <ul className="divide-y divide-line rounded-2xl border border-line">
-              {alts.map((x) => (
-                <li key={x.slug}>
-                  <Link href={`/medicine/${x.slug}`} className="flex justify-between px-4 py-3 text-sm hover:bg-bg-2">
-                    <span>{x.name} <span className="text-xs text-ink-3">· {x.packSize}</span></span>
-                    <span className="text-ink-2">MRP {inr(x.mrp)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <Carousel title="Same composition" note="For information only. Don't switch prescription medicines without your doctor's or pharmacist's advice — we never substitute them automatically.">
+            {alts.map((it) => <PlusCard key={it.id} p={it} bought={boughtLabel(bought.get(it.id) ?? 0)} />)}
+          </Carousel>
         )}
         {p.product.rxRequired && rows.length > 0 && <p className="text-xs text-ink-3">Suggestions are for convenience only. Prescription medicines are never substituted without your doctor&apos;s or pharmacist&apos;s advice.</p>}
       </div>
 
-      <div className="pb-safe fixed inset-x-0 bottom-[60px] z-30 flex items-center justify-between gap-3 border-t border-line bg-white px-4 py-2.5 md:hidden">
+      <div className="fixed inset-x-0 bottom-[calc(var(--bottom-nav-h)+var(--safe-bottom))] z-30 flex items-center justify-between gap-3 border-t border-line bg-white px-4 py-2.5 md:hidden">
         <div>
           <div className="text-base font-bold">{price ? inr(price) : `MRP ${inr(p.product.mrp)}`}</div>
           <div className="text-[11px] text-ink-3">{p.product.packSize}</div>
