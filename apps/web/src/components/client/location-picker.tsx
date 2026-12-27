@@ -52,7 +52,8 @@ export function LocationButton({ initial, loggedIn, compact }: { initial: LocSta
   const [open, setOpen] = useState(false);
   useEffect(() => {
     publishLocation(initial, !!loggedIn);
-    if (!initial || initial.blocked) {
+    // Not over the login form: it asks after the login instead.
+    if ((!initial || initial.blocked) && location.pathname !== "/login") {
       const seen = sessionStorage.getItem("mh_loc_prompt");
       if (!seen) {
         sessionStorage.setItem("mh_loc_prompt", "1");

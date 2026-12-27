@@ -289,6 +289,50 @@ body {
   transition: background-color 99999s;
 }
 
+/* Customer login: a striped delivery bag in the street (app/(shop)/login). */
+.login-stripes {
+  background: linear-gradient(90deg, rgb(0 40 20 / 0.08), transparent 10% 88%, rgb(0 40 20 / 0.1)), repeating-linear-gradient(90deg, #2ba163 0 20px, #fff 20px 40px);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='9'%3E%3Cpath d='M0 9 13 0l13 9z'/%3E%3C/svg%3E") 0 0 / 26px 9px repeat-x,
+    linear-gradient(#000, #000) 0 8px / 100% calc(100% - 8px) no-repeat;
+}
+.login-field:-webkit-autofill {
+  transition: background-color 99999s;
+}
+.login-ride {
+  transform: translateX(17.5vw);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .login-drop {
+    animation: login-drop 0.6s cubic-bezier(0.3, 1.35, 0.5, 1) backwards;
+  }
+  .login-ride {
+    animation: login-ride 26s linear -5s infinite;
+  }
+  .login-caret {
+    animation: login-caret 1s steps(1) infinite;
+  }
+}
+@keyframes login-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-9rem);
+  }
+}
+@keyframes login-ride {
+  from {
+    transform: translateX(-230px);
+  }
+  to {
+    transform: translateX(100vw);
+  }
+}
+@keyframes login-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
 /* New delivery: the time left to answer. */
 .time-bar {
   transform-origin: 0 50%;
