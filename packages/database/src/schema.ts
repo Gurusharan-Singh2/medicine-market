@@ -1168,9 +1168,7 @@ export const devicePushTokens = mysqlTable(
   "device_push_tokens",
   {
     id: id(),
-    userId: ref("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    userId: ref("user_id").references(() => users.id, { onDelete: "set null" }),
     tokenHash: varchar("token_hash", { length: 64 }).notNull(),
     token: varchar("token", { length: 512 }).notNull(),
     platform: mysqlEnum("platform", ["android", "ios"]).notNull().default("android"),

@@ -28,7 +28,13 @@ export default async function AdminNotificationsPage() {
       .catch(() => []),
   ]);
 
-  const reachableUsers = new Set([...appRows.map((r) => r.userId), ...webRows.map((r) => r.userId)]).size;
+  const reachableUsers = Math.max(
+    new Set([
+      ...appRows.map((r) => r.userId).filter((v): v is number => v !== null),
+      ...webRows.map((r) => r.userId),
+    ]).size,
+    appRows.length > 0 ? 1 : 0,
+  );
 
   return (
     <div className="max-w-5xl space-y-4">

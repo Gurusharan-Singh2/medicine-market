@@ -81,7 +81,7 @@ export function NativePushBridge() {
         await plugin.register();
 
         const cached = localStorage.getItem(TOKEN_KEY);
-        if (cached && localStorage.getItem(SYNCED_KEY) !== cached) {
+        if (cached) {
           void syncToken(cached);
         }
       } catch {
