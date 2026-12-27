@@ -197,6 +197,9 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   "social.save": h("settings.manage", z.object({ facebook: socialUrl("facebook.com", "fb.com"), instagram: socialUrl("instagram.com"), snapchat: socialUrl("snapchat.com"), linkedin: socialUrl("linkedin.com") }), async (b) => {
     await setSetting("social", b);
   }),
+  "otp.save": h("settings.manage", z.object({ mode: z.enum(["test", "live"]), provider: z.enum(["fast2sms", "msg91", "whatsapp", "openwa"]), googleEnabled: z.boolean().optional() }), async (b) => {
+    await setSetting("otp", b);
+  }),
   "refills.save": h("coupons.manage", z.object({ enabled: z.boolean(), daysBefore: z.number().int().min(1).max(15), lastDaysBefore: z.number().int().min(0).max(14) }).refine((s) => s.lastDaysBefore < s.daysBefore, "The last reminder must be closer to the finish date than the first"), async (b) => {
     await setSetting("refills", b);
   }),
