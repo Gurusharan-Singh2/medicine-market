@@ -288,3 +288,66 @@ body {
   caret-color: #fff;
   transition: background-color 99999s;
 }
+
+/* Login page of delivery partners: clouds that pass by, and words and a scooter that ride in. */
+.cloud {
+  position: absolute;
+  left: 0;
+  transform: translateX(var(--at));
+}
+.ride-in,
+.ride-lean {
+  display: inline-block;
+}
+.ride-lean {
+  transform-origin: 0 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cloud {
+    animation: cloud linear infinite;
+  }
+  .ride-in {
+    animation: ride-in 0.7s cubic-bezier(0.2, 0.9, 0.25, 1.15) backwards;
+  }
+  .ride-in-far {
+    animation: ride-in-far 1.1s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .ride-lean {
+    animation: ride-lean 4s ease-in-out 1.2s infinite;
+  }
+}
+@keyframes cloud {
+  from {
+    transform: translateX(100vw);
+  }
+  to {
+    transform: translateX(-20rem);
+  }
+}
+@keyframes ride-in {
+  from {
+    opacity: 0;
+    transform: translateX(-2.2rem) skewX(-14deg);
+  }
+}
+@keyframes ride-in-far {
+  from {
+    transform: translateX(-75vw);
+  }
+}
+@keyframes ride-lean {
+  0%,
+  72%,
+  100% {
+    transform: none;
+  }
+  80% {
+    transform: skewX(6deg);
+  }
+  88% {
+    transform: translateX(0.12em) skewX(-12deg);
+  }
+  95% {
+    transform: skewX(3deg);
+  }
+}
