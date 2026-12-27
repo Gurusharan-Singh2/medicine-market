@@ -18,7 +18,7 @@ export interface CategoryRow {
 
 const slugify = (x: string) => x.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 60);
 
-export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
+export function CategoryManager({ rows, sectionId }: { rows: CategoryRow[]; sectionId: number }) {
   const { save, busy } = useAdminSave();
   const [edit, setEdit] = useState<CategoryRow | null>(null);
   const top = rows.filter((r) => !r.parentId);
@@ -40,7 +40,7 @@ export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
           onSubmit={async (e) => {
             e.preventDefault();
             const { fallback: _f, commission: _c, ...b } = edit;
-            if (await save({ action: "category.save", ...b }, "Category saved")) setEdit(null);
+            if (await save({ action: "category.save", sectionId, ...b }, "Category saved")) setEdit(null);
           }}
         >
           <h3 className="font-bold">{edit.id ? `Edit ${nameOf(edit.id)}` : "New category"}</h3>
@@ -61,7 +61,7 @@ export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
       )}
       <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {rows.map((c) => (
-          <li key={c.id} className="flex items-center gap-3 rounded-lg border border-line px-2.5 py-2 text-sm">
+          <li key={c.id} className="flex min-w-0 items-center gap-3 rounded-lg border border-line px-2.5 py-2 text-sm">
             {/* eslint-disable-next-line @next/next/no-img-element -- preview */}
             <span className="grid size-11 shrink-0 place-items-center rounded-lg" style={{ background: c.color }}>{(c.image || c.fallback) && <img src={c.image || c.fallback!} alt="" className="size-10 object-contain" />}</span>
             <span className="min-w-0 flex-1"><b className="block truncate font-semibold"><span className="mr-1.5 font-mono text-xs font-normal text-ink-3">#{c.id}</span>{c.name}</b><span className="block truncate text-xs text-ink-3">{c.parentId ? `In ${nameOf(c.parentId)}` : `Position ${c.sortOrder}`} · {c.commission ? `${c.commission}% commission` : "default commission"}</span></span>

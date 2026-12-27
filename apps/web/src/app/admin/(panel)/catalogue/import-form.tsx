@@ -3,7 +3,9 @@
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
+import { SectionSelect, type SectionTab } from "@/components/portal/sections";
 import { Badge, Button, Card } from "@/components/ui";
+import { parseCsv } from "@/lib/csv";
 
 interface ImportSummary {
   total: number;
@@ -18,61 +20,9 @@ interface Option {
   name: string;
 }
 
-type CsvRow = Record<string, string>;
-
 const BATCH_OPTIONS = [5, 10, 20, 25, 50];
 
-/** RFC-4180 CSV parser supporting quoted fields, escaped quotes (""), multi-line values, and UTF-8 BOM. */
-function parseCsv(text: string): CsvRow[] {
-  const input = text.replace(/^\uFEFF/, "");
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (input[i + 1] === '"') {
-          cell += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        cell += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (ch === "\r" || ch === "\n") {
-      if (ch === "\r" && input[i + 1] === "\n") i++;
-      row.push(cell);
-      if (row.some((v) => v.trim() !== "")) rows.push(row);
-      row = [];
-      cell = "";
-    } else {
-      cell += ch;
-    }
-  }
-  row.push(cell);
-  if (row.some((v) => v.trim() !== "")) rows.push(row);
-  if (rows.length < 2) return [];
-
-  const headers = rows[0]!.map((h) => h.trim().toLowerCase());
-  return rows.slice(1).map((cols) => {
-    const obj: CsvRow = {};
-    headers.forEach((h, idx) => {
-      if (h) obj[h] = (cols[idx] ?? "").trim();
-    });
-    return obj;
-  });
-}
-
-export function ImportCsvCard({ categories, vendors }: { categories: Option[]; vendors: Option[] }) {
+export function ImportCsvCard({ sections, current, categories, vendors }: { sections: SectionTab[]; current: SectionTab; categories: Option[]; vendors: Option[] }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -107,6 +57,7 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
         const chunk = rows.slice(i, i + batchSize);
         setProgress(`Importing ${Math.min(i + chunk.length, rows.length)} / ${rows.length}…`);
         const payload = JSON.stringify({
+          sectionId: current.id,
           ...(categoryId ? { categoryId: Number(categoryId) } : {}),
           addStock,
           defaultStock: Math.max(1, Number(defaultStock) || 50),
@@ -155,7 +106,9 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
     <Card className="p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-sm font-bold">Import products from CSV</h2>
+          <h2 className="font-bold">Upload items</h2>
+          <p className="mt-0.5 text-sm text-ink-3">Every item in the file goes into the section you choose.</p>
+          <div className="my-3 max-w-52"><SectionSelect sections={sections} current={current.id} /></div>
           <p className="text-xs text-ink-3">
             Converts images to WebP, uploads to Backblaze B2, and upserts brands &amp; products in batches of {batchSize} (use 5 on Vercel, 20–50 locally).
             Uses <code className="rounded bg-slate-100 px-1">category_id</code> from each CSV row if set, otherwise the dropdown below, otherwise <code className="rounded bg-slate-100 px-1">category</code>. Optional <code className="rounded bg-slate-100 px-1">stock</code> column overrides the default qty.
@@ -168,17 +121,17 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
                 onChange={(e) => setAddStock(e.target.checked)}
                 className="size-4 accent-brand-600"
               />
-              Add stock to approved pharmacies (creates batch expiry +2 yrs)
+              Add stock to approved {current.name.toLowerCase()} stores (creates batch expiry +2 yrs)
             </label>
             {addStock && (
               <>
                 <select
                   value={vendorId}
                   onChange={(e) => setVendorId(e.target.value)}
-                  aria-label="Target pharmacy"
+                  aria-label="Target store"
                   className="h-7 rounded-md border border-line bg-white px-2 text-xs"
                 >
-                  <option value="">All approved pharmacies</option>
+                  <option value="">All approved stores</option>
                   {vendors.map((v) => (
                     <option key={v.id} value={v.id}>
                       #{v.id} — {v.name}
@@ -238,11 +191,12 @@ export function ImportCsvCard({ categories, vendors }: { categories: Option[]; v
           />
           <Button type="submit" disabled={!file || busy}>
             <Upload className="h-4 w-4" />
-            {busy ? progress ?? "Importing…" : "Import CSV"}
+            {busy ? progress ?? "Importing…" : `Upload to ${current.name}`}
           </Button>
         </form>
       </div>
 
+      {addStock && !vendors.length && <p className="mt-3 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">There is no approved {current.name.toLowerCase()} store yet, so the items are added without stock.</p>}
       {error && (
         <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
           {error}

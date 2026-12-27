@@ -1,14 +1,14 @@
 import "server-only";
 import { badRequest } from "@medical/core";
 import { inventoryUpdateSchema } from "@medical/validation";
-import { db, inventoryAdjustments, inventoryBatches, products, vendorInventory } from "@medical/database";
+import { db, inventoryAdjustments, inventoryBatches, products, vendorInventory, vendors } from "@medical/database";
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 
 /** Upsert stock/price for one product (optionally recording a new batch). Stock changes are logged. */
 export async function upsertInventory(vid: number, actorId: number, v: z.infer<typeof inventoryUpdateSchema>) {
-  const [p] = await db.select({ mrp: products.mrp, restricted: products.restricted }).from(products).where(eq(products.id, v.productId)).limit(1);
-  if (!p || p.restricted) throw badRequest("Unknown or restricted product");
+  const [p] = await db.select({ mrp: products.mrp, restricted: products.restricted }).from(products).innerJoin(vendors, eq(vendors.sectionId, products.sectionId)).where(and(eq(products.id, v.productId), eq(vendors.id, vid))).limit(1);
+  if (!p || p.restricted) throw badRequest("Unknown or restricted product, or not from the section of this store");
   if (v.price > Number(p.mrp)) throw badRequest("Selling price cannot exceed MRP");
   if (v.expiry && v.expiry <= new Date().toISOString().slice(0, 10)) throw badRequest("Expired batches cannot be added");
   await db.transaction(async (tx) => {

@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
-import { invalidate, logger, saveProductImage } from "@medical/core";
-import { brands, categories, db, products, vendorInventory, vendors } from "@medical/database";
+import { badRequest, invalidate, logger, saveProductImage } from "@medical/core";
+import { brands, categories, db, products, SECTION, sections, vendorInventory, vendors } from "@medical/database";
 import { and, eq, sql } from "drizzle-orm";
 import { route } from "@/lib/api";
 
@@ -27,6 +27,8 @@ const rowSchema = z.object({
 });
 
 const batchSchema = z.object({
+  /** Everything in the file goes into this section. */
+  sectionId: z.number().int().positive().optional().default(SECTION.medicine),
   categoryId: z.number().int().positive().optional(),
   addStock: z.boolean().optional().default(false),
   defaultStock: z.number().int().min(1).max(100000).optional().default(50),
@@ -111,14 +113,17 @@ async function downloadAndConvertWebP(rawUrl: string): Promise<Buffer> {
   return pipeline.webp({ quality: 86 }).toBuffer();
 }
 
-async function upsertCategory(rawName: string): Promise<number> {
+async function upsertCategory(rawName: string, section: { id: number; slug: string }): Promise<number> {
   const name = truncate(rawName || "General", 100);
-  const slug = slugify(name, 100);
+  let slug = slugify(name, 100);
+  const [taken] = await db.select({ sectionId: categories.sectionId }).from(categories).where(eq(categories.slug, slug)).limit(1);
+  // Two sections may both have, say, "Baby care": the second one gets its own address.
+  if (taken && taken.sectionId !== section.id) slug = `${slugify(name, 100 - section.slug.length - 1)}-${section.slug}`;
   const [existing] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
   if (existing) return existing.id;
   const [inserted] = await db
     .insert(categories)
-    .values({ name, slug, icon: "pill", color: "#e8f5ee", sortOrder: 100 })
+    .values({ sectionId: section.id, name, slug, icon: "pill", color: "#e8f5ee", sortOrder: 100 })
     .onDuplicateKeyUpdate({ set: { name } });
   if (inserted.insertId) return Number(inserted.insertId);
   const [refetched] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
@@ -142,22 +147,23 @@ async function resolveCategoryId(
   fallbackCategoryId: number | undefined,
   rowCategoryName: string,
   validIds: Set<number>,
+  section: { id: number; slug: string; name: string },
 ): Promise<number> {
   const raw = String(rowCategoryId ?? "").trim();
   if (raw !== "") {
     const parsed = Number(raw);
     if (!Number.isInteger(parsed) || parsed <= 0 || !validIds.has(parsed)) {
-      throw new Error(`invalid category_id "${raw}"`);
+      throw new Error(`category_id "${raw}" is not a category of ${section.name}`);
     }
     return parsed;
   }
   if (fallbackCategoryId !== undefined) {
     if (!validIds.has(fallbackCategoryId)) {
-      throw new Error(`invalid selected category ID ${fallbackCategoryId}`);
+      throw new Error(`the chosen category is not in ${section.name}`);
     }
     return fallbackCategoryId;
   }
-  const id = await upsertCategory(rowCategoryName);
+  const id = await upsertCategory(rowCategoryName, section);
   validIds.add(id);
   return id;
 }
@@ -213,7 +219,9 @@ export const POST = route(
     let failed = 0;
     const errors: string[] = [];
 
-    const existingCats = await db.select({ id: categories.id }).from(categories);
+    const [section] = await db.select().from(sections).where(eq(sections.id, body.sectionId)).limit(1);
+    if (!section) throw badRequest("Choose a section");
+    const existingCats = await db.select({ id: categories.id }).from(categories).where(eq(categories.sectionId, section.id));
     const validCatIds = new Set(existingCats.map((c) => c.id));
     const brandCache = new Map<string, number | null>();
     const needsVendors = body.addStock || body.rows.some((r) => parseStock(r.stock) !== null);
@@ -222,7 +230,7 @@ export const POST = route(
           await db
             .select({ id: vendors.id })
             .from(vendors)
-            .where(body.vendorId ? and(eq(vendors.kycStatus, "approved"), eq(vendors.id, body.vendorId)) : eq(vendors.kycStatus, "approved"))
+            .where(and(eq(vendors.kycStatus, "approved"), eq(vendors.sectionId, section.id), body.vendorId ? eq(vendors.id, body.vendorId) : undefined))
         ).map((v) => v.id)
       : [];
 
@@ -242,7 +250,13 @@ export const POST = route(
       }
 
       try {
-        const categoryId = await resolveCategoryId(row.category_id, body.categoryId, row.category, validCatIds);
+        const baseSlug = slugify(name, 140);
+        const slug = row.product_url.trim() ? `${baseSlug}-${shortHash(row.product_url.trim())}` : baseSlug;
+
+        const [existing] = await db.select({ id: products.id, imageUrl: products.imageUrl, sectionId: products.sectionId }).from(products).where(eq(products.slug, slug)).limit(1);
+        if (existing && existing.sectionId !== section.id) throw new Error("an item with this name is already in another section");
+
+        const categoryId = await resolveCategoryId(row.category_id, body.categoryId, row.category, validCatIds, section);
         const brandKey = truncate(row.brand, 100).toLowerCase();
         let brandId: number | null = null;
         if (brandKey) {
@@ -252,9 +266,6 @@ export const POST = route(
             brandCache.set(brandKey, brandId);
           }
         }
-        const baseSlug = slugify(name, 140);
-        const slug = row.product_url.trim() ? `${baseSlug}-${shortHash(row.product_url.trim())}` : baseSlug;
-
         let imageUrl: string | undefined;
         const imgSrc = firstUrl(row.image_urls);
         if (imgSrc) {
@@ -273,7 +284,6 @@ export const POST = route(
         const avail = row.availability.trim().toLowerCase();
         const active = avail === "" || avail.includes("instock") || avail === "true" || avail === "1";
 
-        const [existing] = await db.select({ id: products.id, imageUrl: products.imageUrl }).from(products).where(eq(products.slug, slug)).limit(1);
         let productId: number;
         if (existing) {
           productId = existing.id;
@@ -292,6 +302,7 @@ export const POST = route(
             .where(eq(products.id, existing.id));
         } else {
           const [inserted] = await db.insert(products).values({
+            sectionId: section.id,
             slug,
             name,
             categoryId,
@@ -319,7 +330,7 @@ export const POST = route(
 
     if (imported > 0) await invalidate("");
     logger.info(
-      { total: body.rows.length, imported, skipped, failed, errorCount: errors.length, addStock: body.addStock, vendorId: body.vendorId ?? null },
+      { total: body.rows.length, imported, skipped, failed, errorCount: errors.length, sectionId: section.id, addStock: body.addStock, vendorId: body.vendorId ?? null },
       "catalogue CSV batch imported",
     );
     return { total: body.rows.length, imported, skipped, failed, errors };

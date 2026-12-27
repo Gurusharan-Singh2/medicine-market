@@ -8,6 +8,7 @@ import {
   productCategories,
   products,
   vendorInventory,
+  SHOP_SECTION,
 } from "@medical/database";
 import { and, eq, sql } from "drizzle-orm";
 import { MongoClient, type Collection, type Db, type Filter, type Sort } from "mongodb";
@@ -222,7 +223,8 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
     .from(products)
     .leftJoin(brands, eq(brands.id, products.brandId))
     .leftJoin(manufacturers, eq(manufacturers.id, products.manufacturerId))
-    .leftJoin(compositions, eq(compositions.id, products.compositionId));
+    .leftJoin(compositions, eq(compositions.id, products.compositionId))
+    .where(eq(products.sectionId, SHOP_SECTION)); // the customer site lists medicines only
   const catRows = await db
     .select({ id: categories.id, parentId: categories.parentId, name: categories.name, slug: categories.slug })
     .from(categories);
@@ -235,7 +237,7 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
       price: sql<string>`MIN(${vendorInventory.price})`,
     })
     .from(vendorInventory)
-    .where(and(eq(vendorInventory.active, true), sql`${sellable} > 0`, hasValidBatch))
+    .where(and(eq(vendorInventory.active, true), sql`${sellable} > 0`, hasValidBatch, sql`${vendorInventory.vendorId} IN (SELECT v.id FROM vendors v WHERE v.section_id = ${SHOP_SECTION})`))
     .groupBy(vendorInventory.productId);
 
   const catById = new Map(catRows.map((c) => [c.id, c]));

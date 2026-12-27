@@ -1,4 +1,4 @@
-import { cartItems, carts, db, products } from "@medical/database";
+import { cartItems, carts, db, products, SHOP_SECTION } from "@medical/database";
 import { and, eq, inArray } from "drizzle-orm";
 import { randomToken } from "./crypto";
 import { badRequest } from "./errors";
@@ -31,8 +31,8 @@ export async function setCartQty(cartId: number, productId: number, qty: number)
     await db.delete(cartItems).where(and(eq(cartItems.cartId, cartId), eq(cartItems.productId, productId)));
     return;
   }
-  const [p] = await db.select({ id: products.id, restricted: products.restricted, active: products.active }).from(products).where(eq(products.id, productId)).limit(1);
-  if (!p || !p.active || p.restricted) throw badRequest("This product cannot be added to cart");
+  const [p] = await db.select({ id: products.id, restricted: products.restricted, active: products.active, sectionId: products.sectionId }).from(products).where(eq(products.id, productId)).limit(1);
+  if (!p || !p.active || p.restricted || p.sectionId !== SHOP_SECTION) throw badRequest("This product cannot be added to cart");
   await db.insert(cartItems).values({ cartId, productId, qty }).onDuplicateKeyUpdate({ set: { qty } });
 }
 
@@ -44,7 +44,9 @@ export async function mergeGuestCart(userId: number, guestToken: string | null) 
   const { cartId } = await getOrCreateCart(userId, null);
   const gl = await cartLines(guest.id);
   const ul = new Map((await cartLines(cartId)).map((l) => [l.productId, l.qty]));
-  for (const l of gl) await setCartQty(cartId, l.productId, Math.min(MAX_QTY, (ul.get(l.productId) ?? 0) + l.qty));
+  // An item that is no longer sold must not stop the login.
+  const sold = new Set((gl.length ? await db.select({ id: products.id }).from(products).where(and(inArray(products.id, gl.map((l) => l.productId)), eq(products.active, true), eq(products.restricted, false), eq(products.sectionId, SHOP_SECTION))) : []).map((p) => p.id));
+  for (const l of gl) if (sold.has(l.productId)) await setCartQty(cartId, l.productId, Math.min(MAX_QTY, (ul.get(l.productId) ?? 0) + l.qty));
   await db.delete(carts).where(eq(carts.id, guest.id));
 }
 

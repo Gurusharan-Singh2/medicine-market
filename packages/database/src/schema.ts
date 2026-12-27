@@ -192,10 +192,29 @@ export const addresses = mysqlTable(
 
 /* ------------------------------------------------------------------ vendors */
 
+/** The parts of the shop. Items, categories and stores each belong to one; new ones are medicine unless told otherwise. */
+export const SECTION = { medicine: 1, grocery: 2 } as const;
+/** The section whose items and stores customers get, on the site and from every customer API. */
+export const SHOP_SECTION: number = SECTION.medicine;
+
+export const sections = mysqlTable("sections", {
+  id: id(),
+  slug: varchar("slug", { length: 40 }).notNull().unique(),
+  name: varchar("name", { length: 80 }).notNull(),
+  sortOrder: int("sort_order").notNull().default(0),
+  /** Off: prepared, but not open for customers yet. */
+  active: boolean("active").notNull().default(false),
+  createdAt: createdAt(),
+});
+
 export const vendors = mysqlTable(
   "vendors",
   {
     id: id(),
+    sectionId: ref("section_id")
+      .notNull()
+      .default(SECTION.medicine)
+      .references(() => sections.id),
     userId: ref("user_id")
       .notNull()
       .references(() => users.id),
@@ -263,6 +282,10 @@ export const vendorDocuments = mysqlTable("vendor_documents", {
 
 export const categories = mysqlTable("categories", {
   id: id(),
+  sectionId: ref("section_id")
+    .notNull()
+    .default(SECTION.medicine)
+    .references(() => sections.id),
   parentId: ref("parent_id"),
   name: varchar("name", { length: 100 }).notNull(),
   slug: varchar("slug", { length: 100 }).notNull().unique(),
@@ -292,6 +315,10 @@ export const products = mysqlTable(
   "products",
   {
     id: id(),
+    sectionId: ref("section_id")
+      .notNull()
+      .default(SECTION.medicine)
+      .references(() => sections.id),
     slug: varchar("slug", { length: 160 }).notNull().unique(),
     name: varchar("name", { length: 180 }).notNull(),
     categoryId: ref("category_id")

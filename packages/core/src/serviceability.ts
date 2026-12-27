@@ -6,7 +6,7 @@ import { memoize } from "./redis";
  * 2. Effective radius = min(global max, city max, zone max, vendor radius).
  * 3. Straight-line distance (ST_Distance_Sphere) shortlists vendors; road distance decides final eligibility.
  */
-import { cities, db, servicePincodes, vendorLicences, vendors, zones } from "@medical/database";
+import { cities, db, servicePincodes, vendorLicences, vendors, zones, SHOP_SECTION } from "@medical/database";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { boundingBox, haversineKm, pointInPolygon, roadProvider, type LatLng } from "./geo";
 import { getSetting } from "./settings";
@@ -104,6 +104,7 @@ async function nearbyRetailVendorsUncached(p: LatLng, maxRadiusKm: number): Prom
     .where(
       and(
         eq(vendors.kycStatus, "approved"),
+        eq(vendors.sectionId, SHOP_SECTION),
         eq(vendors.acceptingOrders, true),
         sql`${vendors.lat} BETWEEN ${bb.minLat} AND ${bb.maxLat}`,
         sql`${vendors.lng} BETWEEN ${bb.minLng} AND ${bb.maxLng}`,
@@ -168,7 +169,7 @@ export async function pincodeCoverage(): Promise<PincodeCoverage[]> {
     db
       .select({ lat: vendors.lat, lng: vendors.lng, radiusKm: vendors.serviceRadiusKm })
       .from(vendors)
-      .where(and(eq(vendors.kycStatus, "approved"), eq(vendors.acceptingOrders, true), sql`EXISTS (SELECT 1 FROM ${vendorLicences} vl WHERE vl.vendor_id = ${vendors.id} AND vl.type = 'retail' AND vl.verified = 1 AND vl.valid_to >= CURRENT_DATE)`)),
+      .where(and(eq(vendors.kycStatus, "approved"), eq(vendors.sectionId, SHOP_SECTION), eq(vendors.acceptingOrders, true), sql`EXISTS (SELECT 1 FROM ${vendorLicences} vl WHERE vl.vendor_id = ${vendors.id} AND vl.type = 'retail' AND vl.verified = 1 AND vl.valid_to >= CURRENT_DATE)`)),
     getSetting("service"),
   ]);
   return pins.map((p) => {
