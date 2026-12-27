@@ -1,6 +1,6 @@
 import "server-only";
 import { AppError, can, getSessionUser, recordLog, type Permission, type SessionUser } from "@medical/core";
-import type { Role } from "@medical/database";
+import { isDatabaseUnreachable, type Role } from "@medical/database";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { z, type ZodType } from "zod";
@@ -101,6 +101,7 @@ export function route<S extends ZodType | undefined = undefined>(opts: Options<S
         return NextResponse.json({ error: { code: e.code, message: e.message, details: e.details } }, { status: e.status });
       }
       log(500, { code: "unhandled", err: e });
+      if (isDatabaseUnreachable(e)) return NextResponse.json({ error: { code: "unavailable", message: "Our system is busy. Please try again in a few minutes." } }, { status: 503 });
       return NextResponse.json({ error: { code: "server_error", message: "Something went wrong. Please try again." } }, { status: 500 });
     }
   };
