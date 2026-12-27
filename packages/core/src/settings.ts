@@ -69,6 +69,7 @@ export interface AppSettings {
   otp: {
     mode: "test" | "live";
     provider: "fast2sms" | "msg91" | "whatsapp" | "openwa";
+    googleEnabled?: boolean;
   };
   /** Mobile app branding: animated splash screen & pre-bundled Android launcher icon preset. */
   app: {
@@ -128,6 +129,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   otp: {
     mode: "test",
     provider: "fast2sms",
+    googleEnabled: true,
   },
   app: {
     iconPreset: "default",

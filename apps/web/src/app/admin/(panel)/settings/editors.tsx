@@ -53,8 +53,8 @@ export function OtpSettingsEditor({
   status: { fast2sms: boolean; msg91: boolean; whatsapp: boolean; openwa: boolean; email: boolean; google: boolean };
 }) {
   const { save, busy } = useAdminSave();
-  const [cfg, setCfg] = useState(value);
-  const changed = cfg.mode !== value.mode || cfg.provider !== value.provider;
+  const [cfg, setCfg] = useState({ ...value, googleEnabled: value.googleEnabled !== false });
+  const changed = cfg.mode !== value.mode || cfg.provider !== value.provider || cfg.googleEnabled !== (value.googleEnabled !== false);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -102,6 +102,22 @@ export function OtpSettingsEditor({
             <option value="msg91">MSG91 SMS</option>
           </Select>
         </Field>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-bg-2/40 px-3.5 py-2.5">
+        <div>
+          <div className="text-sm font-semibold">Google Sign-In button on /login</div>
+          <div className="text-xs text-ink-3">Free &amp; unlimited. Needs GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in Vercel.</div>
+        </div>
+        <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={cfg.googleEnabled}
+            onChange={(e) => setCfg({ ...cfg, googleEnabled: e.target.checked })}
+            className="size-4 accent-brand-600"
+          />
+          {cfg.googleEnabled ? "Enabled" : "Hidden"}
+        </label>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
