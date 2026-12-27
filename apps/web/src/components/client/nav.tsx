@@ -18,7 +18,7 @@ const tabs = [
 export function BottomNav() {
   const path = usePathname();
   const { count } = useCart();
-  if (isOrdering(path)) return null; // these pages have their own payment bar
+  if (path === "/login" || isOrdering(path)) return null; // these pages have their own payment bar
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 backdrop-blur md:hidden" aria-label="Primary">
       <ul className="grid min-h-[52px] grid-cols-5 items-center">

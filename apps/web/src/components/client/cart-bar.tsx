@@ -9,7 +9,7 @@ import { useCart } from "./cart-context";
 import { openCart } from "./cart-panel";
 import { api } from "./fetcher";
 
-const HIDDEN = ["/cart", "/checkout", "/pay", "/medicine/"];
+const HIDDEN = ["/login", "/cart", "/checkout", "/pay", "/medicine/"];
 
 /** Mini cart that floats above the page: pictures of the items, the total, and how far free delivery is. */
 export function CartBar({ freeAbove }: { freeAbove: number }) {
