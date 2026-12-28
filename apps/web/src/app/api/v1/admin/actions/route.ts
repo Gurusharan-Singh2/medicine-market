@@ -1,7 +1,7 @@
 import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
-  AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, completeRefund, conflict, DEFAULT_SETTINGS, getSetting, markOrderPaid, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
+  AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, completeRefund, conflict, DEFAULT_SETTINGS, getSetting, markOrderPaid, productsChanged, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, runRefillReminders, setRefillDiscount, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
 import { blogPostSchema, categorySchema, deliveryRulesSchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, spinSchema, storefrontSchema, toneSchema } from "@medical/validation";
@@ -109,6 +109,7 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   }),
   "product.update": h("catalog.manage", z.object({ productId: id, restricted: z.boolean().optional(), active: z.boolean().optional(), verified: z.boolean().optional(), reviewer: z.string().max(120).optional() }), async (b) => {
     await db.update(products).set({ ...(b.restricted !== undefined ? { restricted: b.restricted } : {}), ...(b.active !== undefined ? { active: b.active } : {}), ...(b.verified !== undefined ? { verified: b.verified, reviewedBy: b.verified ? (b.reviewer ?? "Admin") : null, reviewedAt: b.verified ? new Date() : null } : {}) }).where(eq(products.id, b.productId));
+    await productsChanged([b.productId]);
   }),
   "category.commission": h("finance.settle", z.object({ categoryId: id, pct: z.number().min(0).max(50).nullable() }), async (b) => {
     await db.update(categories).set({ commissionPct: money(b.pct) }).where(eq(categories.id, b.categoryId));

@@ -78,6 +78,31 @@ export const inventoryUpdateSchema = z.object({
   expiry: dateStr.optional(),
 });
 
+/** One product as edited in the admin catalogue, with the price and stock of the stores that sell it. */
+export const productEditSchema = z.object({
+  name: z.string().trim().min(2, "Enter a name").max(180),
+  categoryId: id,
+  brand: z.string().trim().max(100),
+  manufacturer: z.string().trim().max(140),
+  composition: z.string().trim().max(160),
+  form: z.string().trim().min(2, "Choose a form").max(40),
+  strength: z.string().trim().max(60),
+  packSize: z.string().trim().min(1, "Enter the pack size").max(60),
+  mrp: z.number({ error: "Enter the MRP" }).positive("The MRP must be more than 0").max(100000),
+  gstPct: z.number({ error: "Enter the GST" }).min(0).max(28),
+  rxRequired: z.boolean(),
+  isDemo: z.boolean(),
+  description: z.string().trim().max(8000),
+  storage: z.string().trim().max(255),
+  imageUrl: z.string().max(255),
+  stores: z.array(z.object({
+    inventoryId: id,
+    price: z.number({ error: "Enter a price for every store" }).positive("A price must be more than 0").max(100000),
+    /** Left out when it was not touched, so that sales made meanwhile are not undone. */
+    stock: z.object({ from: z.number().int(), to: z.number({ error: "Enter the stock" }).int("Stock is a whole number").min(0).max(100000) }).optional(),
+  })).max(200),
+});
+
 export const vendorRegistrationSchema = z.object({
   businessName: shortText(160),
   ownerName: shortText(120),

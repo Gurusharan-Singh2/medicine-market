@@ -9,6 +9,7 @@ import { categories, compositions, db, products, SECTION, vendors } from "@medic
 import { and, asc, eq, like, or, sql } from "drizzle-orm";
 import { CategoryManager } from "./category-manager";
 import { DetailsCard } from "./details-form";
+import { EditProduct } from "./edit-product";
 import { ImportCsvCard } from "./import-form";
 
 const A = "/api/v1/admin/actions";
@@ -39,11 +40,12 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
       <Table head={["Product", "Category", "MRP", "Flags", ""]}>
         {rows.map(({ p, cat, comp }) => (
           <tr key={p.id}>
-            <Td><b>{p.name}</b><div className="text-xs text-ink-3">{comp} · {p.packSize}</div></Td>
+            <Td><b>{p.name}</b><div className="text-xs text-ink-3">{[comp, p.packSize].filter(Boolean).join(" · ")}</div></Td>
             <Td>{cat}</Td>
             <Td>{inr(p.mrp)}</Td>
             <Td><div className="flex flex-wrap gap-1">{p.rxRequired && <Badge tone="amber">Rx</Badge>}{p.restricted && <Badge tone="red">Restricted</Badge>}{p.verified ? <Badge tone="blue">Reviewed</Badge> : <Badge>Unreviewed</Badge>}{!p.active && <Badge tone="red">Inactive</Badge>}{p.isDemo && <Badge>Demo</Badge>}</div></Td>
             <Td><div className="flex flex-wrap gap-1">
+              <EditProduct id={p.id} name={p.name} />
               <ActionButton url={A} body={{ action: "product.update", productId: p.id, verified: !p.verified }} variant="outline" done="Updated">{p.verified ? "Unmark reviewed" : "Mark reviewed"}</ActionButton>
               <ActionButton url={A} body={{ action: "product.update", productId: p.id, restricted: !p.restricted }} variant="outline" done="Updated">{p.restricted ? "Lift restriction" : "Restrict"}</ActionButton>
               <ActionButton url={A} body={{ action: "product.update", productId: p.id, active: !p.active }} variant="ghost" done="Updated">{p.active ? "Deactivate" : "Activate"}</ActionButton>

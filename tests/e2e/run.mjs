@@ -184,6 +184,26 @@ async function main() {
   ok(grocery.status === 200 && grocery.json.imported === 1, "admin uploads an item to Grocery");
   const seen = await cust.req(`/api/v1/products?q=${encodeURIComponent(`Test Basmati Rice ${tag}`)}`);
   ok(!seen.json.items.some((p) => p.name.includes(tag)), "the grocery item is not in the shop");
+  // ---------- edit one product ----------
+  const med = { name: `Test Edit Syrup ${tag}`, category: "Fever", price: "120" };
+  await admin.req("/api/v1/admin/catalogue/import", { body: { addStock: true, defaultStock: 5, rows: [med] } });
+  const find = async (q) => (await cust.req(`/api/v1/products?q=${encodeURIComponent(q)}`)).json.items.find((p) => p.name.includes(tag));
+  const url = `/api/v1/admin/catalogue/products/${(await find(med.name)).id}`;
+  const was = (await admin.req(url)).json;
+  const edit = (over, stores = []) => admin.req(url, { method: "PUT", body: { ...was.form, mrp: Number(was.form.mrp), gstPct: Number(was.form.gstPct), ...over, stores } });
+  ok(was.form.name === med.name && was.stores.length > 0, "admin opens one product with its stores");
+  const low = await edit({ mrp: 100 });
+  ok(low.status === 400 && /more than the MRP/.test(low.json.error.message), "an MRP below a store price is refused");
+  const all = was.stores.map((x) => ({ inventoryId: x.inventoryId, price: 90, stock: { from: x.stock, to: 7 } }));
+  const good = await edit({ name: `Test Edited Tonic ${tag}`, mrp: 100, packSize: "200 ml", brand: "Test Brand", composition: "Test Salt", rxRequired: true }, all);
+  ok(good.status === 200 && good.json.listed === true, "admin edits name, prices and stock together");
+  const now = (await admin.req(url)).json;
+  ok(now.form.packSize === "200 ml" && now.form.brand === "Test Brand" && now.form.composition === "Test Salt" && now.form.rxRequired === true && now.slug === was.slug && now.stores.every((x) => x.price === "90.00" && x.stock === 7), "the edit is saved and the address of the page stays the same");
+  ok((await find(`Test Edited Tonic ${tag}`))?.packSize === "200 ml", "the shop finds it by the new name at once");
+  const late = await edit({ mrp: 100, name: "Must not be saved" }, all);
+  ok(late.status === 409 && (await admin.req(url)).json.form.name.startsWith("Test Edited"), "stock that changed meanwhile is not overwritten, and nothing else is saved");
+  ok((await edit({ categoryId: 999999 })).status === 400 && (await edit({ imageUrl: "javascript:alert(1)" })).status === 400, "a wrong category or picture address is refused");
+  ok((await cust.req(url)).status >= 401, "a customer can't open the product editor");
   const same = await admin.req("/api/v1/admin/catalogue/import", { body: { rows: [item({ category: "Fever" })] } });
   ok(same.json.imported === 0 && same.json.errors?.length === 1, "the same item can't be taken over by Medicine (the default section)");
   const store = { business_name: `Test Store ${tag}`, owner_name: "Test Owner", phone: `9${String(Date.now()).slice(-9)}`, email: `store-${tag}@example.com`, address: "1 Test Road", lat: "26.852", lng: "80.947" };
