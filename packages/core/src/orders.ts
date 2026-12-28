@@ -18,6 +18,7 @@ import {
   orderItems,
   orders,
   orderStatusHistory,
+  payments,
   payoutRules,
   prescriptionReviews,
   prescriptions,
@@ -30,7 +31,7 @@ import {
   type OrderStatus,
   SHOP_SECTION,
 } from "@medical/database";
-import { and, asc, desc, eq, gt, exists, inArray, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, exists, inArray, isNull, like, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { audit, type Actor } from "./audit";
 import { humanCode } from "./codes";
 import { numericCode } from "./crypto";
@@ -884,7 +885,7 @@ export async function partnerMissed(userId: number) {
     .innerJoin(orders, eq(orders.id, deliveryAssignments.orderId))
     .leftJoin(vendors, eq(vendors.id, orders.vendorId))
     .where(and(eq(deliveryAssignments.partnerId, p.id), eq(deliveryAssignments.status, "cancelled"), eq(deliveryAssignments.failureReason, TAKEN), gt(deliveryAssignments.respondedAt, new Date(Date.now() - 10 * 60_000))))
-    .orderBy(desc(deliveryAssignments.respondedAt))
+    .orderBy(desc(deliveryAssignments.respondedAt), desc(deliveryAssignments.id))
     .limit(1);
   return a ?? null;
 }
@@ -1365,6 +1366,28 @@ export async function partnerPing(userId: number, loc: LatLng) {
     await publish([`order:${active.orderId}`, "admin"], "partner_location", { orderId: active.orderId, partnerId: p.id, lat: loc.lat, lng: loc.lng });
   }
   return { recorded: true };
+}
+
+const ENDED: OrderStatus[] = ["delivered", "cancelled", "returned_to_vendor", "delivery_failed"];
+
+/**
+ * Orders a customer is waiting for, newest first, small enough to be asked every few seconds. An order that has just ended
+ * stays for 15 minutes, so the customer sees how it ended. An unpaid one counts only while its UPI payment is being checked.
+ */
+export async function liveOrders(userId: number) {
+  const now = Date.now();
+  const justEnded = db.select({ id: orderStatusHistory.id }).from(orderStatusHistory).where(and(eq(orderStatusHistory.orderId, orders.id), eq(orderStatusHistory.status, orders.status), gt(orderStatusHistory.createdAt, new Date(now - 15 * 60_000))));
+  const utrSent = db.select({ id: payments.id }).from(payments).where(and(eq(payments.refType, "order"), eq(payments.refId, orders.id), like(payments.providerPaymentId, "UTR:%")));
+  return db
+    .select({ code: orders.code, status: orders.status, etaMins: orders.etaMins })
+    .from(orders)
+    .where(and(
+      eq(orders.userId, userId),
+      gt(orders.createdAt, new Date(now - 2 * 86400_000)),
+      or(notInArray(orders.status, [...ENDED, "pending_payment"]), and(inArray(orders.status, ENDED), exists(justEnded)), and(eq(orders.status, "pending_payment"), exists(utrSent))),
+    ))
+    .orderBy(desc(orders.id))
+    .limit(5);
 }
 
 export async function orderTracking(orderId: number) {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as core from "../../packages/core/src";
-import { addresses, closeDb, coupons, deliveryAssignments, deliveryEarnings, ledgerEntries, orders, payments, vendorAssignments } from "../../packages/database/src";
+import { addresses, closeDb, coupons, deliveryAssignments, deliveryEarnings, ledgerEntries, orderStatusHistory, orders, payments, vendorAssignments } from "../../packages/database/src";
 import { and, eq, sql } from "drizzle-orm";
 import { db, inventory, makeCustomer, openDeliveryOffer, openVendorOffer, order, otcProducts, partnersOnline, rxProduct, uploadRx } from "./helpers";
 
@@ -285,6 +285,24 @@ describe("payments", () => {
     await core.markOrderPaid({ id: 1, role: "admin" }, o.id);
     expect((await order(o.id)).status).toBe("cancelled");
     expect((await core.refundsOf([o.id])).map((r) => [r.status, r.amount])).toEqual([["requested", o.total]]);
+  });
+  it("the live bar knows running orders, how they ended for a while, and unpaid ones only with a UTR", async () => {
+    const c = await makeCustomer();
+    const other = await makeCustomer();
+    const items = (await otcProducts(1)).map((productId) => ({ productId, qty: 1 }));
+    const live = async (id = c.userId) => (await core.liveOrders(id)).map((r) => [r.code, r.status]);
+    const cod = await core.placeOrder({ userId: c.userId, addressId: c.addressId, items, paymentMethod: "cod" });
+    expect(await live()).toEqual([[cod.code, "awaiting_vendor"]]);
+    expect(await live(other.userId)).toEqual([]);
+    const upi = await core.placeOrder({ userId: c.userId, addressId: c.addressId, items, paymentMethod: "upi" });
+    const p = await core.createPayment("order", upi.orderId, c.userId, (await order(upi.orderId)).total, "upi");
+    expect(await live()).toHaveLength(1);
+    await db.update(payments).set({ providerPaymentId: "UTR:436123456789" }).where(eq(payments.id, p.id));
+    expect(await live()).toEqual([[upi.code, "pending_payment"], [cod.code, "awaiting_vendor"]]);
+    await core.cancelOrder({ id: c.userId, role: "customer" }, cod.orderId, "Changed my mind");
+    expect(await live()).toContainEqual([cod.code, "cancelled"]);
+    await db.update(orderStatusHistory).set({ createdAt: new Date(Date.now() - 20 * 60_000) }).where(eq(orderStatusHistory.orderId, cod.orderId));
+    expect((await live()).map(([code]) => code)).toEqual([upi.code]);
   });
   it("customers cannot cancel once the order is out for delivery", async () => {
     const c = await makeCustomer();
