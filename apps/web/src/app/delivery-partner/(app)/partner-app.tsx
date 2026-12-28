@@ -27,6 +27,20 @@ interface S {
 
 const nav = (p: Pt) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving`;
 
+/**
+ * In the Android app a Google Maps web link loads inside the app and ends on its "You are offline" page, because Maps then
+ * jumps to an address only Android understands. So there we open the Maps app itself, or any other map app if it is missing.
+ */
+function openMaps(e: React.MouseEvent, p: Pt) {
+  const cap = (window as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
+  if (cap?.getPlatform?.() !== "android") return;
+  e.preventDefault();
+  window.location.href = `google.navigation:q=${p.lat},${p.lng}&mode=d`;
+  setTimeout(() => {
+    if (document.visibilityState === "visible" && document.hasFocus()) window.location.href = `geo:${p.lat},${p.lng}?q=${p.lat},${p.lng}`;
+  }, 2000);
+}
+
 const STEPS = ["Go to the pharmacy", "Pick up the order", "Go to the customer", "Hand over the order"];
 
 /** 0 to the pharmacy, 1 at the pharmacy, 2 to the customer, 3 at the customer. */
@@ -185,12 +199,12 @@ export function PartnerApp({ pushKey }: { pushKey: string | null }) {
           )}
           {step < 2 ? (
             <Place icon={<Store className="mt-0.5 size-6 shrink-0 text-brand-600" aria-hidden />} title={a.pickup.name} address={a.pickup.address}>
-              <a href={nav(a.pickup)} target="_blank" className={cn(act2, "bg-brand-600 text-white")}><Navigation className="size-5" aria-hidden /> Directions</a>
+              <a href={nav(a.pickup)} target="_blank" onClick={(e) => openMaps(e, a.pickup)} className={cn(act2, "bg-brand-600 text-white")}><Navigation className="size-5" aria-hidden /> Directions</a>
               <a href={`tel:${a.pickup.phone}`} className={cn(act2, "bg-brand-50 text-brand-700")}><Phone className="size-5" aria-hidden /> Call</a>
             </Place>
           ) : (
             <Place icon={<MapPin className="mt-0.5 size-6 shrink-0 text-danger" aria-hidden />} title={a.drop.name} address={a.drop.address}>
-              <a href={nav(a.drop)} target="_blank" className={cn(act2, !a.drop.phone && "col-span-2", "bg-brand-600 text-white")}><Navigation className="size-5" aria-hidden /> Directions</a>
+              <a href={nav(a.drop)} target="_blank" onClick={(e) => openMaps(e, a.drop)} className={cn(act2, !a.drop.phone && "col-span-2", "bg-brand-600 text-white")}><Navigation className="size-5" aria-hidden /> Directions</a>
               {a.drop.phone && <a href={`tel:${a.drop.phone}`} aria-label={`Call ${a.drop.name || "the customer"}`} className={cn(act2, "bg-brand-50 text-brand-700")}><Phone className="size-5" aria-hidden /> Call</a>}
               {a.drop.phone && <p className="col-span-2 text-sm text-ink-3">Customer number: <span className="font-semibold text-ink">{a.drop.phone}</span>. Use it only for this delivery.</p>}
             </Place>
