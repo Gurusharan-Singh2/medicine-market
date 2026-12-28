@@ -104,7 +104,7 @@ export function PinDialog({ edit, at, initialCode, pins, cities, zones, onClose 
         {!edit && (
           <form onSubmit={(e) => { e.preventDefault(); add(text); }}>
             <div className="flex gap-2">
-              <Input autoFocus={!at} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type or paste PIN codes: 226001, 226010" aria-label="PIN codes" className="h-11" />
+              <Input autoFocus={!at} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type or paste PIN codes: 262701, 262702" aria-label="PIN codes" className="h-11" />
               <Button className="h-11 shrink-0" variant={rows.length ? "secondary" : undefined} disabled={!text.trim()}>Find</Button>
             </div>
             <p className={cn("mt-1.5 text-xs", note ? "font-medium text-warn" : "text-ink-3")} role="status">{reading ? "Reading the PIN code of this place…" : note || "Area, city, zone and map position fill in by themselves."}</p>

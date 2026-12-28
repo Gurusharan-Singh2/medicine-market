@@ -13,7 +13,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     db.select({ slug: doctors.slug }).from(doctors).where(eq(doctors.published, true)),
     listPosts({ limit: 1000 }),
     db.select({ slug: specializations.slug }).from(specializations),
-    db.select({ slug: cities.slug }).from(cities),
+    db.select({ slug: cities.slug }).from(cities).where(eq(cities.active, true)),
   ]);
   const u = (path: string, priority = 0.6) => ({ url: `${SITE_URL}${path}`, priority, changeFrequency: "daily" as const });
   return [

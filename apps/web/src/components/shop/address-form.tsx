@@ -1,4 +1,5 @@
 "use client";
+import { HOME_CITY } from "@/lib/home-city";
 import { api } from "@/components/client/fetcher";
 import { Map } from "@/components/client/map";
 import { useToast } from "@/components/client/toast";
@@ -103,7 +104,7 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
   const toast = useToast();
   const { register, handleSubmit, setValue, getValues, watch, formState } = useForm<Form>({
     resolver: zodResolver(addressSchema),
-    defaultValues: address ? { ...address, line2: address.line2 ?? "", landmark: address.landmark ?? "" } : { label: "Home", city: "Lucknow", lat: initial?.lat ?? 26.8467, lng: initial?.lng ?? 80.9462, isDefault: true },
+    defaultValues: address ? { ...address, line2: address.line2 ?? "", landmark: address.landmark ?? "" } : { label: "Home", city: HOME_CITY.address, lat: initial?.lat ?? HOME_CITY.lat, lng: initial?.lng ?? HOME_CITY.lng, isDefault: true },
   });
   const lat = Number(watch("lat"));
   const lng = Number(watch("lng"));

@@ -149,7 +149,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     grievanceOfficer: "Grievance Officer (to be appointed)",
   },
   social: { facebook: "", instagram: "", snapchat: "", linkedin: "" },
-  service: { maxRadiusKm: 6, defaultCity: "lucknow", timeZone: "Asia/Kolkata" },
+  service: { maxRadiusKm: 6, defaultCity: "kheri", timeZone: "Asia/Kolkata" },
   assignment: {
     vendorAcceptSeconds: 120,
     deliveryOfferSeconds: 45,

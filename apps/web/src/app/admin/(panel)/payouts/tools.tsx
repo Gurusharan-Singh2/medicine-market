@@ -8,7 +8,7 @@ import { useState } from "react";
 import type { PayoutBreakdown } from "@medical/core";
 
 const A = "/api/v1/admin/actions";
-const DEFAULT = { name: "Lucknow standard (demo)", basePay: 20, includedKm: 1, perKm: 7, orderValuePct: 1, orderValueCap: 15, minPayout: 25, maxPayout: 150, peakMultiplier: 1.2, peakHours: "08:00-10:30, 18:00-21:30", weekendBonus: 5, weatherBonus: 10, waitingFreeMins: 10, waitingPerMin: 1, cancellationComp: 15, returnComp: 20 };
+const DEFAULT = { name: "Lakhimpur standard", basePay: 20, includedKm: 1, perKm: 7, orderValuePct: 1, orderValueCap: 15, minPayout: 25, maxPayout: 150, peakMultiplier: 1.2, peakHours: "08:00-10:30, 18:00-21:30", weekendBonus: 5, weatherBonus: 10, waitingFreeMins: 10, waitingPerMin: 1, cancellationComp: 15, returnComp: 20 };
 
 export function PayoutTools({ rules, cities, zones }: { rules: { id: number; name: string }[]; cities: { id: number; name: string }[]; zones: { id: number; name: string }[] }) {
   const toast = useToast();
