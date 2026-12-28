@@ -49,7 +49,7 @@ function PlaceSearch({ onChoose }: { onChoose: (p: SearchPlace) => void }) {
   const [found, setFound] = useState<{ q: string; results: SearchPlace[] } | null>(null);
   const term = q.trim();
   useEffect(() => {
-    if (term.length < 3) return;
+    if (term.length < 2) return;
     let current = true;
     const t = setTimeout(() => {
       void api<{ results: SearchPlace[] }>(`/api/v1/location/search?q=${encodeURIComponent(term)}`)
@@ -59,7 +59,7 @@ function PlaceSearch({ onChoose }: { onChoose: (p: SearchPlace) => void }) {
     }, 300);
     return () => { current = false; clearTimeout(t); };
   }, [term]);
-  const list = term.length >= 3 && found?.q === term ? found.results : null;
+  const list = term.length >= 2 && found?.q === term ? found.results : null;
   const choose = (p: SearchPlace) => { setQ(""); onChoose(p); };
   return (
     <div className="relative">

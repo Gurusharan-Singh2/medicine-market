@@ -290,7 +290,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
               {results.map((r) => (
                 <li key={`${r.lat},${r.lng},${r.label},${r.pincode ?? ""}`}>
                   <button disabled={busy} onClick={() => choose(r)} className="flex w-full items-start gap-3 py-3.5 text-left hover:bg-bg-2/60">
-                    <MapPin className="mt-0.5 size-5 shrink-0 text-ink-3" />
+                    <MapPin className="mt-0.5 size-5 shrink-0 text-brand-600" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-[15px] font-medium">{r.label}</span>
                       {r.sub && <span className="block truncate text-xs text-ink-3">{r.sub}</span>}
