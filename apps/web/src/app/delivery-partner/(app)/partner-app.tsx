@@ -5,10 +5,11 @@ import { beep, useRealtime } from "@/components/client/realtime";
 import { useToast } from "@/components/client/toast";
 import { Countdown } from "@/components/portal/countdown";
 import { LottieArt } from "@/components/portal/lottie-art";
+import { PushBanner } from "@/components/portal/push-banner";
 import { Sky } from "@/components/portal/sky";
 import { Card, Skeleton } from "@/components/ui";
 import { cn, fmtDate, inr, statusLabel } from "@/lib/utils";
-import { ChevronRight, MapPin, Navigation, Phone, Star, Store } from "lucide-react";
+import { ChevronRight, MapPin, Navigation, Phone, Star, Store, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -16,6 +17,8 @@ interface Pt { lat: number; lng: number }
 interface S {
   partner: { name: string; online: boolean; kycStatus: string; rating: string; lat: number | null; lng: number | null };
   offer: { id: number; orderId: number; expiresAt: string; pickupKm: string; dropKm: string; totalKm: number; etaMins: number; earningsEstimate: string; vendorName: string; vendorAddress: string; area: string; collectAmount: string } | null;
+  /** Request that another rider accepted first */
+  missed: { id: number; vendorName: string | null } | null;
   active: { orderId: number; code: string; status: string; earnings: string; arrivedAtPharmacy: boolean; pickup: { name: string; address: string; phone: string } & Pt; drop: { name: string; address: string; instructions: string | null; phoneMasked: string | null } & Pt; collect: string } | null;
   failed: { orderId: number; code: string } | null;
   earnings: { today: string; todayCount: number; week: string; month: string; pending: string };
@@ -66,13 +69,16 @@ function TimeBar({ to }: { to: string }) {
   return <div className="h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden><i className="time-bar block h-full rounded-full bg-brand-600" style={{ animationDuration: `${secs}s` }} /></div>;
 }
 
-export function PartnerApp() {
+const SEEN_MISSED = "nw_missed";
+
+export function PartnerApp({ pushKey }: { pushKey: string | null }) {
   const toast = useToast();
   const [s, setS] = useState<S | null>(null);
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [failing, setFailing] = useState(false);
   const [pos, setPos] = useState<Pt | null>(null);
+  const [seenMissed, setSeenMissed] = useState(() => { try { return Number(localStorage.getItem(SEEN_MISSED)) || 0; } catch { return 0; /* on the server, or storage blocked */ } });
   const lastOffer = useRef<number | null>(null);
   const watchId = useRef<number | null>(null);
 
@@ -87,7 +93,7 @@ export function PartnerApp() {
     }
   }, [toast]);
   useEffect(() => void load(), [load]);
-  useRealtime({ delivery_request: () => void load(), order_updated: () => void load() }, { onPoll: () => void load(), pollMs: 8000 });
+  useRealtime({ delivery_request: () => void load(), delivery_taken: () => void load(), order_updated: () => void load() }, { onPoll: () => void load(), pollMs: 8000 });
 
   // Track location only while online (never when offline). Browsers pause this in the background — see docs for native background tracking.
   useEffect(() => {
@@ -127,6 +133,7 @@ export function PartnerApp() {
       await load();
     } catch (e) {
       toast((e as Error).message, "err");
+      await load(); // for example: another rider was faster
     } finally {
       setBusy(false);
     }
@@ -222,6 +229,7 @@ export function PartnerApp() {
         <div className="relative isolate overflow-hidden px-5 pb-12 text-white" style={{ background: SKY, paddingTop: "calc(var(--safe-top) + 1.25rem)" }}>
           <div className="absolute inset-0 -z-10"><Sky /></div>
           <h1 className="text-lg font-bold">New delivery</h1>
+          <p className="text-[15px] text-white/90">The first rider to accept gets it</p>
           <p className="mt-3 text-[15px] text-white/90">You will earn</p>
           <div className="text-[56px] font-extrabold leading-tight tracking-tight">{inr(o.earningsEstimate)}</div>
           <div className="mt-2 flex flex-wrap gap-2 text-[15px] font-semibold"><span className="rounded-full bg-white/20 px-3 py-1">{o.totalKm} km in total</span><span className="rounded-full bg-white/20 px-3 py-1">About {o.etaMins} min</span><span className={cn("rounded-full px-3 py-1", Number(o.collectAmount) > 0 ? "bg-white text-warn" : "bg-white/20")}>{Number(o.collectAmount) > 0 ? `Collect ${inr(o.collectAmount)} cash` : "Already paid"}</span></div>
@@ -249,6 +257,18 @@ export function PartnerApp() {
     );
   }
 
+  if (s.missed && s.missed.id > seenMissed) {
+    const { id, vendorName } = s.missed;
+    return (
+      <div className="flex min-h-[70dvh] flex-1 flex-col items-center justify-center bg-white px-6 text-center" role="alert">
+        <span className="grid size-20 place-items-center rounded-full bg-warn-bg text-warn"><UserCheck className="size-10" aria-hidden /></span>
+        <h1 className="mt-5 text-2xl font-extrabold leading-tight">Already picked by another rider</h1>
+        <p className="mt-2 max-w-xs text-base text-ink-2">{vendorName ? `The order at ${vendorName} is taken.` : "This order is taken."} The next one will come soon.</p>
+        <BigButton className="mt-8 max-w-xs" tone="blue" onClick={() => { setSeenMissed(id); try { localStorage.setItem(SEEN_MISSED, String(id)); } catch { /* storage blocked */ } }}>OK</BigButton>
+      </div>
+    );
+  }
+
   const approved = s.partner.kycStatus === "approved";
   const on = s.partner.online;
   const [title, text] = !approved
@@ -268,6 +288,7 @@ export function PartnerApp() {
         <div className="mt-2 text-center" role="status"><h1 className="text-[22px] font-extrabold leading-tight">{title}</h1><p className="mx-auto mt-1.5 max-w-xs text-[15px] text-white/90">{text}</p></div>
       </header>
       <div className="relative z-10 -mt-10 flex-1 space-y-4 px-4 pb-4">
+        {approved && <PushBanner publicKey={pushKey} />}
         {s.failed && (
           <div className="space-y-3 rounded-3xl bg-warn-bg p-4 text-warn">
             <p className="font-semibold">Return order #{s.failed.code} to the pharmacy.</p>

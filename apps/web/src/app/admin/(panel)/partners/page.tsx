@@ -2,7 +2,7 @@ import { ActionButton } from "@/components/portal/action-button";
 import { Badge, statusTone, Table, Td } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { fmtDate, inr, statusLabel } from "@/lib/utils";
-import { partyBalance } from "@medical/core";
+import { liveRiders, partyBalance } from "@medical/core";
 import { db, deliveryPartners, zones } from "@medical/database";
 import { desc, eq } from "drizzle-orm";
 
@@ -12,6 +12,7 @@ export default async function Partners() {
   await requireUser({ roles: ["admin", "support"], permission: "partners.verify" });
   const rows = await db.select({ p: deliveryPartners, zone: zones.name }).from(deliveryPartners).leftJoin(zones, eq(zones.id, deliveryPartners.zoneId)).orderBy(desc(deliveryPartners.kycStatus), deliveryPartners.id);
   const bal = await Promise.all(rows.map((r) => partyBalance("delivery_partner_payable", "delivery", r.p.id)));
+  const live = new Set((await liveRiders()).map((r) => r.id));
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Delivery partners</h1>
@@ -22,7 +23,7 @@ export default async function Partners() {
             <Td>{p.vehicleType} {p.vehicleNo}<div className="text-xs text-ink-3">DL {p.drivingLicenceNo ?? "—"}</div></Td>
             <Td>{zone ?? "—"}</Td>
             <Td><Badge tone={statusTone(p.kycStatus)}>{statusLabel(p.kycStatus)}</Badge></Td>
-            <Td>{p.online ? <Badge tone="green">Online</Badge> : <span className="text-xs text-ink-3">Offline{p.lastSeenAt ? ` · ${fmtDate(p.lastSeenAt)}` : ""}</span>}</Td>
+            <Td>{live.has(p.id) ? <Badge tone="green">Online</Badge> : <span className="text-xs text-ink-3">Offline{p.lastSeenAt ? ` · ${fmtDate(p.lastSeenAt)}` : ""}</span>}</Td>
             <Td>{inr(bal[i])}</Td>
             <Td>
               <div className="flex gap-1">

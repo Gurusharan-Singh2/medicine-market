@@ -7,7 +7,7 @@
  * Webhooks are signature-verified and processed idempotently (payment_webhook_events primary key).
  */
 import { db, labBookings, orders, paymentWebhookEvents, payments, refunds } from "@medical/database";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { audit, type Actor } from "./audit";
 import { hmac, randomToken, safeEqual } from "./crypto";
 import { badRequest, conflict, notFound, unauthorized } from "./errors";
@@ -137,6 +137,7 @@ export async function handleWebhook(rawBody: string, signature: string | null) {
         const { releaseToFulfilment } = await import("./orders");
         const [o] = await db.select({ status: orders.status }).from(orders).where(eq(orders.id, p.refId)).limit(1);
         if (o?.status === "pending_payment") await releaseToFulfilment(p.refId);
+        await refundIfCancelled(null, p.refId, o?.status);
       }
     }
   } else {
@@ -173,7 +174,7 @@ export async function submitUpiUtr(providerOrderId: string, userId: number, rawU
 export async function markOrderPaid(actor: Actor | null, orderId: number, note?: string) {
   const [o] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!o) throw notFound("Order not found");
-  if (o.paymentStatus === "paid") return { ok: true, alreadyPaid: true };
+  if (["paid", "partially_refunded", "refunded"].includes(o.paymentStatus)) return { ok: true, alreadyPaid: true };
   const [p] = await db.select().from(payments).where(and(eq(payments.refType, "order"), eq(payments.refId, orderId))).limit(1);
   await db.transaction(async (tx) => {
     if (p) await tx.update(payments).set({ status: "paid", providerPaymentId: p.providerPaymentId ?? `MANUAL:${actor?.id ?? "admin"}` }).where(eq(payments.id, p.id));
@@ -184,27 +185,84 @@ export async function markOrderPaid(actor: Actor | null, orderId: number, note?:
     await releaseToFulfilment(orderId);
   }
   await audit(actor, "payment.mark_paid", "order", orderId, { amount: o.total, note, provider: p?.provider ?? "manual", ref: p?.providerPaymentId ?? null });
+  await refundIfCancelled(actor, orderId, o.status);
   return { ok: true };
 }
 
-export async function refundOrder(actor: Actor | null, orderId: number, amount: string, reason: string) {
-  const [p] = await db.select().from(payments).where(and(eq(payments.refType, "order"), eq(payments.refId, orderId), eq(payments.status, "paid"))).limit(1);
-  if (!p) return null;
-  const idempotencyKey = `refund:order:${orderId}:${amount}`;
-  const [exists] = await db.select().from(refunds).where(eq(refunds.idempotencyKey, idempotencyKey)).limit(1);
-  if (exists) return exists;
-  const full = toPaise(amount) >= toPaise(p.amount);
-  await db.transaction(async (tx) => {
-    await tx.insert(refunds).values({ paymentId: p.id, amount, reason, status: "processed", idempotencyKey, actorId: actor?.id ?? null, processedAt: new Date() });
-    await tx.update(payments).set({ status: full ? "refunded" : "partially_refunded" }).where(eq(payments.id, p.id));
-    await tx.update(orders).set({ paymentStatus: full ? "refunded" : "partially_refunded" }).where(eq(orders.id, orderId));
-    await postLedger(tx, idempotencyKey, "refund", "order", orderId, [
-      { account: "refunds", debit: toPaise(amount), memo: reason },
-      { account: "customer_payments", credit: toPaise(amount), memo: reason },
-    ]);
+type Refund = typeof refunds.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const REFUND_FROM = ["paid", "partially_refunded"] as const;
+const paise = (rows: { amount: string }[]) => rows.reduce((sum, r) => sum + toPaise(r.amount), 0);
+
+/** The online payment of an order, locked so that two refunds can't be made at the same time. */
+async function lockPayment(tx: Tx, where: SQL) {
+  const [p] = await tx.select().from(payments).where(where).orderBy(desc(payments.id)).limit(1).for("update");
+  return p;
+}
+
+/**
+ * Notes that an online payment has to go back to the customer. No gateway sends money back by itself, so the refund stays
+ * "requested" until an admin has sent it (completeRefund). `amount` null means everything that is left. Safe to call again.
+ */
+export async function refundOrder(actor: Actor | null, orderId: number, amount: string | null, reason: string): Promise<Refund | null> {
+  const made = await db.transaction(async (tx) => {
+    const p = await lockPayment(tx, and(eq(payments.refType, "order"), eq(payments.refId, orderId), inArray(payments.status, [...REFUND_FROM, "refunded"]))!);
+    if (!p) return null;
+    const rows = await tx.select().from(refunds).where(eq(refunds.paymentId, p.id)).orderBy(desc(refunds.id));
+    const all = rows.filter((r) => r.status !== "failed");
+    const left = toPaise(p.amount) - paise(all);
+    if (left <= 0) return { refund: all[0] ?? null, isNew: false, provider: p.provider };
+    const want = amount === null ? left : toPaise(amount);
+    if (want > left) throw badRequest(`Only ₹${fromPaise(left)} of this payment is left to refund`);
+    const idempotencyKey = `refund:order:${orderId}:${rows.length + 1}`;
+    await tx.insert(refunds).values({ paymentId: p.id, amount: fromPaise(want), reason: reason.slice(0, 255), status: "requested", idempotencyKey, actorId: actor?.id ?? null });
+    const [refund] = await tx.select().from(refunds).where(eq(refunds.idempotencyKey, idempotencyKey)).limit(1);
+    return { refund: refund ?? null, isNew: true, provider: p.provider };
   });
-  await audit(actor, "payment.refund", "order", orderId, { amount, reason, provider: p.provider });
-  const [o] = await db.select({ code: orders.code, userId: orders.userId }).from(orders).where(eq(orders.id, orderId)).limit(1);
-  if (o) await notify(o.userId, "refund_processed", { amount, code: o.code });
-  return { refunded: amount };
+  if (!made?.refund) return null;
+  if (made.isNew) {
+    await audit(actor, "payment.refund_requested", "order", orderId, { amount: made.refund.amount, reason, provider: made.provider });
+    const [o] = await db.select({ code: orders.code, userId: orders.userId }).from(orders).where(eq(orders.id, orderId)).limit(1);
+    if (o) await notify(o.userId, "refund_requested", { amount: made.refund.amount, code: o.code }, `/account/orders/${o.code}`);
+  }
+  return made.refund;
+}
+
+/** An admin has sent the money: only now the order counts as refunded, the ledger is posted and the customer is told. */
+export async function completeRefund(actor: Actor, refundId: number, reference: string) {
+  const ref = reference.trim();
+  const [row] = await db.select({ paymentId: refunds.paymentId }).from(refunds).where(eq(refunds.id, refundId)).limit(1);
+  if (!row) throw notFound("Refund not found");
+  const done = await db.transaction(async (tx) => {
+    const p = (await lockPayment(tx, eq(payments.id, row.paymentId)))!;
+    const all = await tx.select().from(refunds).where(eq(refunds.paymentId, p.id));
+    const r = all.find((x) => x.id === refundId)!;
+    if (r.status !== "requested") throw conflict("This refund is already closed");
+    const sent = `Sent, ref ${ref}`;
+    await tx.update(refunds).set({ status: "processed", processedAt: new Date(), reason: `${r.reason.slice(0, 250 - sent.length)} · ${sent}` }).where(eq(refunds.id, r.id));
+    const status = paise(all.filter((x) => x.status === "processed")) + toPaise(r.amount) >= toPaise(p.amount) ? "refunded" : "partially_refunded";
+    await tx.update(payments).set({ status }).where(eq(payments.id, p.id));
+    await tx.update(orders).set({ paymentStatus: status }).where(eq(orders.id, p.refId));
+    await postLedger(tx, r.idempotencyKey, "refund", "order", p.refId, [
+      { account: "refunds", debit: toPaise(r.amount), memo: r.reason },
+      { account: "customer_payments", credit: toPaise(r.amount), memo: r.reason },
+    ]);
+    return { orderId: p.refId, amount: r.amount, provider: p.provider };
+  });
+  await audit(actor, "payment.refund_sent", "order", done.orderId, { refundId, amount: done.amount, reference: ref, provider: done.provider });
+  const [o] = await db.select({ code: orders.code, userId: orders.userId }).from(orders).where(eq(orders.id, done.orderId)).limit(1);
+  if (o) await notify(o.userId, "refund_processed", { amount: done.amount, code: o.code }, `/account/orders/${o.code}`);
+  return { ok: true };
+}
+
+/** Refunds of these orders, newest first. */
+export async function refundsOf(orderIds: number[]) {
+  if (!orderIds.length) return [];
+  return db.select({ id: refunds.id, orderId: payments.refId, amount: refunds.amount, status: refunds.status, processedAt: refunds.processedAt }).from(refunds).innerJoin(payments, eq(payments.id, refunds.paymentId)).where(and(eq(payments.refType, "order"), inArray(payments.refId, orderIds))).orderBy(desc(refunds.id));
+}
+
+/** Money that arrived for an order that is already cancelled has to go back. */
+async function refundIfCancelled(actor: Actor | null, orderId: number, status: string | undefined) {
+  if (status === "cancelled" || status === "returned_to_vendor") await refundOrder(actor, orderId, null, "Paid after the order was cancelled");
 }

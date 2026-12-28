@@ -4,7 +4,7 @@ import type { Quote } from "@medical/core";
 import { ChevronRight, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useCart } from "./cart-context";
 import { openCart } from "./cart-panel";
 import { api } from "./fetcher";
@@ -18,6 +18,15 @@ export function CartBar({ freeAbove }: { freeAbove: number }) {
   const hidden = !count || HIDDEN.some((p) => path.startsWith(p));
   const lines = useMemo(() => Object.entries(items).map(([id, qty]) => ({ productId: Number(id), qty })), [items]);
   const key = JSON.stringify(lines);
+  // The cart can be known before this part of the page is hydrated; the server never draws the bar.
+  const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
+  // Another delivery place can mean another pharmacy, price and message.
+  const [place, setPlace] = useState(0);
+  useEffect(() => {
+    const changed = () => setPlace((n) => n + 1);
+    window.addEventListener("location-changed", changed);
+    return () => window.removeEventListener("location-changed", changed);
+  }, []);
   const [quote, setQuote] = useState<{ key: string; q: Quote } | null>(null);
 
   // The same price as in the cart itself. The last total stays (dimmed) until the new one is there.
@@ -30,9 +39,9 @@ export function CartBar({ freeAbove }: { freeAbove: number }) {
         .catch(() => {});
     }, 250);
     return () => { current = false; clearTimeout(t); };
-  }, [key, hidden]);
+  }, [key, hidden, place]);
 
-  if (hidden) return null;
+  if (hidden || !hydrated) return null;
   const q = quote?.q;
   const fresh = quote?.key === key;
   const goods = q?.totals ? Number(q.totals.itemsTotal) : null; // decides about free delivery
@@ -52,7 +61,7 @@ export function CartBar({ freeAbove }: { freeAbove: number }) {
       aria-haspopup="dialog"
       data-cart-target="bar"
       aria-label={`View cart, ${n}${total !== null ? `, ${inr(total)}` : ""}${saved > 0 ? `, you save ${inr(saved)}` : ""}`}
-      className="cart-bar-enter group fixed inset-x-3 bottom-[calc(var(--bottom-nav-h)+var(--safe-bottom)+10px)] z-[45] overflow-hidden rounded-2xl bg-gradient-to-r from-[#0b4a2e] to-[#15804a] text-white shadow-[0_10px_30px_rgb(8_50_30/0.35)] ring-1 ring-white/10 md:inset-x-auto md:bottom-6 md:right-6 md:w-[430px]"
+      className="cart-bar-enter group relative block overflow-hidden rounded-2xl bg-gradient-to-r from-[#0b4a2e] to-[#15804a] text-white shadow-[0_10px_30px_rgb(8_50_30/0.35)] ring-1 ring-white/10"
     >
       {strip && <span className="block truncate bg-[#ffe58f] px-3 py-1 text-center text-xs font-semibold text-[#5c3d00]">{strip}</span>}
       <span className="flex items-center gap-3 p-2.5 md:p-3">

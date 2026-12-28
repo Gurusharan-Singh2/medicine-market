@@ -1,6 +1,7 @@
 "use server";
 import type { Chunk } from "@/components/client/infinite-list";
 import { DeleteRx } from "@/app/(shop)/account/prescriptions/delete-rx";
+import { OrderState } from "@/components/client/order-bar";
 import { ReorderButton } from "@/app/(shop)/account/orders/reorder-button";
 import { ProductCard, ProductThumb } from "@/components/shop/product-card";
 import { Badge, Card, statusTone } from "@/components/ui";
@@ -10,7 +11,7 @@ import { fmtDate, inr, statusLabel } from "@/lib/utils";
 import { listProducts } from "@medical/core";
 import { db, doctorAppointments, doctors, labBookings, laboratories, labReports, labTests, notifications, orderItems, orders, prescriptions, products, wishlist } from "@medical/database";
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
-import { Check, ChevronRight, Clock, X } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { z } from "zod";
 
@@ -50,15 +51,14 @@ export async function loadOrders(before: number): Promise<Chunk> {
       const its = items.filter((i) => i.orderId === o.id);
       const done = o.status === "delivered";
       const bad = ["cancelled", "returned_to_vendor", "delivery_failed"].includes(o.status);
-      const Icon = done ? Check : bad ? X : Clock;
       return {
         id: o.id,
         node: (
           <Card className="overflow-hidden">
             <Link href={`/account/orders/${o.code}`} className="flex items-center gap-3 border-b border-line p-4 hover:bg-bg-2/60">
-              <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${done ? "bg-brand-50 text-brand-600" : bad ? "bg-danger-bg text-danger" : "bg-warn-bg text-warn"}`}><Icon className="size-5 stroke-[2.5]" /></span>
+              <OrderState code={o.code} status={o.status} part="icon" />
               <span className="min-w-0 flex-1">
-                <span className="block font-bold sm:text-lg">{headline(o)}</span>
+                <OrderState code={o.code} status={o.status} part="text">{headline(o)}</OrderState>
                 <span className="block text-sm text-ink-3">{inr(o.total)} • {fmtDate(o.createdAt)} • #{o.code}</span>
               </span>
               <ChevronRight className="size-5 text-ink-3" />

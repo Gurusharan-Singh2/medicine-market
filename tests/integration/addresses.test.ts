@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import * as core from "../../packages/core/src";
 import { addresses, closeDb, users, vendors } from "../../packages/database/src";
-import { db, makeCustomer, otcProducts } from "./helpers";
+import { db, makeCustomer, order, otcProducts } from "./helpers";
 
 afterAll(async () => {
   core.getRedis()?.disconnect();
@@ -19,7 +19,7 @@ async function newCustomer(name: string | null = "Asha") {
 describe("picked places in the address book", () => {
   it("keeps a place in a served PIN code, without a house number, as the default when it is the first", async () => {
     const { userId, phone } = await newCustomer();
-    expect(await core.savePickedPlace(userId, { lat: 26.86, lng: 80.95, label: "Sugar Mill", pincode: "226001" })).toBe(true);
+    expect((await core.savePickedPlace(userId, { lat: 26.86, lng: 80.95, label: "Sugar Mill", pincode: "226001" })).added).toBe(true);
     const [a] = await mine(userId);
     expect(a).toMatchObject({ line1: "", line2: "Sugar Mill", pincode: "226001", city: "Lucknow", recipientName: "Asha", phone, isDefault: true, label: "Home" });
     expect(core.addressComplete(a!)).toBe(false);
@@ -27,9 +27,9 @@ describe("picked places in the address book", () => {
 
   it("does not keep places outside our PIN codes", async () => {
     const { userId } = await newCustomer(null);
-    expect(await core.savePickedPlace(userId, { lat: 26.86, lng: 80.95, label: "X", pincode: "226003" })).toBe(false);
-    expect(await core.savePickedPlace(userId, { lat: 28.6, lng: 77.2, label: "X", pincode: "110001" })).toBe(false);
-    expect(await core.savePickedPlace(userId, { lat: 28.6, lng: 77.2, label: "X" })).toBe(false);
+    expect((await core.savePickedPlace(userId, { lat: 26.86, lng: 80.95, label: "X", pincode: "226003" })).added).toBe(false);
+    expect((await core.savePickedPlace(userId, { lat: 28.6, lng: 77.2, label: "X", pincode: "110001" })).added).toBe(false);
+    expect((await core.savePickedPlace(userId, { lat: 28.6, lng: 77.2, label: "X" })).added).toBe(false);
     expect(await mine(userId)).toHaveLength(0);
   });
 
@@ -46,8 +46,8 @@ describe("picked places in the address book", () => {
   it("adds nothing for a saved address, or for just the PIN code of one", async () => {
     const c = await makeCustomer();
     const pin = (await core.pincodeInfo("226001"))!;
-    expect(await core.savePickedPlace(c.userId, { lat: 26.85205, lng: 80.94705, label: "Home - Test street", pincode: "226001" })).toBe(false);
-    expect(await core.savePickedPlace(c.userId, { lat: pin.lat, lng: pin.lng, label: "Hazratganj, Lucknow", pincode: "226001" })).toBe(false);
+    expect((await core.savePickedPlace(c.userId, { lat: 26.85205, lng: 80.94705, label: "Home - Test street", pincode: "226001" })).added).toBe(false);
+    expect((await core.savePickedPlace(c.userId, { lat: pin.lat, lng: pin.lng, label: "Hazratganj, Lucknow", pincode: "226001" })).added).toBe(false);
     expect(await mine(c.userId)).toHaveLength(1);
   });
 
@@ -57,6 +57,53 @@ describe("picked places in the address book", () => {
     const [a] = await mine(userId);
     const [productId] = await otcProducts(1);
     await expect(core.placeOrder({ userId, addressId: a!.id, items: [{ productId: productId!, qty: 1 }], paymentMethod: "cod" })).rejects.toThrow(/house number/);
+  });
+});
+
+describe("selecting and deleting", () => {
+  it("finds the saved address where the customer stands, only within reach and only their own", async () => {
+    const c = await makeCustomer();
+    const other = await newCustomer();
+    const at = { lat: 26.8531, lng: 80.947 }; // about 120 m away
+    expect((await core.savedAddressNear(c.userId, at, 0.2))?.id).toBe(c.addressId);
+    expect(await core.savedAddressNear(c.userId, at, 0.05)).toBeNull();
+    expect(await core.savedAddressNear(other.userId, at, 0.2)).toBeNull();
+  });
+
+  it("deletes an address that was used in an order, and the order keeps its copy", async () => {
+    const c = await makeCustomer();
+    const [productId] = await otcProducts(1);
+    const placed = await core.placeOrder({ userId: c.userId, addressId: c.addressId, items: [{ productId: productId!, qty: 1 }], paymentMethod: "cod" });
+    const other = await newCustomer();
+    await core.deleteAddress(other.userId, c.addressId);
+    expect(await mine(c.userId)).toHaveLength(1); // not theirs
+    await core.deleteAddress(c.userId, c.addressId);
+    expect(await mine(c.userId)).toHaveLength(0);
+    const o = await order(placed.orderId);
+    expect(o.addressId).toBeNull();
+    expect(o.addressSnapshot).toMatchObject({ line1: "Test street", pincode: "226001" });
+  });
+});
+
+describe("the map pin", () => {
+  it("asks for the pin when it is still on the centre of a PIN code, or far away", async () => {
+    const pins = await core.servedPins();
+    const pin = pins.find((p) => p.pincode === "226001")!;
+    const at = (lat: number, lng: number, more = {}) => core.addressTodo({ line1: "12", recipientName: "A", phone: "9", pincode: "226001", lat, lng, ...more }, pins);
+    expect(at(pin.lat, pin.lng)).toBe("pin");
+    const other = pins.find((p) => p.pincode !== "226001")!;
+    expect(at(other.lat, other.lng)).toBe("pin"); // the PIN code was changed later
+    expect(at(pin.lat + 0.2, pin.lng)).toBe("pin");
+    expect(at(pin.lat + 0.001, pin.lng)).toBeNull();
+    expect(at(pin.lat, pin.lng, { line1: "" })).toBe("house");
+    expect(at(pin.lat, pin.lng, { phone: "" })).toBe("contact");
+  });
+
+  it("refuses an order to such an address", async () => {
+    const pin = (await core.pincodeInfo("226001"))!;
+    const c = await makeCustomer(pin.lat, pin.lng);
+    const [productId] = await otcProducts(1);
+    await expect(core.placeOrder({ userId: c.userId, addressId: c.addressId, items: [{ productId: productId!, qty: 1 }], paymentMethod: "cod" })).rejects.toMatchObject({ code: "pin_needed" });
   });
 });
 

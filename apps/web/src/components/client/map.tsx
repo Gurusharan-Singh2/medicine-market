@@ -33,6 +33,8 @@ export function Map({ points = [], path = [], onPick, className = "h-64", center
   pickRef.current = onPick;
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
 
   useEffect(() => {
     let cancelled = false;
@@ -47,7 +49,7 @@ export function Map({ points = [], path = [], onPick, className = "h-64", center
       layer.current = Lf.layerGroup().addTo(m);
       m.on("click", (e: L.LeafletMouseEvent) => pickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
       map.current = m;
-      draw();
+      drawRef.current(); // with the points of now, not those from before Leaflet was loaded
     });
     return () => {
       cancelled = true;
@@ -85,7 +87,7 @@ export function Map({ points = [], path = [], onPick, className = "h-64", center
     if (path.length > 1) Lf.polyline(path.map((p) => [p.lat, p.lng] as [number, number]), { color: "#1d63b8", weight: 4, opacity: 0.7, dashArray: "6 6" }).addTo(layer.current);
     if (circles?.length === 1) return; // the circle decides what is in view
     if (bounds.length > 1) m.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
-    else if (bounds.length === 1) m.setView(bounds[0]!, Math.max(m.getZoom(), 15));
+    else if (bounds.length === 1) m.setView(bounds[0]!, Math.max(m.getZoom(), 15), { animate: points[0]?.kind !== "pin" }); // a pin can move again before the animation ends
   }
 
   useEffect(draw, [points, path, circles]); // eslint-disable-line react-hooks/exhaustive-deps

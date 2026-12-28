@@ -224,6 +224,44 @@ export const operationsSchema = z.object({
   if (o.orders.paused && o.orders.resumeAt && new Date(o.orders.resumeAt) <= new Date()) ctx.addIssue({ code: "custom", message: "The reopening time is in the past" });
 });
 
+const km = z.number().min(0).max(50);
+/** Admin → Delivery rules. Keys that are not here keep their saved value. */
+export const deliveryRulesSchema = z.object({
+  checkout: z.object({
+    deliveryFee: z.object({
+      mode: z.enum(["per_km", "slabs"]).default("per_km"),
+      base: z.number().min(0).max(500),
+      includedKm: km,
+      perKm: z.number().min(0).max(100),
+      freeAbove: z.number().min(0).max(100000),
+      maxFee: z.number().min(0).max(1000),
+      slabs: z.array(z.object({ upToKm: z.number().min(0.5).max(50), fee: z.number().min(0).max(500) })).max(8).optional(),
+      round: z.boolean().default(false),
+    }),
+    platformFee: z.number().min(0).max(500),
+    smallCart: z.object({ below: z.number().min(0).max(10000), fee: z.number().min(0).max(500) }),
+  }),
+  service: z.object({ maxRadiusKm: z.number().min(1).max(30), pinReachKm: z.number().min(1).max(40) }),
+  assignment: z.object({
+    vendorAcceptSeconds: z.number().int().min(30).max(1800),
+    maxVendorAttempts: z.number().int().min(1).max(20),
+    noVendor: z.enum(["cancel", "admin"]),
+    deliveryOfferSeconds: z.number().int().min(15).max(600),
+    partnerSearchKm: z.number().min(1).max(50),
+    partnerMode: z.enum(["all", "one"]),
+    partnersAtOnce: z.number().int().min(1).max(50),
+    partnerRounds: z.number().int().min(1).max(20),
+    partnerSeenMinutes: z.number().int().min(5).max(720),
+    whatsapp: z.boolean(),
+  }),
+}).superRefine((r, ctx) => {
+  const f = r.checkout.deliveryFee;
+  if (f.mode === "slabs") {
+    if (!f.slabs?.length) ctx.addIssue({ code: "custom", message: "Add at least one distance" });
+    else if (new Set(f.slabs.map((s) => s.upToKm)).size !== f.slabs.length) ctx.addIssue({ code: "custom", message: "Two distances are the same" });
+  } else if (f.maxFee < f.base) ctx.addIssue({ code: "custom", message: "\"Never more than\" is lower than the base charge" });
+});
+
 export const categorySchema = z.object({
   id: id.optional(),
   name: shortText(100),

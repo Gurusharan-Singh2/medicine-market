@@ -8,6 +8,8 @@ import { useToast } from "@/components/client/toast";
 import { ProductThumb } from "@/components/shop/product-card";
 import { Badge, Button, Card, Skeleton, statusTone, Textarea } from "@/components/ui";
 import { cn, fmtDate, inr, statusLabel } from "@/lib/utils";
+import { dismissOrder, isFinished } from "@/components/client/live-orders";
+import { ORDER_MESSAGES } from "@/lib/order-status";
 import { ArrowLeft, Bike, Check, Copy, Download, KeyRound, LifeBuoy, MapPin, Package, Store, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -22,6 +24,7 @@ interface Data {
   items: { id: number; productId: number; imageUrl: string | null; form: string; slug: string; name: string; packSize: string; qty: number; unitPrice: string; mrp: string; rxRequired: boolean; batchNo: string | null; expiry: string | null }[];
   etaMins: number | null;
   spin: SpinData | null;
+  refunds?: { id: number; amount: string; status: string; processedAt: string | null }[];
 }
 
 const STEPS = [
@@ -30,26 +33,6 @@ const STEPS = [
   { label: "Out for delivery", match: ["picked_up", "out_for_delivery", "arrived_at_customer"], first: ["picked_up", "out_for_delivery"] },
   { label: "Delivered", match: ["delivered"], first: ["delivered"] },
 ];
-
-const MESSAGES: Record<string, [string, string]> = {
-  pending_payment: ["Payment pending", "Complete the payment to confirm your order."],
-  rx_review: ["Verifying prescription", "A pharmacist is checking your prescription. This usually takes a few minutes."],
-  awaiting_vendor: ["Order confirmed", "We've sent your order to a licensed pharmacy nearby."],
-  vendor_accepted: ["Pharmacy accepted", "Your medicines are being picked and checked."],
-  preparing: ["Being packed", "The pharmacist is packing your order."],
-  ready_for_pickup: ["Packed", "Waiting for the delivery partner to pick it up."],
-  searching_partner: ["Finding a delivery partner", "Assigning the nearest available partner."],
-  partner_assigned: ["Delivery partner assigned", "They're heading to the pharmacy."],
-  going_to_pickup: ["Partner heading to pharmacy", "Your order will be picked up shortly."],
-  arrived_at_pharmacy: ["Partner at pharmacy", "Picking up your order."],
-  picked_up: ["Picked up", "Your order is on the way."],
-  out_for_delivery: ["On the way", "Share your delivery OTP only when you receive the package."],
-  arrived_at_customer: ["Partner has arrived", "Please collect your order and share the OTP."],
-  delivered: ["Delivered", "Get well soon!"],
-  delivery_failed: ["Delivery attempt failed", "Our support team will contact you."],
-  returned_to_vendor: ["Returned to pharmacy", "Any online payment will be refunded."],
-  cancelled: ["Order cancelled", ""],
-};
 
 function CopyCode({ code }: { code: string }) {
   const toast = useToast();
@@ -93,13 +76,22 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
   const [reason, setReason] = useState("Ordered by mistake");
   const load = useCallback(() => api<Data>(`/api/v1/orders/${code}`).then(setD).catch(() => {}), [code]);
   useEffect(() => void load(), [load]);
+  const done = !!d && isFinished(d.order.status);
   useRealtime(
     {
       order_updated: () => void load(),
       partner_location: (x) => setD((cur) => (cur && cur.partner ? { ...cur, partner: { ...cur.partner, lat: Number(x.lat), lng: Number(x.lng) }, path: [...cur.path, { lat: Number(x.lat), lng: Number(x.lng) }] } : cur)),
     },
-    { order: code, onPoll: () => void load(), pollMs: 10000 },
+    { order: code, onPoll: () => { if (!done && !document.hidden) void load(); }, pollMs: 10000 },
   );
+  // A phone stops timers in the background, so read the status again as soon as the page is looked at.
+  useEffect(() => {
+    const seen = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [load]);
+  const status = d?.order.status;
+  useEffect(() => { if (done && status) dismissOrder(code, status); }, [done, status, code]); // seen here, so the live bar needn't tell it
   if (!d) return <Skeleton className="h-96" />;
   const o = d.order;
   const waiting = ["rx_review", "pending_payment"].includes(o.status); // nobody is packing yet, so there is no arrival time
@@ -108,7 +100,7 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
   const stepIdx = STEPS.findIndex((s) => s.match.includes(o.status));
   const stepTime = (i: number) => d.history.find((h) => STEPS[i]!.first.includes(h.status))?.createdAt;
   const live = ["partner_assigned", "going_to_pickup", "arrived_at_pharmacy", "picked_up", "out_for_delivery", "arrived_at_customer"].includes(o.status);
-  const [title, sub] = MESSAGES[o.status] ?? [statusLabel(o.status), ""];
+  const [title, sub] = ORDER_MESSAGES[o.status] ?? [statusLabel(o.status), ""];
   const addr = o.addressSnapshot ?? {};
   const qty = d.items.reduce((s, i) => s + i.qty, 0);
   const points = [{ lat: Number(o.deliveryLat), lng: Number(o.deliveryLng), kind: "home" as const, label: "You" }, ...(d.vendor ? [{ lat: d.vendor.lat, lng: d.vendor.lng, kind: "store" as const, label: d.vendor.name }] : []), ...(d.partner?.lat && d.partner.lng ? [{ lat: d.partner.lat, lng: d.partner.lng, kind: "rider" as const, label: d.partner.name }] : [])];
@@ -235,6 +227,12 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
             <div className="mt-4 space-y-1 border-t border-line pt-3 text-sm">
               <div className="text-xs text-ink-3">Payment</div>
               <div className="font-semibold">{o.paymentMethod === "cod" ? "Cash on delivery" : `Paid via ${o.paymentMethod.toUpperCase()}`} · <span className="font-normal text-ink-3">{statusLabel(o.paymentStatus)}</span></div>
+              {d.refunds?.filter((r) => r.status !== "failed").map((r) => (
+                <div key={r.id} className={cn("mt-2 rounded-xl px-3 py-2 text-[13px]", r.status === "processed" ? "bg-brand-50 text-brand-700" : "bg-warn-bg text-warn")}>
+                  <b>{r.status === "processed" ? "Refund sent" : "Refund pending"} · {inr(r.amount)}</b>
+                  <div>{r.status === "processed" ? `Sent on ${fmtDate(r.processedAt!)}.` : "We will send it back and tell you when it is done."}</div>
+                </div>
+              ))}
             </div>
             <div className="mt-4 flex flex-col gap-3">
               {o.status === "delivered" && <a href={`/api/v1/orders/${o.code}/invoice`} target="_blank" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-600"><Download className="size-4" /> Download invoice</a>}

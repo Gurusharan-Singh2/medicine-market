@@ -1,7 +1,8 @@
+import { NavProgress } from "@/components/client/nav-progress";
 import { Providers } from "@/components/client/providers";
 import { BRAND } from "@/lib/utils";
 import { HeartPulse } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { Suspense, type CSSProperties, type ReactNode } from "react";
 import { AdminMobileMenu } from "./admin-menu";
 import { PortalLogout } from "./logout";
 import { GroupNav, TabNav, type NavItem } from "./nav";
@@ -15,6 +16,7 @@ export const TEAL: Vars = { "--brand-50": "#e0f3f1", "--brand-100": "#c5e8e5", "
 export function DeliveryShell({ children }: { children: ReactNode }) {
   return (
     <Providers cart={false} toastTop>
+      <Suspense><NavProgress /></Suspense>
       <div style={BLUE} className="min-h-dvh bg-[#dfe6f3]">
         <div className="relative mx-auto flex min-h-dvh flex-col md:max-w-md bg-bg-2 pb-[calc(64px+var(--safe-bottom))]">
           {children}
@@ -35,6 +37,7 @@ const VENDOR_NAV: NavItem[] = [
 export function VendorShell({ children }: { children: ReactNode }) {
   return (
     <Providers cart={false}>
+      <Suspense><NavProgress /></Suspense>
       <div style={TEAL} className="min-h-dvh md:grid md:grid-cols-[96px_minmax(0,1fr)]">
         <aside className="sticky top-0 hidden h-dvh flex-col items-center bg-brand-600 px-2 py-5 text-white md:flex">
           <span className="grid size-11 place-items-center rounded-xl bg-white text-brand-600" title={BRAND}><HeartPulse className="size-6" aria-hidden /></span>
@@ -61,6 +64,7 @@ export function AdminShell({ groups, title, name, children }: { groups: NavGroup
   const daily = groups.flatMap((g) => g.items).slice(0, 4);
   return (
     <Providers cart={false}>
+      <Suspense><NavProgress /></Suspense>
       <div className="min-h-dvh md:grid md:grid-cols-[236px_minmax(0,1fr)]">
         <aside className="sticky top-0 hidden h-dvh flex-col bg-[#1d2b45] text-white md:flex">
           <div className="px-5 pb-3 pt-5 leading-tight"><span className="text-lg font-extrabold">{BRAND}</span><span className="block text-xs text-white/70">{title}</span></div>

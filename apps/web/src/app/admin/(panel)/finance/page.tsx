@@ -53,7 +53,7 @@ export default async function Finance() {
         </Card>
         <Card className="p-4">
           <h2 className="mb-2 text-sm font-bold">Refunds</h2>
-          <Table head={["Payment", "Amount", "Reason", "Date"]} empty={!refs.length}>{refs.map((r) => <tr key={r.id}><Td>#{r.paymentId}</Td><Td>{inr(r.amount)}</Td><Td>{r.reason}</Td><Td>{fmtDate(r.createdAt)}</Td></tr>)}</Table>
+          <Table head={["Payment", "Amount", "Status", "Reason", "Date"]} empty={!refs.length}>{refs.map((r) => <tr key={r.id}><Td>#{r.paymentId}</Td><Td>{inr(r.amount)}</Td><Td>{r.status === "processed" ? "Sent" : r.status === "requested" ? "Pending" : "Failed"}</Td><Td>{r.reason}</Td><Td>{fmtDate(r.createdAt)}</Td></tr>)}</Table>
         </Card>
       </div>
     </div>

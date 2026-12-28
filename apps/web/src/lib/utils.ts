@@ -25,3 +25,6 @@ export function fmtDate(d: Date | string | null | undefined, withTime = true) {
 
 /** Delivery minutes as text: "38", or "17–40" when only the PIN code is known. */
 export const etaText = (t: { etaMins?: number; etaMaxMins?: number }) => (t.etaMaxMins ? `${t.etaMins}–${t.etaMaxMins}` : t.etaMins === undefined ? undefined : String(t.etaMins));
+
+/** Button on an address that can't be delivered to yet. */
+export const ADDRESS_TODO = { house: "Add house number", contact: "Add name and mobile number", pin: "Check the map pin" };

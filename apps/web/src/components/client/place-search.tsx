@@ -24,6 +24,32 @@ export function usePlaceSearch(q: string): Place[] | null {
   return term && found?.term === term ? found.places : null;
 }
 
+/** Words that say nothing about where an address is. */
+const COMMON = new Set("house flat floor building near behind opposite road street lane gali ward post office village gram tehsil district main school colony nagar mohalla".split(" "));
+
+/**
+ * Looks for the place of a typed address, for example the village in "Chahmalpur Post Saidipur". Only places in the same
+ * PIN code with a name from the address count; what the customer wrote first counts most.
+ */
+export async function locateAddress(a: { line1: string; line2: string; city: string; pincode: string }): Promise<Place | null> {
+  const city = a.city.toLowerCase();
+  const words = [...new Set((`${a.line2} ${a.line1}`.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !COMMON.has(w) && !city.includes(w)))].slice(0, 6);
+  if (!words.length) return null;
+  const typed = [a.line1, a.line2].filter((x) => x.trim()).join(", ");
+  for (const q of new Set([`${typed}, ${a.city} ${a.pincode}`, ...words.slice(0, 3).map((w) => `${w}, ${a.city} ${a.pincode}`)])) {
+    const places = await api<{ results: Place[] }>(`/api/v1/location/search?q=${encodeURIComponent(q.slice(0, 100))}`).then((r) => r.results).catch(() => []);
+    let best: Place | null = null;
+    let top = 0;
+    for (const p of places) {
+      if (p.pincode !== a.pincode || p.sub?.startsWith("PIN ")) continue; // the whole PIN code is not a place
+      const score = words.reduce((n, w, i) => n + (p.label.toLowerCase().includes(w) ? 2 : p.sub?.toLowerCase().includes(w) ? 1 : 0) * (words.length - i), 0);
+      if (score > top) [best, top] = [p, score];
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
 /** The found places, the same in the location window and in the address form. */
 export function PlaceResults({ places, onChoose, disabled, className, itemClassName }: { places: Place[]; onChoose: (p: Place) => void; disabled?: boolean; className?: string; itemClassName?: string }) {
   return (

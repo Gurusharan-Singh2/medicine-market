@@ -4,7 +4,7 @@ import { memoize } from "./redis";
  * 0. The location must be in an active serviceable PIN code (service_pincodes).
  * 1. Resolve the city/zone for a point.
  * 2. Effective radius = min(global max, city max, zone max, vendor radius).
- *    A pharmacy that reaches the centre of a PIN code we serve delivers in all of that PIN code, up to PIN_REACH_KM away.
+ *    A pharmacy that reaches the centre of a PIN code we serve delivers in all of that PIN code, up to `service.pinReachKm` away.
  * 3. Straight-line distance (ST_Distance_Sphere) shortlists vendors; road distance decides final eligibility.
  */
 import { cities, db, servicePincodes, vendorLicences, vendors, zones, SHOP_SECTION } from "@medical/database";
@@ -83,17 +83,15 @@ export function isOpenNow(v: { openTime: string; closeTime: string; open24x7: bo
   return v.openTime <= v.closeTime ? hm >= v.openTime && hm < v.closeTime : hm >= v.openTime || hm < v.closeTime;
 }
 
-/** Village PIN codes are wider than the usual radius: how far (straight line) a pharmacy goes inside a PIN code whose centre it covers. */
-export const PIN_REACH_KM = 12;
-
 /**
  * Approved, retail-licensed, accepting vendors whose own radius and the area radius cover the point, or the centre of
- * its PIN code when we serve that one (then up to PIN_REACH_KM from the point). Nearest first.
+ * its PIN code when we serve that one (then up to `service.pinReachKm` from the point). Nearest first.
  */
 async function nearbyRetailVendorsUncached(p: LatLng & { pincode?: string | null }, maxRadiusKm: number): Promise<NearbyVendor[]> {
   const pin = p.pincode ? await pincodeInfo(p.pincode) : null;
   const centre = pin?.active ? pin : null;
-  const bb = boundingBox(p, centre ? Math.max(maxRadiusKm, PIN_REACH_KM) : maxRadiusKm);
+  const { pinReachKm } = await getSetting("service");
+  const bb = boundingBox(p, centre ? Math.max(maxRadiusKm, pinReachKm) : maxRadiusKm);
   const dist = sql<number>`ST_Distance_Sphere(POINT(${vendors.lng}, ${vendors.lat}), POINT(${p.lng}, ${p.lat})) / 1000`;
   const rows = await db
     .select({
@@ -127,7 +125,7 @@ async function nearbyRetailVendorsUncached(p: LatLng & { pincode?: string | null
     .map((r) => ({ ...r, lat: Number(r.lat), lng: Number(r.lng), straightKm: Number(r.straightKm), radiusKm: Number(r.radiusKm), rating: Number(r.rating), acceptanceRate: Number(r.acceptanceRate) }))
     .filter((r) => {
       const reach = Math.min(maxRadiusKm, r.radiusKm);
-      return r.straightKm <= reach || (!!centre && r.straightKm <= PIN_REACH_KM && haversineKm(r, centre) <= reach);
+      return r.straightKm <= reach || (!!centre && r.straightKm <= pinReachKm && haversineKm(r, centre) <= reach);
     });
 }
 

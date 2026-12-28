@@ -1,14 +1,12 @@
 import { Card } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { getSetting, otpProviderStatus, paymentConfigStatus, APP_ICON_PRESETS, type AppSettings, type OWN_EDITOR_KEYS } from "@medical/core";
+import Link from "next/link";
 import { AppBrandingEditor, ContactEditor, OtpSettingsEditor, PaymentSettingsEditor, SettingEditor, SocialEditor } from "./editors";
 
 type EditableKey = Exclude<keyof AppSettings, (typeof OWN_EDITOR_KEYS)[number]>;
 
 const LABELS: Record<EditableKey, string> = {
-  service: "Serviceability (global max radius km, timezone)",
-  assignment: "Order assignment (vendor accept / partner offer seconds, attempts, ranking weights)",
-  checkout: "Customer charges (delivery fee, platform fee, small cart charge: fee ₹ when items total is below ₹)",
   donation: "Cart donation (on/off, cause title & description, amount ₹, max ₹)",
   commission: "Commissions & service fees",
   cod: "Cash on delivery",
@@ -32,6 +30,7 @@ export default async function Settings() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Settings</h1>
+      <p className="text-sm text-ink-3">Delivery charges, distances and how orders are assigned are now under <Link href="/admin/delivery-rules" className="font-semibold text-brand-600">Delivery rules</Link>.</p>
       <Card className="p-4"><PaymentSettingsEditor value={payments} status={payStatus} /></Card>
       <Card className="p-4"><OtpSettingsEditor value={otp} status={otpProviderStatus()} /></Card>
       <Card className="p-4"><AppBrandingEditor value={app} presets={APP_ICON_PRESETS} /></Card>

@@ -1,7 +1,7 @@
-import { getLocation } from "@/lib/location";
+import { getLocation, selectedAddressId } from "@/lib/location";
 import { requireUser } from "@/lib/session";
-import { addresses, db, prescriptions, servicePincodes } from "@medical/database";
-import { addressComplete, getSetting } from "@medical/core";
+import { addresses, db, prescriptions } from "@medical/database";
+import { addressTodo, getSetting, servedPins } from "@medical/core";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { CheckoutForm } from "./checkout-form";
 
@@ -14,14 +14,15 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
     db.select({ id: prescriptions.id, status: prescriptions.status, createdAt: prescriptions.createdAt, patientName: prescriptions.patientName }).from(prescriptions).where(and(eq(prescriptions.userId, user.id), ne(prescriptions.status, "rejected"))).orderBy(desc(prescriptions.id)).limit(10),
     getLocation(),
     searchParams,
-    db.select({ pincode: servicePincodes.pincode }).from(servicePincodes).where(eq(servicePincodes.active, true)),
+    servedPins(),
     getSetting("payments"),
   ]);
   const active = new Set(pins.map((p) => p.pincode));
   return (
     <CheckoutForm
-      addresses={addr.map((a) => ({ ...a, name: a.recipientName, text: `${[a.line1, a.line2, a.city].filter(Boolean).join(", ")} ${a.pincode}`, lat: Number(a.lat), lng: Number(a.lng), deliverable: active.has(a.pincode), complete: addressComplete(a) }))}
+      addresses={addr.map((a) => ({ ...a, name: a.recipientName, text: `${[a.line1, a.line2, a.city].filter(Boolean).join(", ")} ${a.pincode}`, lat: Number(a.lat), lng: Number(a.lng), deliverable: active.has(a.pincode), todo: addressTodo(a, pins) }))}
       prescriptions={rx.map((r) => ({ id: r.id, status: r.status, label: `${r.patientName ?? "Prescription"}, ${new Date(r.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}` }))}
+      selectedId={await selectedAddressId(user.id)}
       sandbox={payCfg.mode === "dev"}
       location={loc}
       coupon={sp.coupon ?? null}

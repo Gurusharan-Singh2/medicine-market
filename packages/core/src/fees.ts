@@ -7,6 +7,12 @@ export interface DeliveryFeeConfig {
   perKm: number; // ₹ per km after includedKm
   freeAbove: number; // order value (₹) for free delivery; 0 = never free
   maxFee: number;
+  /** "slabs": a fixed charge per distance, for example up to 3 km ₹25, up to 6 km ₹40. Left out: base + per km. */
+  mode?: "per_km" | "slabs";
+  /** Farther than the last one: its charge. */
+  slabs?: { upToKm: number; fee: number }[];
+  /** Whole rupees only: ₹58.48 becomes ₹58. */
+  round?: boolean;
 }
 
 export interface CheckoutConfig {
@@ -21,9 +27,15 @@ export interface CheckoutConfig {
 
 export function deliveryFee(cfg: DeliveryFeeConfig, roadKm: number, itemsTotal: Paise): Paise {
   if (cfg.freeAbove > 0 && itemsTotal >= cfg.freeAbove * 100) return 0;
-  const extra = Math.max(0, roadKm - cfg.includedKm);
-  const fee = cfg.base * 100 + Math.round(extra * cfg.perKm * 100);
-  return Math.min(fee, cfg.maxFee * 100);
+  let fee: Paise;
+  if (cfg.mode === "slabs" && cfg.slabs?.length) {
+    const slabs = [...cfg.slabs].sort((a, b) => a.upToKm - b.upToKm);
+    fee = Math.round((slabs.find((s) => roadKm <= s.upToKm) ?? slabs.at(-1)!).fee * 100);
+  } else {
+    const extra = Math.max(0, roadKm - cfg.includedKm);
+    fee = Math.min(Math.round(cfg.base * 100) + Math.round(extra * cfg.perKm * 100), Math.round(cfg.maxFee * 100));
+  }
+  return cfg.round ? Math.round(fee / 100) * 100 : fee;
 }
 
 export interface PricedLine {

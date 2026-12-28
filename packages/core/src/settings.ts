@@ -82,13 +82,30 @@ export interface AppSettings {
   brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; /** Mobile number for WhatsApp ("" = not offered). */ supportWhatsapp: string; grievanceOfficer: string };
   /** Links to the social media pages, shown as icons in the footer ("" = no icon). Edited in Admin → settings. */
   social: Record<SocialNetwork, string>;
-  service: { maxRadiusKm: number; defaultCity: string; timeZone: string };
+  service: {
+    maxRadiusKm: number;
+    /** Village PIN codes are wider than the usual radius: how far (straight line) a pharmacy goes inside a PIN code whose centre it covers. */
+    pinReachKm: number;
+    defaultCity: string;
+    timeZone: string;
+  };
   assignment: {
     vendorAcceptSeconds: number;
     deliveryOfferSeconds: number;
     maxVendorAttempts: number;
-    maxPartnerAttempts: number;
+    /** When no pharmacy accepts: cancel and refund, or keep the order for an admin to assign. */
+    noVendor: "cancel" | "admin";
     partnerSearchKm: number;
+    /** "all": ask all riders nearby together, the first to accept gets the order. "one": the nearest first, then the next. */
+    partnerMode: "all" | "one";
+    /** Most riders asked together. */
+    partnersAtOnce: number;
+    /** How often the same rider is asked again for an order without answering. */
+    partnerRounds: number;
+    /** An online rider counts as available for this long after the last sign of life; a phone in the pocket sends none. */
+    partnerSeenMinutes: number;
+    /** Also send new orders to pharmacies and riders on WhatsApp (OpenWA). */
+    whatsapp: boolean;
     weights: { distance: number; price: number; prep: number; rating: number };
   };
   checkout: CheckoutConfig;
@@ -144,7 +161,7 @@ export function shownContact(b: AppSettings["brand"]) {
 }
 
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
-export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "spin", "social", "app", "otp", "payments"] as const;
+export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "spin", "social", "app", "otp", "service", "assignment", "checkout", "payments"] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
@@ -156,13 +173,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
     grievanceOfficer: "Grievance Officer (to be appointed)",
   },
   social: { facebook: "", instagram: "", snapchat: "", linkedin: "" },
-  service: { maxRadiusKm: 6, defaultCity: "kheri", timeZone: "Asia/Kolkata" },
+  service: { maxRadiusKm: 6, pinReachKm: 12, defaultCity: "kheri", timeZone: "Asia/Kolkata" },
   assignment: {
     vendorAcceptSeconds: 120,
     deliveryOfferSeconds: 45,
     maxVendorAttempts: 5,
-    maxPartnerAttempts: 8,
+    noVendor: "admin",
     partnerSearchKm: 6,
+    partnerMode: "all",
+    partnersAtOnce: 10,
+    partnerRounds: 5,
+    partnerSeenMinutes: 60,
+    whatsapp: false,
     weights: { distance: 0.4, price: 0.25, prep: 0.15, rating: 0.2 },
   },
   checkout: {

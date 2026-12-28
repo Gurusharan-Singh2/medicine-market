@@ -1,5 +1,5 @@
 import { route } from "@/lib/api";
-import { expireStaleOffers, forbidden, mask, partnerEarningsSummary, partnerOffer } from "@medical/core";
+import { expireStaleOffers, forbidden, mask, partnerEarningsSummary, partnerMissed, partnerOffer } from "@medical/core";
 import { db, deliveryAssignments, deliveryEarnings, deliveryPartners, orders, vendors } from "@medical/database";
 import { and, desc, eq } from "drizzle-orm";
 
@@ -25,6 +25,7 @@ export const GET = route({ roles: ["delivery"] }, async ({ user }) => {
   return {
     partner: { id: p.id, name: p.name, online: p.online, kycStatus: p.kycStatus, rating: p.rating, vehicleType: p.vehicleType, lat: p.lastLat ? Number(p.lastLat) : null, lng: p.lastLng ? Number(p.lastLng) : null },
     offer: await partnerOffer(user!.id),
+    missed: await partnerMissed(user!.id),
     active: a
       ? {
           assignmentId: a.id, orderId: a.orderId, code: a.code, status: a.status, earnings: a.earnings, pickupKm: a.pickupKm, dropKm: a.dropKm, arrivedAtPharmacy: !!a.arrivedPickupAt,
