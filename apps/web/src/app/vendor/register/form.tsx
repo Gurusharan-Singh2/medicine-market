@@ -1,4 +1,5 @@
 "use client";
+import { HOME_CITY } from "@/lib/home-city";
 import { api } from "@/components/client/fetcher";
 import { Map } from "@/components/client/map";
 import { Button, Card, Field, Input, Select } from "@/components/ui";
@@ -13,7 +14,7 @@ type F = z.input<typeof vendorRegistrationSchema>;
 export function VendorRegisterForm() {
   const [done, setDone] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const { register, handleSubmit, setValue, watch, formState } = useForm<F>({ resolver: zodResolver(vendorRegistrationSchema), defaultValues: { lat: 26.8467, lng: 80.9462, licenceType: "retail", openTime: "08:00", closeTime: "22:00", serviceRadiusKm: 5 } });
+  const { register, handleSubmit, setValue, watch, formState } = useForm<F>({ resolver: zodResolver(vendorRegistrationSchema), defaultValues: { lat: HOME_CITY.lat, lng: HOME_CITY.lng, licenceType: "retail", openTime: "08:00", closeTime: "22:00", serviceRadiusKm: 5 } });
   const e = formState.errors;
   if (done) return <Card className="p-6 text-center"><h2 className="text-lg font-bold">Application received</h2><p className="mt-1 text-sm text-ink-3">Our team will verify your documents. You can sign in with your email and password to upload KYC documents and track status.</p></Card>;
   return (

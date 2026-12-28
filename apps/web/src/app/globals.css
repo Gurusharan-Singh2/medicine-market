@@ -76,6 +76,10 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
+/* The home page is white, so its coloured cards stand out. */
+body:has([data-home]) {
+  background: #fff;
+}
 * {
   scrollbar-width: thin;
 }

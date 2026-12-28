@@ -23,7 +23,7 @@ export function StoreImportCard({ sections, current, medicine }: { sections: Sec
   const [done, setDone] = useState<{ added: Added[]; errors: string[] } | null>(null);
 
   const sample = () => {
-    const row = ["Example Store", "Ravi Kumar", "9876543210", "ravi@example.com", "12 Main Road, Hazratganj", "226001", "", "", "", "09:00", "21:00", "5"];
+    const row = ["Example Store", "Ravi Kumar", "9876543210", "ravi@example.com", "12 Main Road, Lakhimpur", "262701", "", "", "", "09:00", "21:00", "5"];
     downloadText(`stores-${current.name.toLowerCase()}-sample.csv`, toCsv([[...COLUMNS, ...(medicine ? LICENCE : [])], [...row, ...(medicine ? ["DL-12345", "31-12-2028", "Asha Verma", "UP-1234"] : [])]]));
   };
   const logins = (list: Added[]) => downloadText(`store-logins-${current.name.toLowerCase()}.csv`, toCsv([["store", "email", "phone", "password", "login page"], ...list.map((a) => [a.name, a.email, a.phone, a.password, `${location.origin}/vendor/login`])]));

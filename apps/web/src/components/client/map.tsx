@@ -1,4 +1,5 @@
 "use client";
+import { HOME_CITY } from "@/lib/home-city";
 import { useEffect, useRef } from "react";
 import "leaflet/dist/leaflet.css";
 import type * as L from "leaflet";
@@ -39,7 +40,7 @@ export function Map({ points = [], path = [], onPick, className = "h-64", center
       if (cancelled || !el.current || map.current) return;
       const Lf = (mod as unknown as { default?: typeof L }).default ?? (mod as unknown as typeof L);
       lib.current = Lf;
-      const c = center ?? points[0] ?? { lat: 26.8467, lng: 80.9462 };
+      const c = center ?? points[0] ?? HOME_CITY;
       const m = Lf.map(el.current, { zoomControl: false, attributionControl: true }).setView([c.lat, c.lng], 14);
       Lf.control.zoom({ position: zoomPosition }).addTo(m);
       Lf.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(m);

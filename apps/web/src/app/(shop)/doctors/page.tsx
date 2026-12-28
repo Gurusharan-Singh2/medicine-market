@@ -1,3 +1,4 @@
+import { HOME_CITY } from "@/lib/home-city";
 import { DoctorList } from "@/components/shop/doctor-list";
 import { listKey } from "@/lib/lists/key";
 import { loadDoctors } from "@/lib/lists/shop";
@@ -20,7 +21,7 @@ export default async function Doctors({ searchParams }: { searchParams: Promise<
       <div className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-br from-[#2f7bd0] to-info p-5 text-white md:p-8">
         {/* eslint-disable-next-line @next/next/no-img-element -- static SVG */}
         <img src="/health/doctors/general-physician.svg" alt="" className="absolute -right-2 top-1 -z-10 w-32 opacity-95 md:right-12 md:w-52" />
-        <h1 className="max-w-[66%] text-2xl font-extrabold leading-tight tracking-tight md:text-4xl">Find doctors{loc ? " near you" : " in Lucknow"}</h1>
+        <h1 className="max-w-[66%] text-2xl font-extrabold leading-tight tracking-tight md:text-4xl">Find doctors{loc ? " near you" : ` in ${HOME_CITY.name}`}</h1>
         <p className="mt-1.5 max-w-[60%] text-sm text-white/90 md:text-base">Book a clinic visit. You pay at the clinic.</p>
         <form className="mt-4 flex h-12 max-w-xl items-center gap-2.5 rounded-2xl bg-white pl-4 pr-1 text-ink focus-within:ring-4 focus-within:ring-white/40 md:h-14">
           <Search className="size-5 shrink-0 text-info" aria-hidden />

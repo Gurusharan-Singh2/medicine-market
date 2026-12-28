@@ -31,7 +31,7 @@ export default async function Payouts() {
           );
         })}
       </Table>
-      <Card className="p-4"><PayoutTools rules={rules.map((r) => ({ id: r.id, name: `${r.name} v${r.version}` }))} cities={cs.map((c) => ({ id: c.id, name: c.name }))} zones={zs.map((z) => ({ id: z.id, name: z.name }))} /></Card>
+      <Card className="p-4"><PayoutTools rules={rules.map((r) => ({ id: r.id, name: `${r.name} v${r.version}` }))} cities={cs.filter((c) => c.active).map((c) => ({ id: c.id, name: c.name }))} zones={zs.filter((z) => z.active).map((z) => ({ id: z.id, name: z.name }))} /></Card>
     </div>
   );
 }

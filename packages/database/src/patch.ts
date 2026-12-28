@@ -40,8 +40,8 @@ const PINCODES: { pincode: string; area: string; zone: string | null; lat: numbe
 ];
 
 async function patchPincodes() {
-  const [city] = await db.select({ id: cities.id }).from(cities).where(eq(cities.slug, "lucknow")).limit(1);
-  if (!city) return console.log("patch: pincodes skipped (no Lucknow city)");
+  const [city] = await db.select({ id: cities.id }).from(cities).where(and(eq(cities.slug, "lucknow"), eq(cities.active, true))).limit(1);
+  if (!city) return console.log("patch: demo pincodes skipped (Lucknow is not an active city)");
   const zrows = await db.select({ id: zones.id, slug: zones.slug }).from(zones).where(eq(zones.cityId, city.id));
   let added = 0;
   for (const p of PINCODES) {
