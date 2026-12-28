@@ -25,7 +25,7 @@ export async function ProfileView() {
     { href: "/account/orders", label: "Orders", value: c.orders, hint: c.active ? `${c.active} in progress` : "View history", icon: Package },
     { href: "/account/addresses", label: "Saved addresses", value: c.addresses, hint: "Manage", icon: MapPin },
     { href: "/account/prescriptions", label: "Prescriptions", value: c.rx, hint: "Uploaded", icon: FileText },
-    { href: "/account/wishlist", label: "Wishlist", value: c.wish, hint: "Saved items", icon: Heart },
+    { href: "/account/wishlist", label: "Wishlist", value: c.wish, hint: "Products you like", icon: Heart },
   ];
   return (
     <div className="space-y-4">
