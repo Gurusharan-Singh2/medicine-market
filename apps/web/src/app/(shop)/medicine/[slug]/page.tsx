@@ -2,6 +2,7 @@ import { AddToCart } from "@/components/client/add-to-cart";
 import { BackLink, OpenLocationLink } from "@/components/pdp/back";
 import { BuyBox } from "@/components/pdp/buy-box";
 import { Carousel } from "@/components/pdp/carousel";
+import { ReadMore } from "@/components/pdp/read-more";
 import { Gallery, type Slide } from "@/components/pdp/gallery";
 import { PlusCard, PriceTag } from "@/components/pdp/plus-card";
 import { EtaChip, ProductThumb } from "@/components/shop/product-card";
@@ -178,7 +179,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               )}
               <div>
                 <dt className="text-xs font-semibold uppercase text-ink-3">About</dt>
-                <dd className="text-ink-2">{p.product.description}</dd>
+                <dd><ReadMore text={p.product.description ?? ""} /></dd>
               </div>
               <div className="flex items-start gap-2 text-ink-2"><Thermometer className="mt-0.5 size-4 shrink-0" /> {p.product.storage}</div>
               <div className="flex items-start gap-2 text-ink-2"><PackageCheck className="mt-0.5 size-4 shrink-0" /> Dispensed by a licensed retail pharmacy. Check the batch number and expiry date on delivery.</div>

@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { ChevronDown, ChevronUp, X, ZoomIn } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { PinchZoom } from "./pinch-zoom";
 
 export interface Slide {
   key: string;
@@ -11,7 +12,7 @@ export interface Slide {
   label: string;
 }
 
-/** Product gallery: vertical thumbnails (horizontal on phones), main view and a zoom lightbox. */
+/** Product gallery: vertical thumbnails (horizontal on phones), main view and a zoom lightbox (two fingers on the picture open it too). */
 export function Gallery({ slides }: { slides: Slide[] }) {
   const [i, setI] = useState(0);
   const [zoom, setZoom] = useState(false);
@@ -57,7 +58,7 @@ export function Gallery({ slides }: { slides: Slide[] }) {
         </div>
       )}
       <div className="relative min-w-0 flex-1 md:self-start">
-        <button onClick={() => setZoom(true)} className="block w-full cursor-zoom-in" aria-label={`Zoom ${s.label}`}>
+        <button onClick={() => setZoom(true)} onTouchStart={(e) => { if (e.touches.length > 1) setZoom(true); }} className="block w-full cursor-zoom-in touch-pan-y" aria-label={`Zoom ${s.label}`}>
           {s.full}
         </button>
         <button onClick={() => setZoom(true)} className="absolute bottom-3 right-3 grid size-10 place-items-center rounded-full bg-white/90 shadow" aria-label="Zoom">
@@ -71,7 +72,7 @@ export function Gallery({ slides }: { slides: Slide[] }) {
               <span className="text-sm text-ink-3">{s.label} · {i + 1} / {slides.length}</span>
               <button onClick={() => setZoom(false)} className="grid size-10 place-items-center rounded-full hover:bg-bg-2" aria-label="Close"><X className="size-6" /></button>
             </div>
-            <div className="grid min-h-0 flex-1 place-items-center p-4"><div className="w-full max-w-[min(42rem,62vh)]">{s.full}</div></div>
+            <PinchZoom key={s.key} onSwipe={(step) => setI((x) => (x + step + slides.length) % slides.length)}>{s.full}</PinchZoom>
             {slides.length > 1 && (
               <div className="flex justify-center gap-2 p-4">
                 {slides.map((x, n) => (
