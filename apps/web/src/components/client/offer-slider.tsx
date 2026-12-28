@@ -69,8 +69,8 @@ function Banner({ b, eager, first }: { b: OfferSlide; eager: boolean; first: boo
           <img src={b.image} alt="" loading={loading} fetchPriority={first ? "high" : undefined} decoding="async" className={cn("absolute inset-0 size-full object-cover object-right transition-transform duration-500 group-hover:scale-[1.02]", card && "min-[1440px]:object-contain")} />
         </picture>
       )}
-      <div className="relative flex h-full max-w-[82%] flex-col items-start p-5 sm:max-w-[60%] md:max-w-[52%] md:justify-center md:p-10">
-        <h2 className="line-clamp-2 shrink-0 text-balance pb-1 text-[22px] max-[380px]:text-[19px] font-extrabold leading-[1.1] tracking-tight md:text-[28px] lg:text-[34px] xl:text-[42px]">{b.title}</h2>
+      <div className="relative flex h-full max-w-[82%] flex-col items-start p-5 sm:max-w-[60%] md:max-w-[52%] md:justify-center md:p-10 xl:max-w-[38%] xl:pr-0 min-[1440px]:max-w-[45%]">
+        <h2 className="line-clamp-2 shrink-0 text-balance pb-1 text-[22px] max-[380px]:text-[19px] font-extrabold leading-[1.1] tracking-tight md:text-[28px] lg:text-[34px] min-[1440px]:text-[42px]">{b.title}</h2>
         {b.subtitle && <p className="mt-0.5 line-clamp-2 shrink-0 text-sm leading-snug max-sm:max-w-[72%] md:mt-1 md:text-base xl:text-lg">{b.subtitle}</p>}
         <div className="mt-auto flex gap-2 max-sm:flex-col sm:items-center md:mt-5 md:gap-3">
           <span className={cn("w-fit rounded-xl px-4 py-2.5 text-sm font-bold md:px-6 md:py-3 md:text-base", tone.button)}>{b.cta ?? "Shop now"}</span>
