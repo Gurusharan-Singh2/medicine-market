@@ -25,11 +25,12 @@ import {
   vendorAssignments,
   vendorInventory,
   vendors,
+  sessions,
   users,
   type OrderStatus,
   SHOP_SECTION,
 } from "@medical/database";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, exists, inArray, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { audit, type Actor } from "./audit";
 import { humanCode } from "./codes";
 import { numericCode } from "./crypto";
@@ -1321,7 +1322,32 @@ export async function partnerSetOnline(userId: number, online: boolean, loc?: La
     .set({ online, ...(loc ? { lastLat: String(loc.lat), lastLng: String(loc.lng), lastSeenAt: new Date() } : online ? { lastSeenAt: new Date() } : {}) })
     .where(eq(deliveryPartners.id, p.id));
   await audit({ id: userId, role: "delivery" }, online ? "delivery.online" : "delivery.offline", "delivery_partner", p.id);
+  await publish("admin", "partner_status", { partnerId: p.id });
   if (online) await expireStaleOffers();
+}
+
+/** Riders for the live map: online, seen a short while ago and still signed in on some device. */
+export async function liveRiders() {
+  const { partnerSeenMinutes } = await getSetting("assignment");
+  const now = new Date();
+  const signedIn = db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.userId, deliveryPartners.userId), gt(sessions.expiresAt, now)));
+  return db
+    .select({ id: deliveryPartners.id, name: deliveryPartners.name, lat: deliveryPartners.lastLat, lng: deliveryPartners.lastLng, seen: deliveryPartners.lastSeenAt })
+    .from(deliveryPartners)
+    .where(and(eq(deliveryPartners.online, true), gt(deliveryPartners.lastSeenAt, new Date(now.getTime() - partnerSeenMinutes * 60_000)), exists(signedIn)));
+}
+
+/**
+ * A rider signed out: off the live map and offline. Old logins on other devices don't count, because phones leave many
+ * behind. With an order in hand the rider stays online but unseen, so the first location after signing in brings them back.
+ */
+export async function partnerSignedOut(userId: number) {
+  const [p] = await db.select({ id: deliveryPartners.id }).from(deliveryPartners).where(eq(deliveryPartners.userId, userId)).limit(1);
+  if (!p) return;
+  const [busy] = await db.select({ id: deliveryAssignments.id }).from(deliveryAssignments).where(and(eq(deliveryAssignments.partnerId, p.id), eq(deliveryAssignments.status, "accepted"))).limit(1);
+  await db.update(deliveryPartners).set(busy ? { lastSeenAt: null } : { online: false }).where(eq(deliveryPartners.id, p.id));
+  await audit({ id: userId, role: "delivery" }, busy ? "delivery.signed_out" : "delivery.offline", "delivery_partner", p.id);
+  await publish("admin", "partner_status", { partnerId: p.id });
 }
 
 /** Location ping — ignored while offline (we never track offline partners). */

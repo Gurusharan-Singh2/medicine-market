@@ -12,7 +12,7 @@ export function Fleet() {
   const [f, setF] = useState<F | null>(null);
   const load = useCallback(() => api<F>("/api/v1/admin/fleet").then(setF).catch(() => {}), []);
   useEffect(() => void load(), [load]);
-  useRealtime({ partner_location: (d) => setF((cur) => cur && { ...cur, partners: cur.partners.map((p) => (p.id === Number(d.partnerId) ? { ...p, lat: Number(d.lat), lng: Number(d.lng) } : p)) }), order_updated: () => void load() }, { onPoll: () => void load(), pollMs: 10000 });
+  useRealtime({ partner_location: (d) => setF((cur) => cur && { ...cur, partners: cur.partners.map((p) => (p.id === Number(d.partnerId) ? { ...p, lat: Number(d.lat), lng: Number(d.lng) } : p)) }), order_updated: () => void load(), partner_status: () => void load() }, { onPoll: () => void load(), pollMs: 10000 });
   if (!f) return null;
   return (
     <div className="space-y-4">

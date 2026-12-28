@@ -35,6 +35,31 @@ async function acceptedByPharmacy() {
   return o;
 }
 
+describe("live fleet", () => {
+  it("a rider who signs out leaves the map and gets no more orders; an order in hand stays with the rider", async () => {
+    const { orderId } = await acceptedByPharmacy();
+    const [a, b] = await offers(orderId);
+    const login = (userId: number) => core.createSession({ id: userId, role: "delivery", name: null, phone: null, email: null }, null, null);
+    const onMap = async (id: number) => (await core.liveRiders()).some((r) => r.id === id);
+    const online = async (id: number) => (await db.select({ on: deliveryPartners.online }).from(deliveryPartners).where(eq(deliveryPartners.id, id)))[0]!.on;
+    const out = async (userId: number, token: string) => { await core.destroySession(token); await core.partnerSignedOut(userId); };
+    expect(await onMap(a!.partnerId)).toBe(false); // online in the database, but not signed in anywhere
+    const phone = await login(a!.userId);
+    await login(a!.userId);
+    expect(await onMap(a!.partnerId)).toBe(true);
+    await out(a!.userId, phone.token); // an old login on a laptop does not keep the rider on the map
+    expect([await onMap(a!.partnerId), await online(a!.partnerId)]).toEqual([false, false]);
+    const mine = await login(b!.userId);
+    await core.partnerRespond(b!.userId, b!.id, true);
+    await out(b!.userId, mine.token);
+    expect([await onMap(b!.partnerId), await online(b!.partnerId)]).toEqual([false, true]);
+    await login(b!.userId);
+    expect(await onMap(b!.partnerId)).toBe(false); // back with the first location
+    await core.partnerPing(b!.userId, { lat: 27.95, lng: 80.78 });
+    expect(await onMap(b!.partnerId)).toBe(true);
+  });
+});
+
 describe("riders are asked together", () => {
   it("asks all riders nearby; the first to accept gets it, the others see that it is taken", async () => {
     const { orderId } = await acceptedByPharmacy();
