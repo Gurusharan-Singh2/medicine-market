@@ -32,7 +32,7 @@ const RX_STATUS: Record<string, string> = { pending: "Not checked yet", approved
 /** In the order of DELIVERY_INSTRUCTIONS. */
 const INSTRUCTION_ICONS = [Phone, BellOff, DoorOpen, PawPrint];
 
-export function CheckoutForm({ addresses, selectedId, prescriptions, location, coupon, sandbox, tip: initialTip = 0, later = [], donate: initialDonate = false }: { addresses: Addr[]; selectedId: number | null; prescriptions: Rx[]; location: { lat: number; lng: number } | null; coupon: string | null; sandbox: boolean; later?: number[]; tip?: number; donate?: boolean }) {
+export function CheckoutForm({ addresses, selectedId, prescriptions, location, coupon, sandbox, doctorCalls, tip: initialTip = 0, later = [], donate: initialDonate = false }: { addresses: Addr[]; selectedId: number | null; prescriptions: Rx[]; location: { lat: number; lng: number } | null; coupon: string | null; sandbox: boolean; doctorCalls: boolean; later?: number[]; tip?: number; donate?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const { items, refresh } = useCart();
@@ -41,6 +41,9 @@ export function CheckoutForm({ addresses, selectedId, prescriptions, location, c
   const preferred = addresses.find((a) => a.id === selectedId && a.deliverable) ?? addresses.find((a) => a.deliverable && !a.todo) ?? addresses.find((a) => a.deliverable) ?? null;
   const [addressId, setAddressId] = useState<number | null>(preferred && !preferred.todo ? preferred.id : null);
   const [rxId, setRxId] = useState<number | null>(prescriptions.find((p) => p.status === "approved")?.id ?? prescriptions[0]?.id ?? null);
+  // Without a prescription a doctor can call. Chosen for customers who have none; `callPhone` null means the address number.
+  const [byDoctor, setByDoctor] = useState(doctorCalls && !prescriptions.length);
+  const [callPhone, setCallPhone] = useState<string | null>(null);
   const [q, setQ] = useState<Quote | null>(null);
   const [chosen, setMethod] = useState<(typeof METHODS)[number]["v"]>("upi");
   // Cash on delivery can stop being possible after it was chosen, for example when a surge charge is added.
@@ -75,18 +78,20 @@ export function CheckoutForm({ addresses, selectedId, prescriptions, location, c
     void api("/api/v1/location", { body: { addressId: id, lat: a?.lat ?? 0, lng: a?.lng ?? 0 } }).then(() => window.dispatchEvent(new Event("location-changed"))).catch(() => {}).finally(() => router.refresh());
   }
 
+  const phone = (callPhone ?? addresses.find((a) => a.id === addressId)?.phone ?? "").replace(/\D/g, "").slice(-10);
+
   async function place() {
     if (!addressId) {
       const open = addresses.find((a) => a.deliverable && a.todo);
       return open ? setFinishing(open) : setAdding(true);
     }
-    if (q?.rxRequired && !rxId) {
+    if (q?.rxRequired && (byDoctor ? !/^[6-9]\d{9}$/.test(phone) : !rxId)) {
       setRxMissing(true);
       return show(rxCard);
     }
     setBusy(true);
     try {
-      const r = await api<{ code: string; payUrl?: string }>("/api/v1/orders", { body: { addressId, paymentMethod: method, couponCode: coupon, prescriptionId: q?.rxRequired ? rxId : null, tip, donate: donate && !!q?.donationOffer, instructions, note, surgeFee: Number(q?.totals?.surgeFee ?? 0), giftIds: q?.totals?.giftIds ?? [] } });
+      const r = await api<{ code: string; payUrl?: string }>("/api/v1/orders", { body: { addressId, paymentMethod: method, couponCode: coupon, prescriptionId: q?.rxRequired && !byDoctor ? rxId : null, consultPhone: q?.rxRequired && byDoctor ? phone : null, tip, donate: donate && !!q?.donationOffer, instructions, note, surgeFee: Number(q?.totals?.surgeFee ?? 0), giftIds: q?.totals?.giftIds ?? [] } });
       await refresh();
       router.push(r.payUrl ?? `/account/orders/${r.code}?placed=1`);
     } catch (e) {
@@ -107,7 +112,7 @@ export function CheckoutForm({ addresses, selectedId, prescriptions, location, c
   // An approved prescription is good for the same medicines again. For others a pharmacist looks at it once more.
   const rxItems = (q?.lines ?? []).filter((l) => l.rxRequired).map((l) => l.productId);
   const covers = (p?: Rx) => !!p && rxItems.every((id) => p.approvedFor.includes(id));
-  const checking = !!q?.rxRequired && !covers(prescriptions.find((p) => p.id === rxId));
+  const checking = !!q?.rxRequired && (byDoctor || !covers(prescriptions.find((p) => p.id === rxId)));
   const list = choosing || !address ? addresses : [address];
 
   return (
@@ -123,8 +128,8 @@ export function CheckoutForm({ addresses, selectedId, prescriptions, location, c
           <button type="button" aria-expanded={showItems} onClick={() => setShowItems(!showItems)} className="flex w-full items-center gap-3 p-4 text-left">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><Timer className="size-6" aria-hidden /></span>
             <span className="min-w-0 flex-1">
-              <span className="block font-bold">{q?.paused ? "Not delivering right now" : q?.vendorPreview ? checking ? "Delivery soon after approval" : `Delivery in ${etaText(q.vendorPreview)} minutes` : "Your order"}</span>
-              <span className="mt-0.5 block text-sm text-ink-3">{count} item{count > 1 ? "s" : ""}{checking && ", a pharmacist checks your prescription first"}</span>
+              <span className="block font-bold">{q?.paused ? "Not delivering right now" : q?.vendorPreview ? checking ? byDoctor ? "Delivery soon after the doctor's call" : "Delivery soon after approval" : `Delivery in ${etaText(q.vendorPreview)} minutes` : "Your order"}</span>
+              <span className="mt-0.5 block text-sm text-ink-3">{count} item{count > 1 ? "s" : ""}{checking && (byDoctor ? ", a doctor calls you first" : ", a pharmacist checks your prescription first")}</span>
             </span>
             {!showItems && <span className="flex shrink-0 max-[430px]:hidden">{(q?.lines ?? []).slice(0, 3).map((l, n) => <span key={l.productId} className={cn("w-11 overflow-hidden rounded-xl border border-line bg-white p-0.5", n > 0 && "-ml-4")}><ProductThumb name={l.name} form="Tablet" imageUrl={l.imageUrl} className="h-9" /></span>)}</span>}
             <ChevronDown className={cn("size-5 shrink-0 text-ink-3 transition-transform", showItems && "rotate-180")} aria-hidden />
@@ -163,13 +168,28 @@ export function CheckoutForm({ addresses, selectedId, prescriptions, location, c
           </div>
         </Card></div>
         {q?.rxRequired && (
-          <div ref={rxCard} className="scroll-mt-20"><Card className={cn("rounded-2xl p-4", rxMissing && !rxId && "border-danger ring-4 ring-danger/15")}>
+          <div ref={rxCard} className="scroll-mt-20"><Card className={cn("rounded-2xl p-4", rxMissing && !byDoctor && !rxId && "border-danger ring-4 ring-danger/15")}>
             <h2 className="mb-1 flex items-center gap-2 font-bold"><FileText className="size-4" aria-hidden /> Prescription</h2>
-            {rxMissing && !rxId ? <p role="alert" className="mb-3 text-sm font-semibold text-danger">Add your prescription to place this order.</p> : <p className="mb-2 text-xs text-ink-3">A pharmacist checks it before your medicines are sent.</p>}
+            {rxMissing && !byDoctor && !rxId ? <p role="alert" className="mb-3 text-sm font-semibold text-danger">Add your prescription to place this order.</p> : <p className="mb-2 text-xs text-ink-3">{rxItems.length > 1 ? `Needed for ${rxItems.length} medicines.` : "Needed for 1 medicine."} {!byDoctor && "A pharmacist checks it before your medicines are sent."}</p>}
+            {doctorCalls && (
+              <div className={cn("mb-2 rounded-xl border text-sm", byDoctor ? "border-brand-500 bg-brand-50" : "border-line")}>
+                <label className="flex cursor-pointer items-start gap-3 p-3">
+                  <input type="radio" name="rx" checked={byDoctor} onChange={() => setByDoctor(true)} className="mt-1 accent-[var(--brand-500)]" />
+                  <span><b className="block text-[15px]">Don&apos;t have a prescription?</b><span className="text-ink-2">A doctor calls you after the order. If the medicines are right for you, the doctor writes the prescription.</span></span>
+                </label>
+                {byDoctor && (
+                  <div className="flex items-center gap-2 border-t border-brand-200 px-3 py-2">
+                    <Phone className="size-4 shrink-0 text-brand-600" aria-hidden />
+                    <label className="flex min-w-0 flex-1 items-center gap-2 text-ink-2"><span className="shrink-0">Doctor calls</span><input inputMode="numeric" autoComplete="tel-national" maxLength={10} aria-label="Number the doctor calls" value={phone} onChange={(e) => setCallPhone(e.target.value)} className="h-10 w-full min-w-0 rounded-lg border border-line bg-white px-3 text-base font-semibold text-ink focus:border-brand-500 focus:outline-none" /></label>
+                  </div>
+                )}
+                {byDoctor && rxMissing && !/^[6-9]\d{9}$/.test(phone) && <p role="alert" className="px-3 pb-2 font-semibold text-danger">Enter a 10-digit mobile number.</p>}
+              </div>
+            )}
             <div className="space-y-2">
               {prescriptions.map((p) => (
-                <label key={p.id} className={cn("flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm", rxId === p.id ? "border-brand-500 bg-brand-50" : "border-line")}>
-                  <input type="radio" name="rx" checked={rxId === p.id} onChange={() => setRxId(p.id)} className="accent-[var(--brand-500)]" />
+                <label key={p.id} className={cn("flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm", !byDoctor && rxId === p.id ? "border-brand-500 bg-brand-50" : "border-line")}>
+                  <input type="radio" name="rx" checked={!byDoctor && rxId === p.id} onChange={() => { setRxId(p.id); setByDoctor(false); }} className="accent-[var(--brand-500)]" />
                   <span className="flex-1">{p.label}<span className="block text-xs text-ink-3">{p.status === "approved" && !covers(p) ? "Not yet checked for this medicine" : (RX_STATUS[p.status] ?? statusLabel(p.status))}</span></span>
                 </label>
               ))}

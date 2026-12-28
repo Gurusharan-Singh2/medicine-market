@@ -13,6 +13,8 @@ export const TEMPLATES = {
   otp_login: { title: "Your login code", body: "Your {brand} login code is {code}. It expires in 5 minutes. Do not share it.", channels: ["sms"] },
   order_placed: { title: "Order placed", body: "Order {code} is placed. We'll notify you as it progresses.", channels: ["sms", "push"] },
   vendor_order_received: { title: "New order", body: "New order {code} — please accept within {seconds}s.", channels: ["push"] },
+  doctor_call: { title: "A patient is waiting for your call", body: "Order {code} needs a prescription. Open the call list and take the call.", channels: ["push"] },
+  doctor_missed: { title: "The doctor could not reach you", body: "The doctor tried to call you for order {code} and will try again. Please keep your phone near.", channels: ["sms", "push"] },
   prescription_approved: { title: "Prescription approved", body: "Your prescription for order {code} was approved.", channels: ["sms", "push"] },
   prescription_rejected: { title: "Prescription needs attention", body: "Prescription for order {code}: {reason}", channels: ["sms", "push"] },
   order_accepted: { title: "Order accepted", body: "{vendor} accepted order {code} and is preparing it.", channels: ["push"] },

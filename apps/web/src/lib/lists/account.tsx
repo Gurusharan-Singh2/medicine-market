@@ -8,7 +8,7 @@ import { Badge, Card, statusTone } from "@/components/ui";
 import { getLocation, servingVendorIds } from "@/lib/location";
 import { requireUser } from "@/lib/session";
 import { fmtDate, inr, statusLabel } from "@/lib/utils";
-import { listProducts } from "@medical/core";
+import { listProducts, writtenPrescription } from "@medical/core";
 import { db, doctorAppointments, doctors, labBookings, laboratories, labReports, labTests, notifications, orderItems, orders, prescriptions, products, wishlist } from "@medical/database";
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { ChevronRight } from "lucide-react";
@@ -166,7 +166,7 @@ const RX = 12;
 export async function loadPrescriptions(before: number): Promise<Chunk> {
   const at = cursor.parse(before);
   const u = await requireUser({ next: "/account/prescriptions" });
-  const all = await db.select().from(prescriptions).where(and(eq(prescriptions.userId, u.id), at ? lt(prescriptions.id, at) : undefined)).orderBy(desc(prescriptions.id)).limit(RX + 1);
+  const all = await db.select().from(prescriptions).where(and(eq(prescriptions.userId, u.id), writtenPrescription, at ? lt(prescriptions.id, at) : undefined)).orderBy(desc(prescriptions.id)).limit(RX + 1);
   const rows = all.slice(0, RX);
   const linked = rows.length ? await db.select({ rx: orders.prescriptionId, code: orders.code }).from(orders).where(inArray(orders.prescriptionId, rows.map((r) => r.id))) : [];
   return {
@@ -185,7 +185,7 @@ export async function loadPrescriptions(before: number): Promise<Chunk> {
                     <img src={`/api/v1/files/prescription/${r.id}`} alt="Prescription preview" className="size-full object-cover object-top" loading="lazy" />
                   ) : (
                     <span className="grid size-full place-items-center">
-                      <span className="flex flex-col items-center gap-2 text-ink-3"><span className="grid size-16 place-items-center rounded-2xl bg-warn-bg text-2xl font-extrabold text-warn">Rx</span><span className="text-xs font-semibold">PDF · tap to open</span></span>
+                      <span className="flex flex-col items-center gap-2 text-ink-3"><span className="grid size-16 place-items-center rounded-2xl bg-warn-bg text-2xl font-extrabold text-warn">Rx</span><span className="text-xs font-semibold">{r.storageKey === "consult" ? "Written after a call · tap to open" : "PDF · tap to open"}</span></span>
                     </span>
                   )}
                 </a>

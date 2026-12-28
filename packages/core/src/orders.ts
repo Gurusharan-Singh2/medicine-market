@@ -13,6 +13,7 @@ import {
   deliveryEarnings,
   deliveryPartnerLocations,
   deliveryPartners,
+  doctorConsults,
   inventoryAdjustments,
   inventoryBatches,
   orderItems,
@@ -193,7 +194,7 @@ export interface Quote {
 async function loadProducts(ids: number[]) {
   if (!ids.length) return [];
   return db
-    .select({ id: products.id, slug: products.slug, name: products.name, packSize: products.packSize, imageUrl: products.imageUrl, mrp: products.mrp, gstPct: products.gstPct, rxRequired: products.rxRequired, restricted: products.restricted, active: products.active, categoryId: products.categoryId })
+    .select({ id: products.id, slug: products.slug, name: products.name, packSize: products.packSize, imageUrl: products.imageUrl, mrp: products.mrp, gstPct: products.gstPct, rxRequired: products.rxRequired, restricted: products.restricted, schedule: products.schedule, active: products.active, categoryId: products.categoryId })
     .from(products)
     .where(and(inArray(products.id, ids), eq(products.sectionId, SHOP_SECTION)));
 }
@@ -398,6 +399,8 @@ export interface PlaceOrderInput {
   paymentMethod: "upi" | "card" | "netbanking" | "cod";
   couponCode?: string | null;
   prescriptionId?: number | null;
+  /** No prescription: a doctor calls this number and writes one (core/consults.ts). */
+  consultPhone?: string | null;
   tip?: number;
   donate?: boolean;
   /** What the delivery partner should know, in words. */
@@ -425,16 +428,22 @@ export async function placeOrder(input: PlaceOrderInput) {
   if (prods.length !== new Set(input.items.map((i) => i.productId)).size) throw badRequest("Some products are no longer available");
   if (prods.some((p) => p.restricted || !p.active)) throw badRequest("Your cart contains products that cannot be ordered online");
   const rxRequired = prods.some((p) => p.rxRequired);
-  if (rxRequired) {
+  const consult = rxRequired && !input.prescriptionId && input.consultPhone ? input.consultPhone : null;
+  if (consult) {
+    // Schedule X medicines may not be prescribed over the phone.
+    if (prods.some((p) => p.rxRequired && /^x$/i.test(p.schedule ?? ""))) throw new AppError(422, "prescription_required", "One of these medicines needs a prescription from a doctor you visit. Please upload it");
+    const { doctorCallsOpen } = await import("./consults");
+    if (!(await doctorCallsOpen())) throw new AppError(422, "doctor_unavailable", "No doctor is available for a call right now. Please upload a prescription");
+  } else if (rxRequired) {
     if (!input.prescriptionId) throw new AppError(422, "prescription_required", "Upload a valid prescription to order prescription medicines");
     const [rx] = await db
       .select()
       .from(prescriptions)
       .where(and(eq(prescriptions.id, input.prescriptionId), eq(prescriptions.userId, input.userId)))
       .limit(1);
-    if (!rx || rx.status === "rejected") throw new AppError(422, "prescription_invalid", "The selected prescription is not valid");
+    if (!rx || rx.status === "rejected" || (rx.storageKey === "consult" && rx.status !== "approved")) throw new AppError(422, "prescription_invalid", "The selected prescription is not valid");
   }
-  const review = rxRequired && !(await rxCovers(input.prescriptionId!, prods.filter((p) => p.rxRequired).map((p) => p.id)));
+  const review = rxRequired && !!consult || rxRequired && !(await rxCovers(input.prescriptionId!, prods.filter((p) => p.rxRequired).map((p) => p.id)));
   const q = await quote(point, input.items, { couponCode: input.couponCode, tip: input.tip, donate: input.donate, userId: input.userId });
   const donation = await donationAmount(input.donate);
   if (!q.serviceable || !q.totals) throw new AppError(422, "not_serviceable", q.reason ?? "Delivery is not available for this address");
@@ -483,6 +492,7 @@ export async function placeOrder(input: PlaceOrderInput) {
         }
         const online = input.paymentMethod !== "cod";
         const code = humanCode("MD", 8);
+        const prescriptionId = consult ? (await tx.insert(prescriptions).values({ userId: input.userId, storageKey: "consult", mime: "text/html", patientName: addr.recipientName }))[0].insertId : (input.prescriptionId ?? null);
         const [res] = await tx.insert(orders).values({
           code,
           userId: input.userId,
@@ -493,7 +503,7 @@ export async function placeOrder(input: PlaceOrderInput) {
           cityId: area?.city.id ?? null,
           zoneId: area?.zone?.id ?? null,
           vendorId: vendor.id,
-          prescriptionId: input.prescriptionId ?? null,
+          prescriptionId,
           rxRequired,
           status: online ? "pending_payment" : review ? "rx_review" : "awaiting_vendor",
           itemsTotal: totals.itemsTotal,
@@ -517,6 +527,7 @@ export async function placeOrder(input: PlaceOrderInput) {
           etaMins: vendor.avgPrepMins + 5 + route.minutes,
         });
         const orderId = res.insertId;
+        if (consult) await tx.insert(doctorConsults).values({ orderId, prescriptionId: prescriptionId!, phone: consult, patientName: addr.recipientName });
         for (const [giftId, cost] of used) {
           const r = await tx.update(spinGifts).set({ usedOrderId: orderId, usedCost: cost }).where(and(eq(spinGifts.id, giftId), isNull(spinGifts.usedOrderId)));
           if (affected(r) !== 1) throw new AppError(409, "gift_changed", "Your spin gift was already used. Please check the new total and try again.");
@@ -583,7 +594,9 @@ export async function releaseToFulfilment(orderId: number, rxChecked = false) {
   if (o.rxRequired && o.prescriptionId && !rxChecked) {
     const meds = await db.select({ id: orderItems.productId }).from(orderItems).where(and(eq(orderItems.orderId, o.id), eq(orderItems.rxRequired, true)));
     if (!(await rxCovers(o.prescriptionId, meds.map((m) => m.id)))) {
-      if (o.status !== "rx_review") await setStatus(db, o.id, "rx_review", "Waiting for pharmacist to verify prescription");
+      if (o.status !== "rx_review") await setStatus(db, o.id, "rx_review", "Waiting for the prescription check");
+      const { announceConsult } = await import("./consults");
+      if (await announceConsult(o.id, o.code)) return void (await broadcastOrder(o.id));
       await broadcastOrder(o.id);
       await publish("admin", "rx_pending", { orderId: o.id });
       return;
@@ -633,6 +646,7 @@ export async function reviewPrescription(actor: Actor, prescriptionId: number, a
   if ((action === "rejected" || action === "needs_clarity") && !reason?.trim()) throw badRequest("Please give a reason");
   const [rx] = await db.select().from(prescriptions).where(eq(prescriptions.id, prescriptionId)).limit(1);
   if (!rx) throw notFound("Prescription not found");
+  if (rx.storageKey === "consult" && rx.status !== "approved" && actor.role !== "doctor" && action !== "rejected") throw conflict("There is no prescription yet. A doctor has to call the customer and write it first");
   let ownVendor: number | null = null;
   if (actor.role === "vendor") {
     // Vendors may only review prescriptions attached to orders assigned to them.
@@ -1274,6 +1288,7 @@ export async function cancelOrder(actor: Actor | null, orderId: number, reason: 
       }
     }
     if (o.couponCode) await tx.update(coupons).set({ used: sql`GREATEST(${coupons.used} - 1, 0)` }).where(eq(coupons.code, o.couponCode));
+    await tx.update(doctorConsults).set({ status: "ended" }).where(and(eq(doctorConsults.orderId, orderId), inArray(doctorConsults.status, ["waiting", "calling"]))).catch(withoutTable(null));
     await tx.update(spinGifts).set({ usedOrderId: null, usedCost: null }).where(eq(spinGifts.usedOrderId, orderId)).catch(withoutTable(null)); // the customer gets the gift back
   });
   await audit(actor, "order.cancel", "order", orderId, { reason, system });
@@ -1406,7 +1421,7 @@ export async function liveOrders(userId: number) {
   const justEnded = db.select({ id: orderStatusHistory.id }).from(orderStatusHistory).where(and(eq(orderStatusHistory.orderId, orders.id), eq(orderStatusHistory.status, orders.status), gt(orderStatusHistory.createdAt, new Date(now - 15 * 60_000))));
   const utrSent = db.select({ id: payments.id }).from(payments).where(and(eq(payments.refType, "order"), eq(payments.refId, orders.id), like(payments.providerPaymentId, "UTR:%")));
   return db
-    .select({ code: orders.code, status: orders.status, etaMins: orders.etaMins })
+    .select({ code: orders.code, status: orders.status, etaMins: orders.etaMins, consult: sql<number>`EXISTS (SELECT 1 FROM ${prescriptions} WHERE ${prescriptions.id} = ${orders.prescriptionId} AND ${prescriptions.storageKey} = 'consult' AND ${prescriptions.status} <> 'approved')` })
     .from(orders)
     .where(and(
       eq(orders.userId, userId),

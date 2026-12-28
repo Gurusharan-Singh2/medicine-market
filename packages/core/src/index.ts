@@ -29,6 +29,7 @@ export * from "./spin";
 export * from "./payout";
 export * from "./ledger";
 export * from "./orders";
+export * from "./consults";
 export * from "./payments";
 export * from "./labs";
 export * from "./doctors";

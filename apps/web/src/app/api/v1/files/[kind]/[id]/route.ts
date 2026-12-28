@@ -1,6 +1,7 @@
 import { route } from "@/lib/api";
-import { audit, can, forbidden, loadFile, mimeForKey, notFound } from "@medical/core";
-import { db, labBookings, laboratories, labReports, orders, prescriptions, prescriptionReviews, vendors } from "@medical/database";
+import { rxDocument } from "@/lib/rx-document";
+import { audit, can, CONSULT_KEY, consultDocument, forbidden, loadFile, mimeForKey, notFound } from "@medical/core";
+import { db, doctors, labBookings, laboratories, labReports, orders, prescriptions, prescriptionReviews, vendors } from "@medical/database";
 import { and, eq } from "drizzle-orm";
 
 /** Authorised access to private files. Every access by someone other than the owner is audit-logged. */
@@ -20,6 +21,11 @@ export const GET = route({ auth: true }, async ({ user, params, ip }) => {
         const [o] = v ? await db.select({ id: orders.id }).from(orders).where(and(eq(orders.prescriptionId, id), eq(orders.vendorId, v.id))).limit(1) : [];
         allowed = !!o;
       }
+      if (user!.role === "doctor") {
+        const doc = await consultDocument(id);
+        const [d] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, user!.id)).limit(1);
+        allowed = !!doc && doc.doctorId === d?.id;
+      }
       if (!allowed) throw forbidden();
       await db.insert(prescriptionReviews).values({ prescriptionId: id, reviewerId: user!.id, action: "viewed" });
     }
@@ -31,6 +37,11 @@ export const GET = route({ auth: true }, async ({ user, params, ip }) => {
     ownerId = r.userId;
   } else throw notFound();
   if (ownerId !== user!.id) await audit({ id: user!.id, role: user!.role }, "file.view", params.kind!, id, undefined, ip);
+  if (key === CONSULT_KEY) {
+    const doc = await consultDocument(id);
+    if (!doc) throw notFound("The doctor has not written this prescription yet");
+    return new Response(rxDocument(doc), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
+  }
   const buf = await loadFile(key!);
   return new Response(new Uint8Array(buf), { headers: { "Content-Type": mimeForKey(key!), "Cache-Control": "private, no-store", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff" } });
 });

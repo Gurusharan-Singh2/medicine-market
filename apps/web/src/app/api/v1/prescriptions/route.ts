@@ -1,10 +1,10 @@
 import { route } from "@/lib/api";
-import { audit, badRequest, conflict, deleteFile, notFound, rateLimit, saveFile, tooMany, validateUpload } from "@medical/core";
+import { audit, badRequest, conflict, deleteFile, notFound, rateLimit, saveFile, tooMany, validateUpload, writtenPrescription } from "@medical/core";
 import { db, orders, prescriptionReviews, prescriptions } from "@medical/database";
 import { and, desc, eq } from "drizzle-orm";
 
 export const GET = route({ auth: true }, async ({ user }) => ({
-  prescriptions: await db.select({ id: prescriptions.id, status: prescriptions.status, reviewReason: prescriptions.reviewReason, createdAt: prescriptions.createdAt, patientName: prescriptions.patientName, mime: prescriptions.mime }).from(prescriptions).where(eq(prescriptions.userId, user!.id)).orderBy(desc(prescriptions.id)).limit(30),
+  prescriptions: await db.select({ id: prescriptions.id, status: prescriptions.status, reviewReason: prescriptions.reviewReason, createdAt: prescriptions.createdAt, patientName: prescriptions.patientName, mime: prescriptions.mime }).from(prescriptions).where(and(eq(prescriptions.userId, user!.id), writtenPrescription)).orderBy(desc(prescriptions.id)).limit(30),
 }));
 
 /** Upload (camera photo, gallery image or PDF). Stored privately; served only to the owner and authorised reviewers. */

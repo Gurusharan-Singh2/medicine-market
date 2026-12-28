@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { api } from "./fetcher";
 
-export interface LiveOrder { code: string; status: string; etaMins: number | null }
+export interface LiveOrder { code: string; status: string; etaMins: number | null; consult?: number }
 
 const EVERY = 10_000;
 const KEY = "mh_order_seen";
