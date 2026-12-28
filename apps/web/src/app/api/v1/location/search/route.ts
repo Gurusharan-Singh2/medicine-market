@@ -214,5 +214,8 @@ export const GET = route({}, async ({ req, ip }) => {
     seen.add(k);
     return true;
   });
-  return { results: [...local, ...deduped].slice(0, 10), ...(remote.provider ? { provider: remote.provider } : {}) };
+  // Places in PIN codes we serve come first.
+  const active = new Set(deduped.some((p) => p.pincode) ? (await listServicePincodes("", 500)).map((p) => p.pincode) : []);
+  const marked = deduped.map((p) => (p.pincode && active.has(p.pincode) ? { ...p, deliverable: true } : p));
+  return { results: [...local, ...marked.filter((p) => p.deliverable), ...marked.filter((p) => !p.deliverable)].slice(0, 10), ...(remote.provider ? { provider: remote.provider } : {}) };
 });

@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { AddressDialog, type EditableAddress } from "@/components/shop/address-form";
 import { BRAND, cn, etaText } from "@/lib/utils";
 import { api } from "./fetcher";
+import { PlaceResults, usePlaceSearch, type Place } from "./place-search";
 import { useToast } from "./toast";
 
 export interface LocState {
@@ -20,20 +21,13 @@ export interface LocState {
   closed?: boolean;
 }
 
-interface Place {
-  label: string;
-  sub?: string;
-  lat: number;
-  lng: number;
-  pincode?: string;
-  deliverable?: boolean;
-}
-
-type SavedAddress = EditableAddress & { deliverable: boolean };
+type SavedAddress = EditableAddress & { deliverable: boolean; complete: boolean };
 
 interface LocResult {
   serviceable: boolean;
   saved: boolean;
+  /** Added to "My addresses" */
+  addressSaved?: boolean;
   code?: "pincode";
   pincode?: string | null;
   reason?: string;
@@ -109,7 +103,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
   const router = useRouter();
   const toast = useToast();
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<Place[]>([]);
+  const results = usePlaceSearch(q);
   const [areas, setAreas] = useState<Place[]>([]);
   const [saved, setSaved] = useState<SavedAddress[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,18 +138,6 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
     };
   }, [open, loadSaved, onClose]);
 
-  useEffect(() => {
-    if (!open || !q.trim()) return setResults([]);
-    const t = setTimeout(async () => {
-      try {
-        setResults((await api<{ results: Place[] }>(`/api/v1/location/search?q=${encodeURIComponent(q.trim())}`)).results);
-      } catch {
-        setResults([]);
-      }
-    }, 300);
-    return () => clearTimeout(t);
-  }, [q, open]);
-
   function showOops(pin: string | null | undefined) {
     setOopsPin(pin ?? null);
     setView("oops");
@@ -167,7 +149,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
     try {
       const r = await api<LocResult>("/api/v1/location", { body: { lat: p.lat, lng: p.lng, label: p.label, ...(p.pincode ? { pincode: p.pincode } : {}) } });
       if (!r.saved) return showOops(r.pincode ?? p.pincode);
-      toast(r.serviceable ? `Delivering to ${r.label} in ${r.etaMaxMins ? "" : "~"}${etaText(r)} mins` : (r.reason ?? "No pharmacy is delivering here right now"), r.serviceable ? "ok" : "err");
+      toast(r.serviceable ? `Delivering to ${r.label} in ${r.etaMaxMins ? "" : "~"}${etaText(r)} mins${r.addressSaved ? ". Saved in My addresses" : ""}` : (r.reason ?? "No pharmacy is delivering here right now"), r.serviceable ? "ok" : "err");
       onClose();
       router.refresh();
     } catch (e) {
@@ -285,23 +267,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
             </div>
           )}
 
-          {view === "list" && q.trim() && (
-            <ul className="divide-y divide-line px-5 md:px-7">
-              {results.map((r) => (
-                <li key={`${r.lat},${r.lng},${r.label},${r.pincode ?? ""}`}>
-                  <button disabled={busy} onClick={() => choose(r)} className="flex w-full items-start gap-3 py-3.5 text-left hover:bg-bg-2/60">
-                    <MapPin className="mt-0.5 size-5 shrink-0 text-brand-600" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[15px] font-medium">{r.label}</span>
-                      {r.sub && <span className="block truncate text-xs text-ink-3">{r.sub}</span>}
-                    </span>
-                    {r.deliverable && <span className="mt-0.5 shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">Delivers</span>}
-                  </button>
-                </li>
-              ))}
-              {!results.length && <li className="py-8 text-center text-sm text-ink-3">No matching places. Try your area name or 6-digit PIN code.</li>}
-            </ul>
-          )}
+          {view === "list" && q.trim() && (results ? <PlaceResults places={results} onChoose={choose} disabled={busy} className="px-5 md:px-7" /> : <p className="flex items-center justify-center gap-2 py-8 text-sm text-ink-3"><Loader2 className="size-4 animate-spin" /> Searching…</p>)}
 
           {view === "list" && !q.trim() && (
             <div className="px-5 pb-6 pt-5 md:px-7">
@@ -315,7 +281,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
                         <div key={a.id} className={cn("flex gap-4 rounded-2xl border border-line bg-white p-4 transition hover:border-brand-300", !a.deliverable && "bg-bg-2/50")}>
                           <button
                             disabled={busy}
-                            onClick={() => (a.deliverable ? choose({ label: `${a.label} - ${a.line1}`, lat: a.lat, lng: a.lng, pincode: a.pincode }) : showOops(a.pincode))}
+                            onClick={() => (a.deliverable ? choose({ label: `${a.label} - ${a.line1 || a.line2}`, lat: a.lat, lng: a.lng, pincode: a.pincode }) : showOops(a.pincode))}
                             className="flex min-w-0 flex-1 gap-4 text-left"
                           >
                             <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#f4f6fb] text-[#c99a2e]">
@@ -329,6 +295,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
                               <span className="mt-0.5 block text-sm leading-snug text-ink-2">
                                 {[a.line1, a.line2, a.landmark, a.city].filter(Boolean).join(", ")} {a.pincode}
                               </span>
+                              {!a.complete && <span className="mt-1 block text-xs font-semibold text-warn">{a.line1 ? "Add name and mobile number before you order" : "Add house number before you order"}</span>}
                             </span>
                           </button>
                           <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-start">

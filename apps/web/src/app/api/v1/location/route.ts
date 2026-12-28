@@ -1,9 +1,8 @@
 import { route } from "@/lib/api";
 import { reverseGeocode } from "@/lib/geocode";
-import { LOCATION_COOKIE } from "@/lib/location";
-import { checkServiceability, PINCODE_RE } from "@medical/core";
+import { setLocation } from "@/lib/location";
+import { checkServiceability, PINCODE_RE, savePickedPlace } from "@medical/core";
 import { z } from "zod";
-import { cookies } from "next/headers";
 
 const body = z.object({
   lat: z.number().min(-90).max(90),
@@ -14,9 +13,9 @@ const body = z.object({
 
 /**
  * Checks a delivery location and, when we deliver to its PIN code, saves it (coordinates, label and PIN code only)
- * in a first-party cookie. Locations outside our PIN codes are not saved, so the customer has to pick another one.
+ * in a first-party cookie, and for a logged-in customer in "My addresses". Locations outside our PIN codes are not saved, so the customer has to pick another one.
  */
-export const POST = route({ body }, async ({ body, ip }) => {
+export const POST = route({ body }, async ({ body, ip, user }) => {
   let { pincode, label } = body;
   if (!pincode) {
     const rev = await reverseGeocode(body.lat, body.lng, ip);
@@ -25,11 +24,15 @@ export const POST = route({ body }, async ({ body, ip }) => {
   }
   const svc = await checkServiceability({ lat: body.lat, lng: body.lng, pincode });
   const saved = svc.code !== "pincode";
+  let addressSaved = false;
   if (saved) {
     const pin = svc.pincode ?? pincode;
-    (await cookies()).set(LOCATION_COOKIE, encodeURIComponent(JSON.stringify({ lat: Math.round(body.lat * 1e5) / 1e5, lng: Math.round(body.lng * 1e5) / 1e5, label: label.slice(0, 80), pincode: pin })), { path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 90 });
+    // Logged in: the place also goes to the address book. The location still counts when that fails.
+    const customer = user?.role === "customer" ? user : null;
+    if (customer) addressSaved = await savePickedPlace(customer.id, { lat: body.lat, lng: body.lng, label, pincode: pin }).catch(() => false);
+    await setLocation({ lat: body.lat, lng: body.lng, label, pincode: pin ?? undefined, ...(customer ? { keptFor: customer.id } : {}) });
   }
-  return { ...svc, saved, label };
+  return { ...svc, saved, addressSaved, label };
 });
 
 export const GET = route({}, async ({ req }) => {

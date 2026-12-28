@@ -43,6 +43,7 @@ import { calculatePayout, snapshotRule, type PayoutBreakdown, type PayoutRule } 
 import { scheduleTimeout } from "./queues";
 import { cached, publish } from "./redis";
 import { isOpenNow, nearbyRetailVendors, resolveArea, type NearbyVendor } from "./serviceability";
+import { addressComplete } from "./addresses";
 import { pincodeReason, resolvePincode } from "./pincodes";
 import { currentOperations, type OrdersPaused, type Surge } from "./operations";
 import { refillDiscount } from "./refills";
@@ -67,7 +68,7 @@ export interface RankedVendor extends NearbyVendor {
 }
 
 /** Vendors that can fulfil the WHOLE cart (single-vendor fulfilment), ranked by weighted score. */
-export async function rankVendors(point: LatLng, items: CartLine[], opts: { exclude?: number[]; exec?: Exec } = {}): Promise<RankedVendor[]> {
+export async function rankVendors(point: LatLng & { pincode?: string | null }, items: CartLine[], opts: { exclude?: number[]; exec?: Exec } = {}): Promise<RankedVendor[]> {
   const area = await resolveArea(point);
   if (!area) return [];
   const svc = await getSetting("service");
@@ -409,6 +410,7 @@ export async function placeOrder(input: PlaceOrderInput) {
     .where(and(eq(addresses.id, input.addressId), eq(addresses.userId, input.userId)))
     .limit(1);
   if (!addr) throw badRequest("Please select a delivery address");
+  if (!addressComplete(addr)) throw new AppError(422, "address_incomplete", "Add the house number, name and mobile number of this address first");
   const point = { lat: Number(addr.lat), lng: Number(addr.lng), pincode: addr.pincode };
   const prods = await loadProducts(input.items.map((i) => i.productId));
   if (prods.length !== new Set(input.items.map((i) => i.productId)).size) throw badRequest("Some products are no longer available");
@@ -652,7 +654,7 @@ export async function reassignVendor(orderId: number) {
   const tried = (await db.select({ vendorId: vendorAssignments.vendorId }).from(vendorAssignments).where(and(eq(vendorAssignments.orderId, orderId), inArray(vendorAssignments.status, ["rejected", "expired"])))).map((r) => r.vendorId);
   const items = await db.select({ productId: orderItems.productId, qty: orderItems.qty }).from(orderItems).where(eq(orderItems.orderId, orderId));
   if (tried.length < asg.maxVendorAttempts) {
-    const ranked = await rankVendors({ lat: Number(o.deliveryLat), lng: Number(o.deliveryLng) }, items, { exclude: tried });
+    const ranked = await rankVendors({ lat: Number(o.deliveryLat), lng: Number(o.deliveryLng), pincode: String(o.addressSnapshot.pincode ?? "") }, items, { exclude: tried });
     for (const vendor of ranked) {
       const ok = await db.transaction(async (tx) => {
         const [locked] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).for("update");

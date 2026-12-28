@@ -1,5 +1,5 @@
 import { route } from "@/lib/api";
-import { AppError, badRequest, checkServiceability, notFound, pincodeInfo, pincodeReason } from "@medical/core";
+import { addressComplete, AppError, badRequest, checkServiceability, notFound, pincodeInfo, pincodeReason } from "@medical/core";
 import { addressSchema } from "@medical/validation";
 import { addresses, db, servicePincodes } from "@medical/database";
 import { and, desc, eq } from "drizzle-orm";
@@ -16,7 +16,7 @@ export const GET = route({ auth: true }, async ({ user }) => {
   ]);
   const active = new Set(pins.map((p) => p.pincode));
   // The database gives decimals as text; the location check needs numbers.
-  return { addresses: rows.map((a) => ({ ...a, lat: Number(a.lat), lng: Number(a.lng), deliverable: active.has(a.pincode) })) };
+  return { addresses: rows.map((a) => ({ ...a, lat: Number(a.lat), lng: Number(a.lng), deliverable: active.has(a.pincode), complete: addressComplete(a) })) };
 });
 
 export const POST = route({ auth: true, body: addressSchema }, async ({ user, body }) => {

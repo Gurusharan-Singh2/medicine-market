@@ -59,7 +59,11 @@ export function AddressList({ addresses }: { addresses: EditableAddress[] }) {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2"><b>{a.label}</b>{a.isDefault && <Badge tone="green">Default</Badge>}</div>
                 <p className="mt-0.5 text-sm leading-relaxed text-ink-2">{[a.line1, a.line2, a.landmark && `Near ${a.landmark}`, a.city, a.pincode].filter(Boolean).join(", ")}</p>
-                <p className="text-xs text-ink-3">{a.recipientName} · {a.phone}</p>
+                {a.line1 && a.recipientName && a.phone ? (
+                  <p className="text-xs text-ink-3">{a.recipientName} · {a.phone}</p>
+                ) : (
+                  <button type="button" onClick={() => setEditing(a)} className="mt-1.5 rounded-full bg-warn-bg px-3 py-1.5 text-[13px] font-semibold text-warn">{a.line1 ? "Add name and mobile number" : "Add house number"}</button>
+                )}
               </div>
               <Menu a={a} onEdit={() => setEditing(a)} />
             </div>

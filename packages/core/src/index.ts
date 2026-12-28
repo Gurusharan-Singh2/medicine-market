@@ -20,6 +20,7 @@ export * from "./storage";
 export * from "./auth";
 export * from "./otp-providers";
 export * from "./pincodes";
+export * from "./addresses";
 export * from "./serviceability";
 export * from "./catalogue";
 export * from "./cart";
