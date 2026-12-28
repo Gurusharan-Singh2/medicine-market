@@ -18,7 +18,7 @@ import { DELIVERY_INSTRUCTIONS } from "@medical/validation";
 import { DonationCard, PausedNotice } from "@/components/client/cart-panel";
 
 interface Addr extends EditableAddress { name: string; text: string; deliverable: boolean }
-interface Rx { id: number; status: string; label: string }
+interface Rx { id: number; status: string; approvedFor: number[]; label: string }
 
 const METHODS = [
   { v: "upi", l: "UPI", icon: Smartphone },
@@ -104,7 +104,10 @@ export function CheckoutForm({ addresses, selectedId, prescriptions, location, c
   if (!lines.length) return <div className="py-10 text-center"><p className="mb-3">Your cart is empty.</p><LinkButton href="/medicines">Browse medicines</LinkButton></div>;
 
   const count = lines.reduce((n, l) => n + l.qty, 0);
-  const checking = !!q?.rxRequired && prescriptions.find((p) => p.id === rxId)?.status !== "approved";
+  // An approved prescription is good for the same medicines again. For others a pharmacist looks at it once more.
+  const rxItems = (q?.lines ?? []).filter((l) => l.rxRequired).map((l) => l.productId);
+  const covers = (p?: Rx) => !!p && rxItems.every((id) => p.approvedFor.includes(id));
+  const checking = !!q?.rxRequired && !covers(prescriptions.find((p) => p.id === rxId));
   const list = choosing || !address ? addresses : [address];
 
   return (
@@ -167,8 +170,7 @@ export function CheckoutForm({ addresses, selectedId, prescriptions, location, c
               {prescriptions.map((p) => (
                 <label key={p.id} className={cn("flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm", rxId === p.id ? "border-brand-500 bg-brand-50" : "border-line")}>
                   <input type="radio" name="rx" checked={rxId === p.id} onChange={() => setRxId(p.id)} className="accent-[var(--brand-500)]" />
-                  <span className="flex-1">{p.label}</span>
-                  <span className="text-xs text-ink-3">{RX_STATUS[p.status] ?? statusLabel(p.status)}</span>
+                  <span className="flex-1">{p.label}<span className="block text-xs text-ink-3">{p.status === "approved" && !covers(p) ? "Not yet checked for this medicine" : (RX_STATUS[p.status] ?? statusLabel(p.status))}</span></span>
                 </label>
               ))}
             </div>

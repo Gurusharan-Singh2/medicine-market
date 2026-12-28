@@ -425,7 +425,6 @@ export async function placeOrder(input: PlaceOrderInput) {
   if (prods.length !== new Set(input.items.map((i) => i.productId)).size) throw badRequest("Some products are no longer available");
   if (prods.some((p) => p.restricted || !p.active)) throw badRequest("Your cart contains products that cannot be ordered online");
   const rxRequired = prods.some((p) => p.rxRequired);
-  let rxStatus: string | null = null;
   if (rxRequired) {
     if (!input.prescriptionId) throw new AppError(422, "prescription_required", "Upload a valid prescription to order prescription medicines");
     const [rx] = await db
@@ -434,8 +433,8 @@ export async function placeOrder(input: PlaceOrderInput) {
       .where(and(eq(prescriptions.id, input.prescriptionId), eq(prescriptions.userId, input.userId)))
       .limit(1);
     if (!rx || rx.status === "rejected") throw new AppError(422, "prescription_invalid", "The selected prescription is not valid");
-    rxStatus = rx.status;
   }
+  const review = rxRequired && !(await rxCovers(input.prescriptionId!, prods.filter((p) => p.rxRequired).map((p) => p.id)));
   const q = await quote(point, input.items, { couponCode: input.couponCode, tip: input.tip, donate: input.donate, userId: input.userId });
   const donation = await donationAmount(input.donate);
   if (!q.serviceable || !q.totals) throw new AppError(422, "not_serviceable", q.reason ?? "Delivery is not available for this address");
@@ -496,7 +495,7 @@ export async function placeOrder(input: PlaceOrderInput) {
           vendorId: vendor.id,
           prescriptionId: input.prescriptionId ?? null,
           rxRequired,
-          status: online ? "pending_payment" : rxRequired && rxStatus !== "approved" ? "rx_review" : "awaiting_vendor",
+          status: online ? "pending_payment" : review ? "rx_review" : "awaiting_vendor",
           itemsTotal: totals.itemsTotal,
           mrpTotal: totals.mrpTotal,
           discount: totals.discount,
@@ -539,7 +538,7 @@ export async function placeOrder(input: PlaceOrderInput) {
           offeredAt: new Date(),
           expiresAt: new Date(),
         });
-        await tx.insert(orderStatusHistory).values({ orderId, status: online ? "pending_payment" : "awaiting_vendor", note: Number(totals.surgeFee) > 0 ? `Order placed (delivery fee includes ₹${totals.surgeFee} surge charge)` : "Order placed", actorId: input.userId });
+        await tx.insert(orderStatusHistory).values({ orderId, status: online ? "pending_payment" : review ? "rx_review" : "awaiting_vendor", note: Number(totals.surgeFee) > 0 ? `Order placed (delivery fee includes ₹${totals.surgeFee} surge charge)` : "Order placed", actorId: input.userId });
         return { orderId, code, online };
       });
       await notify(input.userId, "order_placed", { code: result.code }, `/account/orders/${result.code}`);
@@ -553,13 +552,37 @@ export async function placeOrder(input: PlaceOrderInput) {
   throw new AppError(409, "out_of_stock", "Items just went out of stock nearby. Please review your cart.");
 }
 
+/**
+ * The medicines each prescription was approved for: those of the orders a pharmacist has checked it for. An approval counts
+ * for 180 days. Orders that skipped the check don't add medicines.
+ */
+export async function rxApprovedFor(prescriptionIds: number[]): Promise<Map<number, Set<number>>> {
+  const out = new Map<number, Set<number>>();
+  if (!prescriptionIds.length) return out;
+  const checked = sql`EXISTS (SELECT 1 FROM ${orderStatusHistory} w JOIN ${orderStatusHistory} r ON r.order_id = w.order_id AND r.id > w.id WHERE w.order_id = ${orders.id} AND w.status = 'rx_review' AND r.status = 'awaiting_vendor')`;
+  const rows = await db
+    .selectDistinct({ rx: prescriptions.id, productId: orderItems.productId })
+    .from(prescriptions)
+    .innerJoin(orders, eq(orders.prescriptionId, prescriptions.id))
+    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .where(and(inArray(prescriptions.id, prescriptionIds), eq(prescriptions.status, "approved"), or(isNull(prescriptions.validTill), sql`${prescriptions.validTill} >= CURRENT_DATE`), eq(orderItems.rxRequired, true), checked));
+  for (const r of rows) out.set(r.rx, (out.get(r.rx) ?? new Set()).add(r.productId));
+  return out;
+}
+
+/** An approved prescription is good for the same medicines again; anything else has to be checked. */
+async function rxCovers(prescriptionId: number, productIds: number[]): Promise<boolean> {
+  const ok = (await rxApprovedFor([prescriptionId])).get(prescriptionId);
+  return productIds.every((id) => ok?.has(id));
+}
+
 /** Called once payment is confirmed (or immediately for COD). Routes to prescription review or the vendor. */
-export async function releaseToFulfilment(orderId: number) {
+export async function releaseToFulfilment(orderId: number, rxChecked = false) {
   const [o] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!o) return;
-  if (o.rxRequired && o.prescriptionId) {
-    const [rx] = await db.select({ status: prescriptions.status }).from(prescriptions).where(eq(prescriptions.id, o.prescriptionId)).limit(1);
-    if (rx?.status !== "approved") {
+  if (o.rxRequired && o.prescriptionId && !rxChecked) {
+    const meds = await db.select({ id: orderItems.productId }).from(orderItems).where(and(eq(orderItems.orderId, o.id), eq(orderItems.rxRequired, true)));
+    if (!(await rxCovers(o.prescriptionId, meds.map((m) => m.id)))) {
       if (o.status !== "rx_review") await setStatus(db, o.id, "rx_review", "Waiting for pharmacist to verify prescription");
       await broadcastOrder(o.id);
       await publish("admin", "rx_pending", { orderId: o.id });
@@ -610,25 +633,29 @@ export async function reviewPrescription(actor: Actor, prescriptionId: number, a
   if ((action === "rejected" || action === "needs_clarity") && !reason?.trim()) throw badRequest("Please give a reason");
   const [rx] = await db.select().from(prescriptions).where(eq(prescriptions.id, prescriptionId)).limit(1);
   if (!rx) throw notFound("Prescription not found");
+  let ownVendor: number | null = null;
   if (actor.role === "vendor") {
     // Vendors may only review prescriptions attached to orders assigned to them.
     const [v] = await db.select({ id: vendors.id }).from(vendors).where(eq(vendors.userId, actor.id)).limit(1);
     const [o] = v ? await db.select({ id: orders.id }).from(orders).where(and(eq(orders.prescriptionId, prescriptionId), eq(orders.vendorId, v.id))).limit(1) : [];
-    if (!o) throw forbidden();
+    if (!v || !o) throw forbidden();
+    ownVendor = v.id;
   }
+  const waiting = await db.select().from(orders).where(and(eq(orders.prescriptionId, prescriptionId), eq(orders.status, "rx_review"), ownVendor ? eq(orders.vendorId, ownVendor) : undefined));
+  // Approved before and now checked for another medicine: a "no" is about this order, the earlier approval stays.
+  const keep = rx.status === "approved" && action !== "approved" && waiting.length > 0;
   await db.transaction(async (tx) => {
-    await tx
+    if (!keep) await tx
       .update(prescriptions)
       .set({ status: action, reviewerId: actor.id, reviewReason: reason ?? null, reviewedAt: new Date(), validTill: action === "approved" ? sql`DATE_ADD(CURRENT_DATE, INTERVAL 180 DAY)` : null })
       .where(eq(prescriptions.id, prescriptionId));
     await tx.insert(prescriptionReviews).values({ prescriptionId, reviewerId: actor.id, action, reason: reason ?? null });
   });
   await audit(actor, `prescription.${action}`, "prescription", prescriptionId, { reason });
-  const waiting = await db.select().from(orders).where(and(eq(orders.prescriptionId, prescriptionId), eq(orders.status, "rx_review")));
   for (const o of waiting) {
     if (action === "approved") {
       await notify(o.userId, "prescription_approved", { code: o.code }, `/account/orders/${o.code}`);
-      await releaseToFulfilment(o.id);
+      await releaseToFulfilment(o.id, true);
     } else {
       await notify(o.userId, "prescription_rejected", { code: o.code, reason: reason ?? "" }, `/account/orders/${o.code}`);
       if (action === "rejected") await cancelOrder({ id: actor.id, role: actor.role }, o.id, `Prescription rejected: ${reason}`, true);

@@ -1,7 +1,7 @@
 import { getLocation, selectedAddressId } from "@/lib/location";
 import { requireUser } from "@/lib/session";
 import { addresses, db, prescriptions } from "@medical/database";
-import { addressTodo, getSetting, servedPins } from "@medical/core";
+import { addressTodo, getSetting, rxApprovedFor, servedPins } from "@medical/core";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { CheckoutForm } from "./checkout-form";
 
@@ -17,11 +17,12 @@ export default async function Checkout({ searchParams }: { searchParams: Promise
     servedPins(),
     getSetting("payments"),
   ]);
+  const approvedFor = await rxApprovedFor(rx.map((r) => r.id));
   const active = new Set(pins.map((p) => p.pincode));
   return (
     <CheckoutForm
       addresses={addr.map((a) => ({ ...a, name: a.recipientName, text: `${[a.line1, a.line2, a.city].filter(Boolean).join(", ")} ${a.pincode}`, lat: Number(a.lat), lng: Number(a.lng), deliverable: active.has(a.pincode), todo: addressTodo(a, pins) }))}
-      prescriptions={rx.map((r) => ({ id: r.id, status: r.status, label: `${r.patientName ?? "Prescription"}, ${new Date(r.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}` }))}
+      prescriptions={rx.map((r) => ({ id: r.id, status: r.status, approvedFor: [...(approvedFor.get(r.id) ?? [])], label: `${r.patientName ?? "Prescription"}, ${new Date(r.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}` }))}
       selectedId={await selectedAddressId(user.id)}
       sandbox={payCfg.mode === "dev"}
       location={loc}

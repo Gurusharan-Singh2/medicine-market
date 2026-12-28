@@ -17,7 +17,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
     db.select({
       vendorsPending: sql<number>`(SELECT COUNT(*) FROM ${vendors} WHERE kyc_status = 'pending')`,
       partnersPending: sql<number>`(SELECT COUNT(*) FROM ${deliveryPartners} WHERE kyc_status = 'pending')`,
-      rxPending: sql<number>`(SELECT COUNT(*) FROM ${prescriptions} WHERE status = 'pending')`,
+      rxPending: sql<number>`(SELECT COUNT(*) FROM ${prescriptions} p WHERE p.status = 'pending' OR (p.status = 'approved' AND EXISTS (SELECT 1 FROM ${orders} o WHERE o.prescription_id = p.id AND o.status = 'rx_review')))`,
       labsPending: sql<number>`(SELECT COUNT(*) FROM ${laboratories} WHERE kyc_status = 'pending')`,
       doctorsPending: sql<number>`(SELECT COUNT(*) FROM ${doctors} WHERE verification_status = 'pending')`,
       openTickets: sql<number>`(SELECT COUNT(*) FROM ${supportTickets} WHERE status IN ('open','in_progress'))`,
