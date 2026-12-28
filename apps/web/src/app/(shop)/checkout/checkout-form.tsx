@@ -5,7 +5,7 @@ import { Bill } from "@/components/client/bill";
 import { CartGifts } from "@/components/client/cart-gifts";
 import { PayButton } from "@/components/client/pay-button";
 import { useToast } from "@/components/client/toast";
-import { AddressDialog } from "@/components/shop/address-form";
+import { AddressDialog, type EditableAddress } from "@/components/shop/address-form";
 import { Card, LinkButton } from "@/components/ui";
 import { cn, inr, statusLabel, etaText } from "@/lib/utils";
 import { ProductThumb } from "@/components/shop/product-card";
@@ -17,7 +17,8 @@ import type { Quote } from "@medical/core";
 import { DELIVERY_INSTRUCTIONS } from "@medical/validation";
 import { DonationCard, PausedNotice } from "@/components/client/cart-panel";
 
-interface Addr { id: number; label: string; name: string; text: string; lat: number; lng: number; deliverable: boolean }
+/** `complete`: false for a searched place that still needs a house number, name or mobile number. */
+interface Addr extends EditableAddress { name: string; text: string; deliverable: boolean; complete: boolean }
 interface Rx { id: number; status: string; label: string }
 
 const METHODS = [
@@ -36,7 +37,7 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
   const router = useRouter();
   const toast = useToast();
   const { items, refresh } = useCart();
-  const [addressId, setAddressId] = useState<number | null>(addresses.find((a) => a.deliverable)?.id ?? null);
+  const [addressId, setAddressId] = useState<number | null>(addresses.find((a) => a.deliverable && a.complete)?.id ?? null);
   const [rxId, setRxId] = useState<number | null>(prescriptions.find((p) => p.status === "approved")?.id ?? prescriptions[0]?.id ?? null);
   const [q, setQ] = useState<Quote | null>(null);
   const [chosen, setMethod] = useState<(typeof METHODS)[number]["v"]>("upi");
@@ -48,6 +49,8 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
   const [showItems, setShowItems] = useState(false);
   const [rxMissing, setRxMissing] = useState(false);
   const [adding, setAdding] = useState(!addresses.some((a) => a.deliverable));
+  // With only a searched place in the list, the customer finishes that one.
+  const [finishing, setFinishing] = useState<Addr | null>(addresses.some((a) => a.deliverable && a.complete) ? null : (addresses.find((a) => a.deliverable) ?? null));
   const [busy, setBusy] = useState(false);
   const [instructions, setInstructions] = useState<(typeof DELIVERY_INSTRUCTIONS)[number][]>([]);
   const [note, setNote] = useState("");
@@ -65,7 +68,10 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
   }, [JSON.stringify(lines), addressId, tip, donate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function place() {
-    if (!addressId) return setAdding(true);
+    if (!addressId) {
+      const open = addresses.find((a) => a.deliverable && !a.complete);
+      return open ? setFinishing(open) : setAdding(true);
+    }
     if (q?.rxRequired && !rxId) {
       setRxMissing(true);
       return show(rxCard);
@@ -134,10 +140,11 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
           <div className="space-y-2">
             {list.map((a) => (
               <label key={a.id} className={cn("flex items-start gap-3 rounded-xl text-sm", list.length > 1 || choosing ? "border p-3" : "", !a.deliverable ? "cursor-not-allowed border-line bg-bg-2 opacity-70" : "cursor-pointer", a.deliverable && (addressId === a.id ? "border-brand-500" : "border-line"), (list.length > 1 || choosing) && addressId === a.id && "bg-brand-50")}>
-                {list.length > 1 || choosing ? <input type="radio" name="addr" disabled={!a.deliverable} checked={addressId === a.id} onChange={() => setAddressId(a.id)} onClick={() => setChoosing(false)} className="mt-1 accent-[var(--brand-500)]" /> : <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><MapPin className="size-5" aria-hidden /></span>}
+                {list.length > 1 || choosing ? <input type="radio" name="addr" disabled={!a.deliverable} checked={addressId === a.id} onChange={() => (a.complete ? setAddressId(a.id) : setFinishing(a))} onClick={() => a.complete && setChoosing(false)} className="mt-1 accent-[var(--brand-500)]" /> : <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><MapPin className="size-5" aria-hidden /></span>}
                 <span className="min-w-0">
-                  <b className="block">{a.label}, {a.name}</b><span className="text-ink-2">{a.text}</span>
+                  <b className="block">{[a.label, a.name].filter(Boolean).join(", ")}</b><span className="text-ink-2">{a.text}</span>
                   {!a.deliverable && <span className="mt-0.5 block text-xs font-semibold text-danger">We don&apos;t deliver to this PIN code yet</span>}
+                  {a.deliverable && !a.complete && <button type="button" onClick={() => setFinishing(a)} className="mt-1.5 block rounded-full bg-warn-bg px-3 py-1.5 text-[13px] font-semibold text-warn">{a.line1 ? "Add name and mobile number" : "Add house number"}</button>}
                 </span>
               </label>
             ))}
@@ -213,12 +220,15 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
         </div>
       </div>
       </div>
-      {adding && (
+      {(adding || finishing) && (
         <AddressDialog
+          key={finishing?.id ?? "new"}
+          address={finishing ?? undefined}
           initial={location ?? undefined}
-          onClose={() => setAdding(false)}
+          onClose={() => { setAdding(false); setFinishing(null); }}
           onSaved={(id) => {
             setAdding(false);
+            setFinishing(null);
             setChoosing(false);
             setAddressId(id);
             router.refresh();

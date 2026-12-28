@@ -2,6 +2,7 @@
 import { HOME_CITY } from "@/lib/home-city";
 import { api } from "@/components/client/fetcher";
 import { Map } from "@/components/client/map";
+import { PlaceResults, usePlaceSearch, type Place } from "@/components/client/place-search";
 import { useToast } from "@/components/client/toast";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/utils";
@@ -16,7 +17,6 @@ import type { z } from "zod";
 type Form = z.input<typeof addressSchema>;
 type Point = { lat: number; lng: number };
 interface FoundPlace { pincode?: string; city?: string; area?: string }
-interface SearchPlace extends Point { label: string; sub?: string; pincode?: string; deliverable?: boolean }
 
 export interface EditableAddress { id: number; label: string; recipientName: string; phone: string; line1: string; line2: string | null; landmark: string | null; city: string; pincode: string; lat: number; lng: number; isDefault: boolean }
 
@@ -43,27 +43,14 @@ function FloatField({ label, error, auto, className, ...input }: { label: string
   );
 }
 
-/** Search box on the map: moves the pin to the chosen place. */
-function PlaceSearch({ onChoose }: { onChoose: (p: SearchPlace) => void }) {
+/** The same place search as in the location window. The chosen place moves the pin and fills in the form. */
+function PlaceSearch({ onChoose, className }: { onChoose: (p: Place) => void; className?: string }) {
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<{ q: string; results: SearchPlace[] } | null>(null);
-  const term = q.trim();
-  useEffect(() => {
-    if (term.length < 2) return;
-    let current = true;
-    const t = setTimeout(() => {
-      void api<{ results: SearchPlace[] }>(`/api/v1/location/search?q=${encodeURIComponent(term)}`)
-        .then((r) => r.results)
-        .catch(() => [])
-        .then((results) => { if (current) setFound({ q: term, results }); });
-    }, 300);
-    return () => { current = false; clearTimeout(t); };
-  }, [term]);
-  const list = term.length >= 2 && found?.q === term ? found.results : null;
-  const choose = (p: SearchPlace) => { setQ(""); onChoose(p); };
+  const places = usePlaceSearch(q);
+  const choose = (p: Place) => { setQ(""); onChoose(p); };
   return (
-    <div className="relative">
-      <div className="flex h-12 items-center gap-2.5 rounded-[14px] bg-white px-4 shadow-[0_3px_14px_rgb(0_0_0/0.16)] focus-within:ring-2 focus-within:ring-brand-500">
+    <div className={className}>
+      <div className="flex h-11 items-center gap-2.5 rounded-[14px] bg-white px-4 shadow-[0_3px_14px_rgb(0_0_0/0.16)] focus-within:ring-2 focus-within:ring-brand-500 md:h-12">
         <Search className="size-[18px] shrink-0 text-ink-3" aria-hidden />
         <input
           value={q}
@@ -71,27 +58,15 @@ function PlaceSearch({ onChoose }: { onChoose: (p: SearchPlace) => void }) {
           onKeyDown={(e) => {
             if (e.key !== "Enter") return;
             e.preventDefault(); // not "save address"
-            if (list?.[0]) choose(list[0]);
+            if (places?.[0]) choose(places[0]);
           }}
-          placeholder="Search area, street or PIN"
-          aria-label="Search a place on the map"
-          className="min-w-0 flex-1 bg-transparent text-[15px] outline-none!"
+          placeholder="Search area or PIN code"
+          aria-label="Search area or PIN code"
+          className="min-w-0 flex-1 bg-transparent text-base outline-none! md:text-[15px]"
         />
-        {q && <button type="button" onClick={() => setQ("")} aria-label="Clear search"><X className="size-4 text-ink-3" /></button>}
+        {q && <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="-mr-2 grid size-8 place-items-center"><X className="size-4 text-ink-3" /></button>}
       </div>
-      {list && (
-        <ul className="absolute inset-x-0 top-full mt-2 max-h-72 overflow-y-auto rounded-[14px] bg-white p-1.5 shadow-[0_12px_32px_rgb(0_0_0/0.2)]">
-          {list.map((p) => (
-            <li key={`${p.lat},${p.lng},${p.label}`}>
-              <button type="button" onClick={() => choose(p)} className="flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left hover:bg-bg-2">
-                <MapPin className="mt-0.5 size-4 shrink-0 text-brand-600" aria-hidden />
-                <span className="min-w-0"><span className="block truncate text-sm font-semibold">{p.label}</span>{p.sub && <span className="block truncate text-xs text-ink-3">{p.sub}</span>}</span>
-              </button>
-            </li>
-          ))}
-          {!list.length && <li className="px-3 py-4 text-center text-sm text-ink-3">No such place found</li>}
-        </ul>
-      )}
+      {places && <PlaceResults places={places} onChoose={choose} className="absolute right-0 top-full mt-2 max-h-80 w-[calc(100vw-28px)] overflow-y-auto rounded-[14px] bg-white shadow-[0_12px_32px_rgb(0_0_0/0.2)] md:w-full" itemClassName="px-3.5 py-3" />}
     </div>
   );
 }
@@ -121,20 +96,22 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
   const [locating, setLocating] = useState(false);
 
   /** The pin was placed (tap, drag, search or GPS): fill in the PIN code, city and area of that place. */
-  async function pick(p: Point, knownPin?: string) {
+  async function pick(p: Point, chosen?: { pincode?: string; area: string }) {
     setValue("lat", p.lat);
     setValue("lng", p.lng);
     const mine = ++lastPick.current;
     setLookup("busy");
     const place = await api<FoundPlace>("/api/v1/location/reverse", { body: { lat: p.lat, lng: p.lng } }).catch((): FoundPlace => ({}));
     if (mine !== lastPick.current) return; // the pin was moved again meanwhile
-    const pin = knownPin ?? place.pincode;
+    const pin = chosen?.pincode ?? place.pincode;
     const next: FoundPlace = {};
     // An area typed by the customer stays; one that came from the map follows the pin.
+    // A place chosen in the search replaces it.
     const area = getValues("line2") ?? "";
-    if (place.area && (!area.trim() || area === filled.current.area)) {
-      setValue("line2", place.area);
-      next.area = place.area;
+    const found = chosen?.area || place.area;
+    if (found && (chosen || !area.trim() || area === filled.current.area)) {
+      setValue("line2", found);
+      next.area = found;
     }
     if (place.city) {
       setValue("city", place.city, { shouldValidate: true });
@@ -151,10 +128,11 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
     setLookup(pin ? "done" : "none");
   }
 
-  function chooseFound(p: SearchPlace) {
+  function chooseFound(p: Place) {
     // A PIN code outside our areas has no position: show it in the form, with the reason why it can't be saved.
     if (!p.lat && !p.lng) return setValue("pincode", p.pincode ?? "", { shouldValidate: true });
-    void pick({ lat: p.lat, lng: p.lng }, p.pincode);
+    // Our own areas are "Area, City"; the city has its own box.
+    void pick({ lat: p.lat, lng: p.lng }, { pincode: p.pincode, area: p.sub?.startsWith("PIN ") ? p.label.split(",")[0]! : p.label });
   }
 
   function gps() {
@@ -167,10 +145,10 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
     );
   }
 
-  // A new address starts at the location the customer has chosen in the shop, with their own name and number.
+  // A new address starts at the location the customer has chosen in the shop. Name and number, when still missing, are their own.
   useEffect(() => {
-    if (address) return;
-    if (initial) void pick(initial);
+    if (address?.recipientName && address.phone) return;
+    if (initial && !address) void pick(initial);
     void api<{ user: { name?: string | null; phone?: string | null } | null }>("/api/v1/auth/me")
       .then(({ user }) => {
         if (user?.name && !getValues("recipientName")) setValue("recipientName", user.name);
@@ -232,7 +210,8 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
     lookup === "busy" ? "Finding the address of this place…"
     : lookup === "none" ? "We couldn't find the PIN code of this place. Please type it."
     : lookup === "done" ? "Green boxes are from the map, please check"
-    : "Place the pin, we fill in PIN code and city";
+    : address && !address.line1 ? "Add your house number to finish this address"
+    : "Search or place the pin, we fill in PIN code and city";
   const gpsButton = (
     <button type="button" onClick={gps} disabled={locating} className="flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 text-[13.5px] font-semibold text-brand-700 shadow-[0_3px_12px_rgb(0_0_0/0.18)] active:scale-95">
       {locating ? <Loader2 className="size-[17px] animate-spin" aria-hidden /> : <Crosshair className="size-[17px]" aria-hidden />} Use my location
@@ -246,9 +225,9 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
         <div className="relative isolate h-[250px] shrink-0 md:h-auto md:w-[420px]">
           <Map className="h-full rounded-none! border-0! max-md:[&_.leaflet-bottom]:mb-6 max-md:[&_.leaflet-control-zoom]:hidden md:[&_.leaflet-control-zoom]:mb-4!" zoomPosition="bottomleft" points={points} onPick={(p) => void pick(p)} />
           <button type="button" onClick={onBack ?? onClose} aria-label="Back" className="absolute left-3.5 top-3.5 z-[2] grid size-11 place-items-center rounded-full bg-white shadow-[0_3px_14px_rgb(0_0_0/0.18)] md:hidden"><ArrowLeft className="size-5" /></button>
-          <div className="absolute right-3.5 top-4 z-[2] md:bottom-5 md:left-1/2 md:right-auto md:top-auto md:-translate-x-1/2">{gpsButton}</div>
-          <div className="absolute inset-x-4 top-4 z-[3] max-md:hidden"><PlaceSearch onChoose={chooseFound} /></div>
+          <div className="absolute bottom-[52px] right-3.5 z-[2] md:bottom-5 md:left-1/2 md:right-auto md:-translate-x-1/2">{gpsButton}</div>
         </div>
+        <PlaceSearch onChoose={chooseFound} className="absolute left-[68px] right-3.5 top-3.5 z-[4] md:left-4 md:right-auto md:top-4 md:w-[388px]" />
 
         <div className="relative z-[1] flex min-w-0 flex-col rounded-t-[26px] bg-white max-md:-mt-6 max-md:min-h-[calc(100dvh-226px)] md:flex-1 md:overflow-y-auto md:rounded-none">
           <div className="flex-1 space-y-2.5 px-4 pb-4 pt-5 md:px-[26px] md:pt-6">

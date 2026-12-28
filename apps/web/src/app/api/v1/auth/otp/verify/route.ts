@@ -1,4 +1,5 @@
 import { route, sessionCookieOptions } from "@/lib/api";
+import { keepLocationAfterLogin } from "@/lib/location";
 import { portalOfRole, PORTALS } from "@/lib/portals";
 import { createSession, mergeGuestCart, PORTAL_HOME, verifyOtp } from "@medical/core";
 import { otpVerifySchema } from "@medical/validation";
@@ -11,6 +12,7 @@ export const POST = route({ body: otpVerifySchema }, async ({ body, ip, req }) =
   const jar = await cookies();
   await mergeGuestCart(user.id, jar.get("mh_cart")?.value ?? null); // guest → user cart sync
   jar.delete("mh_cart");
+  await keepLocationAfterLogin(user);
   jar.set(PORTALS[portalOfRole(user.role)].cookie, token, sessionCookieOptions(expiresAt));
   return { user: { id: user.id, role: user.role, name: user.name }, redirect: PORTAL_HOME[user.role], token: native ? token : undefined };
 });

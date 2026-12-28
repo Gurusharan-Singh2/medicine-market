@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sessionCookieOptions } from "@/lib/api";
 import { portalOfRole, PORTALS } from "@/lib/portals";
+import { keepLocationAfterLogin } from "@/lib/location";
 import { createSession, googleLogin, logger, mergeGuestCart, PORTAL_HOME } from "@medical/core";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
@@ -84,6 +85,7 @@ export async function GET(req: Request) {
     const user = await googleLogin(profile.email, profile.name ?? null, ip);
     const { token, expiresAt } = await createSession(user, req.headers.get("user-agent"), ip);
     await mergeGuestCart(user.id, jar.get("mh_cart")?.value ?? null);
+    await keepLocationAfterLogin(user);
 
     const target = savedNext !== "/" ? savedNext : PORTAL_HOME[user.role];
     const res = NextResponse.redirect(`${origin}${target}`);

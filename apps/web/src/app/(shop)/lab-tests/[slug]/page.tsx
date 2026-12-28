@@ -2,7 +2,7 @@ import { Card, DemoNotice } from "@/components/ui";
 import { currentUser } from "@/lib/api";
 import { getLocation } from "@/lib/location";
 import { inr, SITE_URL } from "@/lib/utils";
-import { labsForTest } from "@medical/core";
+import { addressComplete, labsForTest } from "@medical/core";
 import { addresses, db, labTests } from "@medical/database";
 import { desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
@@ -50,7 +50,7 @@ export default async function LabTest({ params }: { params: Promise<{ slug: stri
         </Card>
         {t.isDemo && <DemoNotice>Demo test listing with fictional laboratories.</DemoNotice>}
       </div>
-      <LabBooking test={{ id: t.id, name: t.name }} labs={labs} loggedIn={!!user} addresses={addr.map((a) => ({ id: a.id, text: `${a.label}: ${a.line1}, ${a.city}` }))} />
+      <LabBooking test={{ id: t.id, name: t.name }} labs={labs} loggedIn={!!user} addresses={addr.filter(addressComplete).map((a) => ({ id: a.id, text: `${a.label}: ${a.line1}, ${a.city}` }))} />
     </div>
   );
 }

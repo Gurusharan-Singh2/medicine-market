@@ -4,13 +4,14 @@ import { memoize } from "./redis";
  * 0. The location must be in an active serviceable PIN code (service_pincodes).
  * 1. Resolve the city/zone for a point.
  * 2. Effective radius = min(global max, city max, zone max, vendor radius).
+ *    A pharmacy that reaches the centre of a PIN code we serve delivers in all of that PIN code, up to PIN_REACH_KM away.
  * 3. Straight-line distance (ST_Distance_Sphere) shortlists vendors; road distance decides final eligibility.
  */
 import { cities, db, servicePincodes, vendorLicences, vendors, zones, SHOP_SECTION } from "@medical/database";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { boundingBox, deliveryTime, haversineKm, pointInPolygon, roadProvider, type LatLng } from "./geo";
 import { getSetting } from "./settings";
-import { pincodeReason, resolvePincode } from "./pincodes";
+import { pincodeInfo, pincodeReason, resolvePincode } from "./pincodes";
 
 export interface Serviceability {
   serviceable: boolean;
@@ -82,9 +83,17 @@ export function isOpenNow(v: { openTime: string; closeTime: string; open24x7: bo
   return v.openTime <= v.closeTime ? hm >= v.openTime && hm < v.closeTime : hm >= v.openTime || hm < v.closeTime;
 }
 
-/** Approved, retail-licensed, accepting vendors whose own radius and the area radius cover the point. */
-async function nearbyRetailVendorsUncached(p: LatLng, maxRadiusKm: number): Promise<NearbyVendor[]> {
-  const bb = boundingBox(p, maxRadiusKm);
+/** Village PIN codes are wider than the usual radius: how far (straight line) a pharmacy goes inside a PIN code whose centre it covers. */
+export const PIN_REACH_KM = 12;
+
+/**
+ * Approved, retail-licensed, accepting vendors whose own radius and the area radius cover the point, or the centre of
+ * its PIN code when we serve that one (then up to PIN_REACH_KM from the point). Nearest first.
+ */
+async function nearbyRetailVendorsUncached(p: LatLng & { pincode?: string | null }, maxRadiusKm: number): Promise<NearbyVendor[]> {
+  const pin = p.pincode ? await pincodeInfo(p.pincode) : null;
+  const centre = pin?.active ? pin : null;
+  const bb = boundingBox(p, centre ? Math.max(maxRadiusKm, PIN_REACH_KM) : maxRadiusKm);
   const dist = sql<number>`ST_Distance_Sphere(POINT(${vendors.lng}, ${vendors.lat}), POINT(${p.lng}, ${p.lat})) / 1000`;
   const rows = await db
     .select({
@@ -116,7 +125,10 @@ async function nearbyRetailVendorsUncached(p: LatLng, maxRadiusKm: number): Prom
     .orderBy(dist);
   return rows
     .map((r) => ({ ...r, lat: Number(r.lat), lng: Number(r.lng), straightKm: Number(r.straightKm), radiusKm: Number(r.radiusKm), rating: Number(r.rating), acceptanceRate: Number(r.acceptanceRate) }))
-    .filter((r) => r.straightKm <= Math.min(maxRadiusKm, r.radiusKm));
+    .filter((r) => {
+      const reach = Math.min(maxRadiusKm, r.radiusKm);
+      return r.straightKm <= reach || (!!centre && r.straightKm <= PIN_REACH_KM && haversineKm(r, centre) <= reach);
+    });
 }
 
 async function checkServiceabilityUncached(p: LatLng & { pincode?: string | null }): Promise<Serviceability> {
@@ -130,7 +142,7 @@ async function checkServiceabilityUncached(p: LatLng & { pincode?: string | null
   if (!vs.length) return { ...base, serviceable: false, reason: "No partner pharmacy is open within delivery range right now.", vendorCount: 0 };
   const nearest = vs[0]!;
   const route = await roadProvider().route({ lat: nearest.lat, lng: nearest.lng }, p);
-  if (route.km > area.maxRadiusKm * 1.5) return { ...base, serviceable: false, reason: "Address is outside the delivery area.", vendorCount: 0 };
+  if (route.km > Math.max(area.maxRadiusKm, nearest.straightKm) * 1.5) return { ...base, serviceable: false, reason: "Address is outside the delivery area.", vendorCount: 0 };
   const eta = deliveryTime(p, pc.info, nearest.avgPrepMins, route.minutes, Math.min(area.maxRadiusKm, nearest.radiusKm));
   return { ...base, serviceable: true, nearestVendorKm: Math.round(nearest.straightKm * 10) / 10, ...eta, vendorCount: vs.length };
 }
