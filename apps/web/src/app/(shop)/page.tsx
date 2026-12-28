@@ -15,7 +15,7 @@ export default async function Home() {
   const key = listKey(vendorIds);
 
   return (
-    <div className="space-y-8">
+    <div data-home className="space-y-7">
       {theme && <ThemeSection theme={theme} vendorIds={vendorIds} />}
       {!loc && (
         <Card className="flex items-center justify-between gap-3 border-brand-200 bg-brand-50 p-3 text-sm">

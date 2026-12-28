@@ -15,81 +15,68 @@ export interface OfferSlide {
   code?: string;
 }
 
-/** Card background, picture panel, and the dark shade used for the title and button. */
-const TONES: Record<string, { card: string; panel: string; text: string; button: string }> = {
-  green: { card: "bg-[#eef8f2]", panel: "bg-[#c9e8d6]", text: "text-[#0d4a2b]", button: "bg-[#0d4a2b]" },
-  teal: { card: "bg-[#eaf6f6]", panel: "bg-[#bfe3e3]", text: "text-[#0a4a4c]", button: "bg-[#0a4a4c]" },
-  blue: { card: "bg-[#ecf3fc]", panel: "bg-[#c8dcf6]", text: "text-[#173f73]", button: "bg-[#173f73]" },
-  pink: { card: "bg-[#fdeff4]", panel: "bg-[#f8cfdd]", text: "text-[#7c1f45]", button: "bg-[#7c1f45]" },
-  amber: { card: "bg-[#fff8e8]", panel: "bg-[#ffe3a0]", text: "text-[#5f3a05]", button: "bg-[#5f3a05]" },
+/** Uploaded picture with a title: banner colour, words, button, and the colour that fades into the picture. */
+const TONES: Record<string, { card: string; text: string; button: string; fade: string }> = {
+  green: { card: "bg-[#0f7a43]", text: "text-white", button: "bg-white text-[#0b4f2c]", fade: "from-[#0f7a43]" },
+  teal: { card: "bg-[#0b6b74]", text: "text-white", button: "bg-white text-[#07474d]", fade: "from-[#0b6b74]" },
+  blue: { card: "bg-[#1f4f9a]", text: "text-white", button: "bg-white text-[#173c76]", fade: "from-[#1f4f9a]" },
+  pink: { card: "bg-[#a02f5f]", text: "text-white", button: "bg-white text-[#7a1f45]", fade: "from-[#a02f5f]" },
+  amber: { card: "bg-[#ffd53d]", text: "text-[#2b2100]", button: "bg-[#2b2100] text-white", fade: "from-[#ffd53d]" },
 };
 
-function Banner({ b, eager }: { b: OfferSlide; eager: boolean }) {
-  const tone = TONES[b.tone] ?? TONES.green!;
-  const offer = !!b.code;
-  const blankText = !b.title?.trim() || /^[.\-—_\s]+$/.test(b.title);
-  const fullBleed = !!b.customImage && blankText;
+/** Built-in photos: products on a stand. The card has the colour of the photo's left edge, so it runs on under the words. */
+const PHOTO_CARD: Record<string, string> = {
+  bestsellers: "bg-[#085c34]", "lab-tests": "bg-[#08544e]", "upload-rx": "bg-[#2c287c]", "sexual-wellness": "bg-[#70143a]", doctors: "bg-[#103882]", "vitamins-supplements": "bg-[#ac4204]", "monitoring-devices": "bg-[#064a68]",
+  medicines: "bg-[#9c0e1e]", ayurveda: "bg-[#38520e]", "bone-joint-muscle-care": "bg-[#143e88]", "cardiac-care": "bg-[#8e1026]", "food-nutrition": "bg-[#7a4208]", homeopathy: "bg-[#42287a]", "skin-care": "bg-[#92284e]",
+};
 
-  if (fullBleed) {
+const FRAME = "group relative block h-[212px] w-full shrink-0 snap-start overflow-hidden rounded-[22px] sm:h-56 md:h-60 md:rounded-[26px] xl:h-[260px]";
+
+function Banner({ b, eager, first }: { b: OfferSlide; eager: boolean; first: boolean }) {
+  const card = b.customImage ? undefined : PHOTO_CARD[/\/([\w-]+)\.webp$/.exec(b.image)?.[1] ?? ""];
+  const own = TONES[b.tone] ?? TONES.green!;
+  const tone = b.customImage ? own : card ? { card, text: "text-white", button: "bg-[#ffd53d] text-[#2b2100]", fade: "" } : { card: "bg-[#d3e8dc]", text: "text-[#0b3f26]", button: "bg-[#0f6b3c] text-white", fade: "" };
+  const loading = eager ? "eager" : "lazy";
+  // A picture uploaded without a title is a finished banner: it is shown whole, on a soft copy of itself.
+  if (b.customImage && (!b.title?.trim() || /^[.\-—_\s]+$/.test(b.title))) {
     return (
-      <Link
-        href={b.href}
-        aria-label={b.subtitle?.trim() || b.cta?.trim() || "Offer"}
-        className={cn(
-          "group relative block h-48 w-[92%] shrink-0 snap-start overflow-hidden rounded-2xl border border-black/5 transition-transform duration-150 active:scale-[0.985] md:h-52 md:w-[calc(50%-6px)] xl:h-56",
-          tone.card,
-        )}
-      >
+      <Link href={b.href} aria-label={b.subtitle?.trim() || b.cta?.trim() || "Offer"} className={cn(FRAME, tone.card)}>
         {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded full banner image */}
-        <img
-          src={b.image}
-          alt={b.subtitle?.trim() || "Offer banner"}
-          loading={eager ? "eager" : "lazy"}
-          decoding="async"
-          className="size-full object-contain object-center transition-transform duration-300 group-hover:scale-[1.02]"
-        />
+        <img src={b.image} alt="" loading={loading} decoding="async" className="absolute inset-0 size-full scale-110 object-cover opacity-70 blur-xl" />
+        {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded full banner image */}
+        <img src={b.image} alt={b.subtitle?.trim() || "Offer banner"} loading={loading} decoding="async" className="relative size-full object-contain" />
       </Link>
     );
   }
-
   return (
-    <Link
-      href={b.href}
-      className={cn(
-        "group relative flex h-48 w-[92%] shrink-0 snap-start overflow-hidden rounded-2xl border transition-transform duration-150 active:scale-[0.985] md:h-52 md:w-[calc(50%-6px)] xl:h-56",
-        "border-black/5",
-        tone.card,
-        tone.text,
-      )}
-    >
+    <Link href={b.href} className={cn(FRAME, tone.card, tone.text)}>
       {b.customImage ? (
-        <>
+        <span className="absolute inset-y-0 right-0 w-3/5" aria-hidden>
           {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded banner image */}
-          <img src={b.image} alt="" loading={eager ? "eager" : "lazy"} decoding="async" className="absolute inset-0 size-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]" />
-          <span className="absolute inset-0 bg-gradient-to-r from-white/90 via-white/55 to-transparent" aria-hidden />
-        </>
+          <img src={b.image} alt="" loading={loading} decoding="async" className="size-full object-cover" />
+          <span className={cn("absolute inset-0 bg-gradient-to-r to-transparent to-60%", tone.fade)} />
+        </span>
       ) : (
-        <>
-          <span className={cn("absolute inset-y-0 right-0 w-[46%] rounded-tl-[45%_100%]", tone.panel)} aria-hidden />
-          {/* eslint-disable-next-line @next/next/no-img-element -- static SVG */}
-          <img src={b.image} alt="" width={320} height={220} loading={eager ? "eager" : "lazy"} decoding="async" className="absolute bottom-1 right-1 h-auto max-h-[94%] w-[46%] object-contain object-bottom transition-transform duration-300 group-hover:scale-[1.03] md:right-2" />
-        </>
+        <picture>
+          <source media="(max-width: 639px)" srcSet={b.image.replace(/\.webp$/, "-phone.webp")} />
+          {card && <source media="(max-width: 1279px)" srcSet={b.image.replace(/\.webp$/, "-tablet.webp")} />}
+          {/* eslint-disable-next-line @next/next/no-img-element -- built-in photo, already sized for phones and wide screens */}
+          <img src={b.image} alt="" loading={loading} fetchPriority={first ? "high" : undefined} decoding="async" className={cn("absolute inset-0 size-full object-cover object-right transition-transform duration-500 group-hover:scale-[1.02]", card && "min-[1440px]:object-contain")} />
+        </picture>
       )}
-      <div className="relative flex w-[56%] flex-col items-start justify-between p-4 md:p-6">
-        <div>
-          <h2 className="text-lg font-extrabold leading-tight tracking-tight md:text-xl xl:text-2xl">
-            {offer ? <span className="box-decoration-clone bg-[#ffe04d] px-1">{b.title}</span> : b.title}
-          </h2>
-          {b.subtitle && <p className={"mt-1.5 line-clamp-2 text-[13px] leading-snug opacity-85 md:text-sm"}>{b.subtitle}</p>}
-          {b.code && <span className="mt-2 inline-block rounded-md border border-dashed border-current bg-white/70 px-2 py-0.5 text-xs font-bold tracking-wide md:text-sm">{b.code}</span>}
+      <div className="relative flex h-full max-w-[82%] flex-col items-start p-5 sm:max-w-[60%] md:max-w-[52%] md:justify-center md:p-10">
+        <h2 className="line-clamp-2 shrink-0 text-balance pb-1 text-[22px] max-[380px]:text-[19px] font-extrabold leading-[1.1] tracking-tight md:text-[28px] lg:text-[34px] xl:text-[42px]">{b.title}</h2>
+        {b.subtitle && <p className="mt-0.5 line-clamp-2 shrink-0 text-sm leading-snug max-sm:max-w-[72%] md:mt-1 md:text-base xl:text-lg">{b.subtitle}</p>}
+        <div className="mt-auto flex gap-2 max-sm:flex-col sm:items-center md:mt-5 md:gap-3">
+          <span className={cn("w-fit rounded-xl px-4 py-2.5 text-sm font-bold md:px-6 md:py-3 md:text-base", tone.button)}>{b.cta ?? "Shop now"}</span>
+          {b.code && <span className="w-fit rounded-xl border-2 border-dashed border-current px-3 py-1.5 text-[13px] font-bold tracking-wide max-sm:order-first md:py-2.5 md:text-base">{b.code}</span>}
         </div>
-        <span className={cn("rounded-full px-4 py-2 text-[13px] font-semibold text-white md:px-5 md:py-2.5 md:text-sm", tone.button)}>{b.cta ?? "Shop now"}</span>
       </div>
     </Link>
   );
 }
 
-/** Auto-playing offer banners: 1 per view on phones, 2 from tablets up. Pauses on hover/touch and resumes 5s later. */
+/** Auto-playing offer banners, one at a time. Pauses on hover/touch and resumes 5s later. */
 export function OfferSlider({ slides }: { slides: OfferSlide[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(0);
@@ -149,10 +136,10 @@ export function OfferSlider({ slides }: { slides: OfferSlide[] }) {
   return (
     <section aria-label="Top offers" className="relative" onPointerEnter={(e) => e.pointerType === "mouse" && pause()} onPointerLeave={(e) => e.pointerType === "mouse" && resumeSoon()} onTouchStart={pause} onTouchEnd={resumeSoon} onTouchCancel={resumeSoon}>
       <div ref={ref} onScroll={measure} className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto scroll-smooth px-4 md:mx-0 md:scroll-px-0 md:px-0">
-        {slides.map((b, i) => <Banner key={b.key} b={b} eager={i < 2} />)}
+        {slides.map((b, i) => <Banner key={b.key} b={b} eager={i < 2} first={i === 0} />)}
       </div>
       {pages > 1 && (
-        <div className="mt-1 flex justify-center">
+        <div className="mt-1.5 flex justify-center">
           {Array.from({ length: pages }, (_, n) => (
             <button key={n} onClick={() => goTo(n)} className="grid h-7 min-w-6 place-items-center px-1" aria-label={`Offers page ${n + 1}`} aria-current={n === page}>
               <span className={cn("h-1.5 rounded-full transition-all", n === page ? "w-6 bg-brand-600" : "w-1.5 bg-[#c3ccc7]")} />

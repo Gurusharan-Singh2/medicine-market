@@ -11,7 +11,7 @@ import { currentUser } from "@/lib/api";
 import { deliveryEta, getLocation, servingVendorIds } from "@/lib/location";
 import { getImages } from "@/lib/storefront";
 import { inr } from "@/lib/utils";
-import { bannerImage, cached, categoryTree, getSetting, homeSections, imageFor, listLabTests, listPosts, listProducts, searchDoctors, topSellingIds, type HomeSection, type HomeSectionType } from "@medical/core";
+import { bannerImage, bannerPhoto, cached, categoryTree, getSetting, homeSections, imageFor, listLabTests, listPosts, listProducts, searchDoctors, topSellingIds, type HomeSection, type HomeSectionType } from "@medical/core";
 import { banners, coupons, db, orderItems, orders } from "@medical/database";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -52,16 +52,21 @@ async function slides(offers: Coupon[]): Promise<OfferSlide[]> {
   ]);
   return [
     ...rows.map((b) => ({ key: `b${b.id}`, title: b.title, subtitle: b.subtitle, cta: b.cta, href: b.href, tone: b.tone, image: bannerImage(images, b), customImage: !!images[`banner:${b.id}`] })),
-    ...offers.map((c, i) => ({
-      key: `c${c.id}`,
-      title: c.type === "percent" ? `${Number(c.value)}% off` : `Flat ${inr(c.value)} off`,
-      subtitle: `${c.description}${Number(c.minOrder) > 0 ? ` · Min order ${inr(c.minOrder)}` : ""}`,
-      cta: "Use code",
-      code: c.code,
-      href: "/medicines",
-      tone: ["amber", "blue", "teal"][i % 3]!,
-      image: imageFor(images, `offer:${c.type}`) ?? "/banners/offer-flat.svg",
-    })),
+    ...offers.map((c, i) => {
+      const tone = ["amber", "blue", "teal", "pink"][i % 4]!;
+      const own = images[`offer:${c.type}`];
+      return {
+        key: `c${c.id}`,
+        title: c.type === "percent" ? `${Number(c.value)}% off` : `Flat ${inr(c.value)} off`,
+        subtitle: `${c.description}${Number(c.minOrder) > 0 && !c.description.includes(String(Number(c.minOrder))) ? ` · Min order ${inr(c.minOrder)}` : ""}`,
+        cta: "Use code",
+        code: c.code,
+        href: "/medicines",
+        tone,
+        image: own || bannerPhoto("/", tone),
+        customImage: !!own,
+      };
+    }),
   ];
 }
 

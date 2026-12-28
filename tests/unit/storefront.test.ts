@@ -54,7 +54,7 @@ describe("storefront validation", () => {
     expect(storefrontSchema.safeParse({ mode: "missing", themes: DEFAULT_THEMES }).success).toBe(false);
   });
   it("prefers an uploaded picture over the built-in one", () => {
-    expect(imageFor({}, "category:heart-care")).toBe("/real/categories/cardiac-care.webp");
+    expect(imageFor({}, "category:heart-care")).toBe("/categories/heart-care.svg");
     expect(imageFor({ "category:heart-care": "/api/v1/media/media/2026/12/a.webp" }, "category:heart-care")).toContain("/media/");
     expect(imageFor({}, "category:unknown")).toBeNull();
   });

@@ -118,13 +118,16 @@ export const DEFAULT_THEMES: StoreTheme[] = [
 const section = (id: string, type: HomeSectionType, title = "", sub = "", extra: Partial<HomeSection> = {}): HomeSection => ({ id, type, title, sub, category: "", limit: 12, enabled: true, ...extra });
 const products = (category: string, title: string, sub = "") => section(`products-${category}`, "products", title, sub, { category });
 
+/** Categories on the home page; "Show all" makes it 20, two full rows on a wide screen. Home pages saved before had 11. */
+const CATEGORIES = 19;
+
 const FEED = section("feed", "feed", "More for you", "Popular medicines and health products");
 
 export const DEFAULT_HOME: HomeSettings = {
   sections: [
     section("slider", "slider"),
     section("services", "services"),
-    section("categories", "categories", "Shop by category", "", { limit: 11 }),
+    section("categories", "categories", "Shop by category", "", { limit: CATEGORIES }),
     section("top-selling", "topSelling", "Top selling", "Most ordered in the last 30 days"),
     products("sexual-wellness", "Sexual wellness", "Condoms, lubricants, tests & intimate care"),
     section("deals", "deals", "Top offers", "Biggest discounts near you"),
@@ -145,16 +148,17 @@ export const DEFAULT_HOME: HomeSettings = {
     FEED,
   ],
   services: [
-    { label: "Medicines", sub: "From pharmacies near you", href: "/medicines", image: "/real/services/medicines.webp", tone: "green", enabled: true },
-    { label: "Lab tests", sub: "Home sample collection", href: "/lab-tests", image: "/real/services/lab-tests.webp", tone: "teal", enabled: true },
-    { label: "Doctors", sub: "Book a clinic visit", href: "/doctors", image: "/real/services/doctors.webp", tone: "blue", enabled: true },
-    { label: "Upload Rx", sub: "Verified by a pharmacist", href: "/prescriptions/upload", image: "/real/services/upload-rx.webp", tone: "amber", enabled: true },
+    { label: "Medicines", sub: "From pharmacies near you", href: "/medicines", image: "/health/services/medicines.svg", tone: "green", enabled: true },
+    { label: "Lab tests", sub: "Home sample collection", href: "/lab-tests", image: "/health/labs/blood.svg", tone: "teal", enabled: true },
+    { label: "Doctors", sub: "Book a clinic visit", href: "/doctors", image: "/health/doctors/general-physician.svg", tone: "blue", enabled: true },
+    { label: "Upload Rx", sub: "Verified by a pharmacist", href: "/prescriptions/upload", image: "/health/services/upload-rx.svg", tone: "amber", enabled: true },
   ],
 };
 
 /** All sections in order. The product feed never ends, so it is always last; home pages saved before it existed get it too. */
 export function homeSections(home: HomeSettings): HomeSection[] {
-  return [...home.sections.filter((s) => s.type !== "feed"), home.sections.find((s) => s.type === "feed") ?? FEED];
+  const shown = home.sections.filter((s) => s.type !== "feed").map((s) => (s.type === "categories" && s.limit === 11 ? { ...s, limit: CATEGORIES } : s));
+  return [...shown, home.sections.find((s) => s.type === "feed") ?? FEED];
 }
 
 /* ------------------------------------------------------------------- themes */
@@ -181,7 +185,7 @@ const files = (kind: string, dir: string, names: string[]) => names.map((n) => [
 export const DEFAULT_IMAGES: Record<string, string> = Object.fromEntries([
   ...files("category", "/categories", [
     "pain-fever", "cold-cough", "diabetes-care", "heart-care", "antibiotics", "stomach-digestion", "vitamins-supplements", "personal-care", "skin-care", "baby-mother-care", "ayurveda", "healthcare-devices", "first-aid",
-    "eye-ear-care", "oral-care", "allergy", "thyroid-care", "womens-health", "elderly-care", "fitness-nutrition", "sexual-wellness", "condoms", "lubricants-gels", "pregnancy-ovulation-tests", "intimate-hygiene",
+    "eye-ear-care", "oral-care", "allergy", "thyroid-care", "womens-health", "elderly-care", "fitness-nutrition", "sexual-wellness", "condoms", "lubricants-gels", "pregnancy-ovulation-tests", "intimate-hygiene", "homeopathy", "bone-joint-muscle-care",
   ]),
   ...files("lab", "/health/labs", ["blood", "thyroid", "liver", "kidney", "urine", "infection", "hormones", "bone", "stool"]),
   ...files("specialty", "/health/doctors", ["general-physician", "gynaecologist", "orthopaedist", "ent-specialist", "dentist", "ophthalmologist", "psychiatrist", "gastroenterologist"]),
@@ -197,19 +201,12 @@ export const DEFAULT_IMAGES: Record<string, string> = Object.fromEntries([
   ["specialty:diabetologist", "/categories/diabetes-care.svg"],
   ["offer:percent", "/banners/offer-percent.svg"],
   ["offer:flat", "/banners/offer-flat.svg"],
-  // Photorealistic DSLR studio category photographs
-  ["category:vitamins-supplements", "/real/categories/vitamins-supplements.webp"],
-  ["category:skin-care", "/real/categories/skin-care.webp"],
-  ["category:sexual-wellness", "/real/categories/sexual-wellness.webp"],
-  ["category:ayurveda", "/real/categories/ayurveda.webp"],
-  ["category:ayurvedic-wellness", "/real/categories/ayurveda.webp"],
-  ["category:bone-joint-muscle-care", "/real/categories/bone-joint-muscle-care.webp"],
-  ["category:cardiac-care", "/real/categories/cardiac-care.webp"],
-  ["category:heart-care", "/real/categories/cardiac-care.webp"],
-  ["category:food-nutrition", "/real/categories/food-nutrition.webp"],
-  ["category:homeopathy", "/real/categories/homeopathy.webp"],
-  ["category:monitoring-devices", "/real/categories/monitoring-devices.webp"],
-  ["category:healthcare-devices", "/real/categories/monitoring-devices.webp"],
+  // Other names shops use for the same shelves.
+  ["category:ayurvedic-wellness", "/categories/ayurveda.svg"],
+  ["category:cardiac-care", "/categories/heart-care.svg"],
+  ["category:food-nutrition", "/categories/fitness-nutrition.svg"],
+  ["category:gut-care", "/categories/stomach-digestion.svg"],
+  ["category:monitoring-devices", "/categories/healthcare-devices.svg"],
 ]);
 
 /** Picture for a key such as `category:heart-care` or `banner:3`: the admin's upload, else the built-in one, else null. */
@@ -217,12 +214,23 @@ export function imageFor(images: AppSettings["images"], key: string): string | n
   return images[key] || DEFAULT_IMAGES[key] || null;
 }
 
-/** Built-in banner picture, chosen from where the banner links to. */
-export function bannerImage(images: AppSettings["images"], b: { id: number; href: string }): string {
-  const own = images[`banner:${b.id}`];
-  if (own) return own;
-  if (b.href.startsWith("/prescriptions")) return "/banners/prescription.svg";
-  if (/^\/(lab-tests|health-packages)/.test(b.href)) return "/banners/lab.svg";
-  if (b.href.includes("sexual-wellness")) return "/banners/wellness.svg";
-  return "/banners/medicines.svg";
+/** Built-in banner photos (public/banners/photo): each has a wide file and a "-phone" one. */
+const PHOTO_OF_CATEGORY: Record<string, string> = {
+  "vitamins-supplements": "vitamins-supplements", "skin-care": "skin-care", "personal-care": "skin-care", "baby-mother-care": "skin-care", "womens-health": "skin-care", ayurveda: "ayurveda", "ayurvedic-wellness": "ayurveda", homeopathy: "homeopathy",
+  "heart-care": "cardiac-care", "cardiac-care": "cardiac-care", "healthcare-devices": "monitoring-devices", "monitoring-devices": "monitoring-devices", "diabetes-care": "monitoring-devices", "food-nutrition": "food-nutrition", "fitness-nutrition": "food-nutrition",
+  "first-aid": "bone-joint-muscle-care", "bone-joint-muscle-care": "bone-joint-muscle-care", "pain-fever": "medicines", "cold-cough": "medicines", antibiotics: "medicines",
+  "sexual-wellness": "sexual-wellness", condoms: "sexual-wellness", "lubricants-gels": "sexual-wellness", "intimate-hygiene": "sexual-wellness",
+};
+const PHOTO_OF_TONE: Record<string, string> = { green: "pharmacist", teal: "medicines", blue: "monitoring-devices", pink: "skin-care", amber: "vitamins-supplements" };
+
+/** Photo for a banner or offer without a picture of its own: from the page it opens, else from its colour. */
+export function bannerPhoto(href: string, tone: string): string {
+  const category = /^\/medicines\/category\/([\w-]+)/.exec(href)?.[1] ?? "";
+  const name = href.startsWith("/prescriptions") ? "upload-rx" : /^\/(lab-tests|health-packages)/.test(href) ? "lab-tests" : href.startsWith("/doctors") ? "doctors" : /^\/medicines\/?($|[?#])/.test(href) ? "bestsellers" : (PHOTO_OF_CATEGORY[category] ?? PHOTO_OF_TONE[tone] ?? "pharmacist");
+  return `/banners/photo/${name}.webp`;
+}
+
+/** Picture of a banner: the admin's upload, else a built-in photo. */
+export function bannerImage(images: AppSettings["images"], b: { id: number; href: string; tone?: string }): string {
+  return images[`banner:${b.id}`] ?? bannerPhoto(b.href, b.tone ?? "green");
 }
