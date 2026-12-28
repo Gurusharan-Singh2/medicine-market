@@ -143,7 +143,7 @@ const SECTIONS: Record<HomeSectionType, (s: HomeSection, ctx: Ctx) => Promise<Re
     const posts = await listPosts({ limit: s.limit });
     return posts.length > 0 && <Titled s={s} href="/wellness"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{posts.map((p) => <ArticleCard key={p.id} post={p} />)}</div></Titled>;
   },
-  recent: () => <RecentlyViewed />,
+  recent: (_s, ctx) => <RecentlyViewed eta={ctx.eta} place={ctx.loc ? `${ctx.loc.lat},${ctx.loc.lng}` : undefined} />,
   feed: () => null, // loaded page by page, see loadHomeSections
 };
 
