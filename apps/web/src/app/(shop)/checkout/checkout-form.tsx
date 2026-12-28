@@ -7,7 +7,7 @@ import { PayButton } from "@/components/client/pay-button";
 import { useToast } from "@/components/client/toast";
 import { AddressDialog } from "@/components/shop/address-form";
 import { Card, LinkButton } from "@/components/ui";
-import { cn, inr, statusLabel } from "@/lib/utils";
+import { cn, inr, statusLabel, etaText } from "@/lib/utils";
 import { ProductThumb } from "@/components/shop/product-card";
 import { ArrowLeft, Banknote, BellOff, Check, ChevronDown, ChevronUp, CreditCard, DoorOpen, FileText, FileUp, Landmark, Lock, MapPin, PawPrint, Phone, Plus, Smartphone, Timer } from "lucide-react";
 import Link from "next/link";
@@ -106,7 +106,7 @@ export function CheckoutForm({ addresses, prescriptions, location, coupon, sandb
           <button type="button" aria-expanded={showItems} onClick={() => setShowItems(!showItems)} className="flex w-full items-center gap-3 p-4 text-left">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><Timer className="size-6" aria-hidden /></span>
             <span className="min-w-0 flex-1">
-              <span className="block font-bold">{q?.paused ? "Not delivering right now" : q?.vendorPreview ? checking ? "Delivery soon after approval" : `Delivery in ${q.vendorPreview.etaMins} minutes` : "Your order"}</span>
+              <span className="block font-bold">{q?.paused ? "Not delivering right now" : q?.vendorPreview ? checking ? "Delivery soon after approval" : `Delivery in ${etaText(q.vendorPreview)} minutes` : "Your order"}</span>
               <span className="mt-0.5 block text-sm text-ink-3">{count} item{count > 1 ? "s" : ""}{checking && ", a pharmacist checks your prescription first"}</span>
             </span>
             {!showItems && <span className="flex shrink-0 max-[430px]:hidden">{(q?.lines ?? []).slice(0, 3).map((l, n) => <span key={l.productId} className={cn("w-11 overflow-hidden rounded-xl border border-line bg-white p-0.5", n > 0 && "-ml-4")}><ProductThumb name={l.name} form="Tablet" imageUrl={l.imageUrl} className="h-9" /></span>)}</span>}

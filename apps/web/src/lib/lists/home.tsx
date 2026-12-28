@@ -22,7 +22,7 @@ type Coupon = typeof coupons.$inferSelect;
 interface Ctx {
   loc: Awaited<ReturnType<typeof getLocation>>;
   vendorIds: number[] | undefined;
-  eta: number | undefined;
+  eta: string | undefined;
   offers: Coupon[];
 }
 

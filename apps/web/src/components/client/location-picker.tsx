@@ -4,14 +4,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AddressDialog, type EditableAddress } from "@/components/shop/address-form";
-import { BRAND, cn } from "@/lib/utils";
+import { BRAND, cn, etaText } from "@/lib/utils";
 import { api } from "./fetcher";
 import { useToast } from "./toast";
 
 export interface LocState {
   label: string;
   serviceable: boolean;
-  etaMins?: number;
+  /** Delivery minutes: "38" or "17–40" */
+  eta?: string;
   reason?: string;
   /** true when we don't deliver to the saved location's PIN code at all */
   blocked?: boolean;
@@ -37,6 +38,7 @@ interface LocResult {
   pincode?: string | null;
   reason?: string;
   etaMins?: number;
+  etaMaxMins?: number;
   label: string;
 }
 
@@ -73,7 +75,7 @@ export function LocationButton({ initial, loggedIn, compact }: { initial: LocSta
               "Orders are closed"
             ) : initial?.serviceable ? (
               <>
-                <Zap className="size-4 fill-brand-500 text-brand-500" /> Delivery in {initial.etaMins} mins
+                <Zap className="size-4 fill-brand-500 text-brand-500" /> Delivery in {initial.eta} mins
               </>
             ) : initial?.blocked ? (
               <span className="text-danger">Not delivering here</span>
@@ -165,7 +167,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
     try {
       const r = await api<LocResult>("/api/v1/location", { body: { lat: p.lat, lng: p.lng, label: p.label, ...(p.pincode ? { pincode: p.pincode } : {}) } });
       if (!r.saved) return showOops(r.pincode ?? p.pincode);
-      toast(r.serviceable ? `Delivering to ${r.label} in ~${r.etaMins} mins` : (r.reason ?? "No pharmacy is delivering here right now"), r.serviceable ? "ok" : "err");
+      toast(r.serviceable ? `Delivering to ${r.label} in ${r.etaMaxMins ? "" : "~"}${etaText(r)} mins` : (r.reason ?? "No pharmacy is delivering here right now"), r.serviceable ? "ok" : "err");
       onClose();
       router.refresh();
     } catch (e) {

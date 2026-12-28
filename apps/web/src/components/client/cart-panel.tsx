@@ -8,7 +8,7 @@ import { CartGifts } from "@/components/client/cart-gifts";
 import { PayButton } from "@/components/client/pay-button";
 import { useToast } from "@/components/client/toast";
 import { ProductRail, ProductThumb } from "@/components/shop/product-card";
-import { cn, inr } from "@/lib/utils";
+import { cn, inr, etaText } from "@/lib/utils";
 import type { ProductCard, Quote } from "@medical/core";
 import { ArrowLeft, Clock, HeartHandshake, FileText, Heart, HandCoins, MapPin, Pencil, Share2, ShoppingBasket, Sparkles, Timer, X } from "lucide-react";
 import Link from "next/link";
@@ -57,10 +57,10 @@ export function CartDrawer() {
 /** "You might also like": loaded once per opening, so that a product stays in place after it is added. */
 function Suggestions({ ids, onNavigate }: { ids: number[]; onNavigate?: () => void }) {
   const [first] = useState(ids);
-  const [data, setData] = useState<{ items: ProductCard[]; eta?: number } | null>(null);
+  const [data, setData] = useState<{ items: ProductCard[]; eta?: string } | null>(null);
   useEffect(() => {
     let current = true;
-    void api<{ items: ProductCard[]; eta?: number }>(`/api/v1/cart/suggestions?ids=${first.join(",")}`).then((r) => { if (current) setData(r); }).catch(() => {});
+    void api<{ items: ProductCard[]; eta?: string }>(`/api/v1/cart/suggestions?ids=${first.join(",")}`).then((r) => { if (current) setData(r); }).catch(() => {});
     return () => { current = false; };
   }, [first]);
   if (!data?.items.length) return null;
@@ -183,7 +183,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
           <div className="mb-3 flex items-center gap-3">
             <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-bg-2 text-brand-600"><Timer className="size-6" /></span>
             <div>
-              <h3 className="text-base font-bold">{q?.paused ? "Not delivering right now" : q?.vendorPreview ? `Delivery in ${q.vendorPreview.etaMins} minutes` : q && !q.serviceable ? "Delivery not available" : "Checking delivery…"}</h3>
+              <h3 className="text-base font-bold">{q?.paused ? "Not delivering right now" : q?.vendorPreview ? `Delivery in ${etaText(q.vendorPreview)} minutes` : q && !q.serviceable ? "Delivery not available" : "Checking delivery…"}</h3>
               <p className="text-sm text-ink-3">Shipment of {itemCount} item{itemCount > 1 ? "s" : ""}</p>
             </div>
           </div>

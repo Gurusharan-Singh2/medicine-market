@@ -8,7 +8,7 @@ import { memoize } from "./redis";
  */
 import { cities, db, servicePincodes, vendorLicences, vendors, zones, SHOP_SECTION } from "@medical/database";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { boundingBox, haversineKm, pointInPolygon, roadProvider, type LatLng } from "./geo";
+import { boundingBox, deliveryTime, haversineKm, pointInPolygon, roadProvider, type LatLng } from "./geo";
 import { getSetting } from "./settings";
 import { pincodeReason, resolvePincode } from "./pincodes";
 
@@ -24,6 +24,8 @@ export interface Serviceability {
   maxRadiusKm: number;
   nearestVendorKm?: number;
   etaMins?: number;
+  /** Set when only the PIN code is known: the delivery takes etaMins to etaMaxMins. */
+  etaMaxMins?: number;
   vendorCount: number;
 }
 
@@ -129,9 +131,8 @@ async function checkServiceabilityUncached(p: LatLng & { pincode?: string | null
   const nearest = vs[0]!;
   const route = await roadProvider().route({ lat: nearest.lat, lng: nearest.lng }, p);
   if (route.km > area.maxRadiusKm * 1.5) return { ...base, serviceable: false, reason: "Address is outside the delivery area.", vendorCount: 0 };
-  // ETA = vendor prep + partner reaching pharmacy (~5 min) + ride time
-  const etaMins = nearest.avgPrepMins + 5 + route.minutes;
-  return { ...base, serviceable: true, nearestVendorKm: Math.round(nearest.straightKm * 10) / 10, etaMins, vendorCount: vs.length };
+  const eta = deliveryTime(p, pc.info, nearest.avgPrepMins, route.minutes, Math.min(area.maxRadiusKm, nearest.radiusKm));
+  return { ...base, serviceable: true, nearestVendorKm: Math.round(nearest.straightKm * 10) / 10, ...eta, vendorCount: vs.length };
 }
 
 /** Cached for 300s (memory + Redis). */

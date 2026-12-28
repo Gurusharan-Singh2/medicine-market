@@ -36,16 +36,16 @@ function OffBadge({ pct }: { pct: number }) {
   );
 }
 
-export function EtaChip({ mins }: { mins?: number }) {
+export function EtaChip({ mins }: { mins?: string }) {
   if (!mins) return null;
   return (
-    <span className="inline-flex w-fit items-center gap-1 rounded bg-bg-2 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-ink-2">
+    <span className="inline-flex w-fit items-center gap-1 whitespace-nowrap rounded bg-bg-2 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-ink-2">
       <Timer className="size-3" /> {mins} mins
     </span>
   );
 }
 
-export function ProductCard({ p, eta }: { p: P; eta?: number }) {
+export function ProductCard({ p, eta }: { p: P; eta?: string }) {
   return (
     <article className="group @container relative flex h-full flex-col rounded-card border border-line bg-white p-2.5 shadow-card transition-shadow hover:shadow-pop">
       {p.discountPct > 0 && <OffBadge pct={p.discountPct} />}
@@ -80,7 +80,7 @@ export function ProductCard({ p, eta }: { p: P; eta?: number }) {
   );
 }
 
-export function ProductRail({ items, eta, itemClassName = "w-[152px] sm:w-[180px]" }: { items: P[]; eta?: number; itemClassName?: string }) {
+export function ProductRail({ items, eta, itemClassName = "w-[152px] sm:w-[180px]" }: { items: P[]; eta?: string; itemClassName?: string }) {
   return (
     <div className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-1">
       {items.map((p) => (
@@ -92,7 +92,7 @@ export function ProductRail({ items, eta, itemClassName = "w-[152px] sm:w-[180px
   );
 }
 
-export function ProductGrid({ items, eta, className = "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" }: { items: P[]; eta?: number; className?: string }) {
+export function ProductGrid({ items, eta, className = "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" }: { items: P[]; eta?: string; className?: string }) {
   return (
     <div className={`grid gap-3 ${className}`}>
       {items.map((p) => (

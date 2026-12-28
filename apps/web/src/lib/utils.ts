@@ -22,3 +22,6 @@ export function fmtDate(d: Date | string | null | undefined, withTime = true) {
   if (!d) return "—";
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}) }).format(new Date(d));
 }
+
+/** Delivery minutes as text: "38", or "17–40" when only the PIN code is known. */
+export const etaText = (t: { etaMins?: number; etaMaxMins?: number }) => (t.etaMaxMins ? `${t.etaMins}–${t.etaMaxMins}` : t.etaMins === undefined ? undefined : String(t.etaMins));
