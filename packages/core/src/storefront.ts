@@ -185,7 +185,7 @@ const files = (kind: string, dir: string, names: string[]) => names.map((n) => [
 export const DEFAULT_IMAGES: Record<string, string> = Object.fromEntries([
   ...files("category", "/categories", [
     "pain-fever", "cold-cough", "diabetes-care", "heart-care", "antibiotics", "stomach-digestion", "vitamins-supplements", "personal-care", "skin-care", "baby-mother-care", "ayurveda", "healthcare-devices", "first-aid",
-    "eye-ear-care", "oral-care", "allergy", "thyroid-care", "womens-health", "elderly-care", "fitness-nutrition", "sexual-wellness", "condoms", "lubricants-gels", "pregnancy-ovulation-tests", "intimate-hygiene", "homeopathy", "bone-joint-muscle-care",
+    "eye-ear-care", "oral-care", "allergy", "thyroid-care", "womens-health", "elderly-care", "fitness-nutrition", "sexual-wellness", "condoms", "lubricants-gels", "pregnancy-ovulation-tests", "intimate-hygiene", "homeopathy", "bone-joint-muscle-care", "hair-care", "men-care", "pet-care", "pollution-essentials", "protein-supplements",
   ]),
   ...files("lab", "/health/labs", ["blood", "thyroid", "liver", "kidney", "urine", "infection", "hormones", "bone", "stool"]),
   ...files("specialty", "/health/doctors", ["general-physician", "gynaecologist", "orthopaedist", "ent-specialist", "dentist", "ophthalmologist", "psychiatrist", "gastroenterologist"]),
@@ -207,6 +207,9 @@ export const DEFAULT_IMAGES: Record<string, string> = Object.fromEntries([
   ["category:food-nutrition", "/categories/fitness-nutrition.svg"],
   ["category:gut-care", "/categories/stomach-digestion.svg"],
   ["category:monitoring-devices", "/categories/healthcare-devices.svg"],
+  ["category:baby-care", "/categories/baby-mother-care.svg"],
+  ["category:kidney-care", "/health/labs/kidney.svg"],
+  ["category:liver-care", "/health/labs/liver.svg"],
 ]);
 
 /** Picture for a key such as `category:heart-care` or `banner:3`: the admin's upload, else the built-in one, else null. */
@@ -216,7 +219,7 @@ export function imageFor(images: AppSettings["images"], key: string): string | n
 
 /** Built-in banner photos (public/banners/photo): each has a wide file and a "-phone" one. */
 const PHOTO_OF_CATEGORY: Record<string, string> = {
-  "vitamins-supplements": "vitamins-supplements", "skin-care": "skin-care", "personal-care": "skin-care", "baby-mother-care": "skin-care", "womens-health": "skin-care", ayurveda: "ayurveda", "ayurvedic-wellness": "ayurveda", homeopathy: "homeopathy",
+  "vitamins-supplements": "vitamins-supplements", "skin-care": "skin-care", "personal-care": "skin-care", "baby-mother-care": "skin-care", "womens-health": "skin-care", "hair-care": "skin-care", "baby-care": "skin-care", "men-care": "skin-care", "protein-supplements": "food-nutrition", ayurveda: "ayurveda", "ayurvedic-wellness": "ayurveda", homeopathy: "homeopathy",
   "heart-care": "cardiac-care", "cardiac-care": "cardiac-care", "healthcare-devices": "monitoring-devices", "monitoring-devices": "monitoring-devices", "diabetes-care": "monitoring-devices", "food-nutrition": "food-nutrition", "fitness-nutrition": "food-nutrition",
   "first-aid": "bone-joint-muscle-care", "bone-joint-muscle-care": "bone-joint-muscle-care", "pain-fever": "medicines", "cold-cough": "medicines", antibiotics: "medicines",
   "sexual-wellness": "sexual-wellness", condoms: "sexual-wellness", "lubricants-gels": "sexual-wellness", "intimate-hygiene": "sexual-wellness",

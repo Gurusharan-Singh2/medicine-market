@@ -37,14 +37,19 @@ function Banner({ b, eager, first }: { b: OfferSlide; eager: boolean; first: boo
   const own = TONES[b.tone] ?? TONES.green!;
   const tone = b.customImage ? own : card ? { card, text: "text-white", button: "bg-[#ffd53d] text-[#2b2100]", fade: "" } : { card: "bg-[#d3e8dc]", text: "text-[#0b3f26]", button: "bg-[#0f6b3c] text-white", fade: "" };
   const loading = eager ? "eager" : "lazy";
-  // A picture uploaded without a title is a finished banner: it is shown whole, on a soft copy of itself.
+  // A picture uploaded without a title is a finished banner: it is shown whole, and its own edges run on to fill the frame.
   if (b.customImage && (!b.title?.trim() || /^[.\-—_\s]+$/.test(b.title))) {
+    const edge = (backgroundPosition: string, backgroundSize: string) => ({ backgroundImage: `url("${b.image}")`, backgroundPosition, backgroundSize });
     return (
       <Link href={b.href} aria-label={b.subtitle?.trim() || b.cta?.trim() || "Offer"} className={cn(FRAME, tone.card)}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded full banner image */}
-        <img src={b.image} alt="" loading={loading} decoding="async" className="absolute inset-0 size-full scale-110 object-cover opacity-70 blur-xl" />
-        {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded full banner image */}
-        <img src={b.image} alt={b.subtitle?.trim() || "Offer banner"} loading={loading} decoding="async" className="relative size-full object-contain" />
+        <span aria-hidden className="absolute inset-x-0 top-0 h-1/2 -scale-y-100" style={edge("top", "100% 6000%")} />
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 -scale-y-100" style={edge("bottom", "100% 6000%")} />
+        <span className="relative flex size-full justify-center">
+          <span aria-hidden className="-mr-px h-full flex-1 -scale-x-100" style={edge("left", "6000% 100%")} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- admin-uploaded full banner image */}
+          <img src={b.image} alt={b.subtitle?.trim() || "Offer banner"} loading={loading} decoding="async" className="relative h-full w-auto max-w-full object-contain" />
+          <span aria-hidden className="-ml-px h-full flex-1 -scale-x-100" style={edge("right", "6000% 100%")} />
+        </span>
       </Link>
     );
   }
