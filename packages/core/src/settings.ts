@@ -131,6 +131,13 @@ export interface AppSettings {
     provider: "fast2sms" | "msg91" | "whatsapp" | "openwa";
     googleEnabled?: boolean;
   };
+  /** Online payment mode: Dev (sandbox simulate buttons) vs Live (Direct UPI QR/intent or Razorpay Checkout). */
+  payments: {
+    mode: "dev" | "live";
+    provider: "upi_direct" | "razorpay";
+    upiId: string;
+    upiName: string;
+  };
   /** Mobile app branding: animated splash screen & pre-bundled Android launcher icon preset. */
   app: {
     iconPreset: AppIconPreset;
@@ -154,7 +161,7 @@ export function shownContact(b: AppSettings["brand"]) {
 }
 
 /** Keys with their own editor and strict validation; the generic settings editor must not write them. */
-export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "spin", "social", "app", "otp", "service", "assignment", "checkout"] as const;
+export const OWN_EDITOR_KEYS = ["storefront", "home", "images", "operations", "refills", "spin", "social", "app", "otp", "service", "assignment", "checkout", "payments"] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
@@ -207,6 +214,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     mode: "test",
     provider: "fast2sms",
     googleEnabled: true,
+  },
+  payments: {
+    mode: "dev",
+    provider: "upi_direct",
+    upiId: "",
+    upiName: process.env.NEXT_PUBLIC_BRAND_NAME ?? "Nearwell",
   },
   app: {
     iconPreset: "default",

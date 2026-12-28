@@ -1,7 +1,7 @@
 import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
-  AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
+  AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, markOrderPaid, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, runRefillReminders, setRefillDiscount, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
 import { blogPostSchema, categorySchema, deliveryRulesSchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, spinSchema, storefrontSchema, toneSchema } from "@medical/validation";
@@ -79,6 +79,9 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     const r = await refundOrder(a, b.orderId, b.amount.toFixed(2), b.reason);
     if (!r) throw badRequest("No captured online payment to refund (COD orders are refunded offline)");
     return r;
+  }),
+  "order.mark_paid": h("orders.manage", z.object({ orderId: id, reason: z.string().max(200).optional() }), async (b, a) => {
+    return markOrderPaid(a, b.orderId, b.reason);
   }),
   "order.reassign_vendor": h("orders.manage", z.object({ orderId: id }), async (b) => {
     const [va] = await db.select().from(vendorAssignments).where(and(eq(vendorAssignments.orderId, b.orderId), eq(vendorAssignments.status, "offered"))).limit(1);
@@ -222,6 +225,14 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   }),
   "otp.save": h("settings.manage", z.object({ mode: z.enum(["test", "live"]), provider: z.enum(["fast2sms", "msg91", "whatsapp", "openwa"]), googleEnabled: z.boolean().optional() }), async (b) => {
     await setSetting("otp", b);
+  }),
+  "payments.save": h("settings.manage", z.object({
+    mode: z.enum(["dev", "live"]),
+    provider: z.enum(["upi_direct", "razorpay"]),
+    upiId: z.string().trim().max(100).refine((v) => !v || /^[\w.\-]{2,}@[\w.\-]{2,}$/i.test(v), "Enter a valid UPI ID like yourname@ybl"),
+    upiName: z.string().trim().min(1).max(60),
+  }), async (b) => {
+    await setSetting("payments", b);
   }),
   "refills.save": h("coupons.manage", z.object({ enabled: z.boolean(), daysBefore: z.number().int().min(1).max(15), lastDaysBefore: z.number().int().min(0).max(14) }).refine((s) => s.lastDaysBefore < s.daysBefore, "The last reminder must be closer to the finish date than the first"), async (b) => {
     await setSetting("refills", b);

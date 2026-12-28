@@ -17,7 +17,7 @@ export const POST = route({ auth: true, body: placeOrderSchema }, async ({ user,
   if (body.paymentMethod !== "cod") {
     const [o] = await db.select({ total: orders.total }).from(orders).where(eq(orders.id, placed.orderId)).limit(1);
     const p = await createPayment("order", placed.orderId, user!.id, o!.total, body.paymentMethod);
-    return { code: placed.code, payUrl: p.provider === "mock" ? `/pay/${p.providerOrderId}` : `/pay/${p.providerOrderId}?provider=razorpay` };
+    return { code: placed.code, payUrl: `/pay/${p.providerOrderId}` };
   }
   return { code: placed.code };
 });
