@@ -19,7 +19,7 @@ interface S {
   offer: { id: number; orderId: number; expiresAt: string; pickupKm: string; dropKm: string; totalKm: number; etaMins: number; earningsEstimate: string; vendorName: string; vendorAddress: string; area: string; collectAmount: string } | null;
   /** Request that another rider accepted first */
   missed: { id: number; vendorName: string | null } | null;
-  active: { orderId: number; code: string; status: string; earnings: string; arrivedAtPharmacy: boolean; pickup: { name: string; address: string; phone: string } & Pt; drop: { name: string; address: string; instructions: string | null; phoneMasked: string | null } & Pt; collect: string } | null;
+  active: { orderId: number; code: string; status: string; earnings: string; arrivedAtPharmacy: boolean; pickup: { name: string; address: string; phone: string } & Pt; drop: { name: string; address: string; instructions: string | null; phone: string | null } & Pt; collect: string } | null;
   failed: { orderId: number; code: string } | null;
   earnings: { today: string; todayCount: number; week: string; month: string; pending: string };
   history: { id: number; kind: string; amount: string; tip: string; createdAt: string }[];
@@ -190,8 +190,9 @@ export function PartnerApp({ pushKey }: { pushKey: string | null }) {
             </Place>
           ) : (
             <Place icon={<MapPin className="mt-0.5 size-6 shrink-0 text-danger" aria-hidden />} title={a.drop.name} address={a.drop.address}>
-              <a href={nav(a.drop)} target="_blank" className={cn(act2, "col-span-2 bg-brand-600 text-white")}><Navigation className="size-5" aria-hidden /> Directions</a>
-              {a.drop.phoneMasked && <p className="col-span-2 text-sm text-ink-3">Phone {a.drop.phoneMasked}. The number is hidden; support can call the customer for you.</p>}
+              <a href={nav(a.drop)} target="_blank" className={cn(act2, !a.drop.phone && "col-span-2", "bg-brand-600 text-white")}><Navigation className="size-5" aria-hidden /> Directions</a>
+              {a.drop.phone && <a href={`tel:${a.drop.phone}`} aria-label={`Call ${a.drop.name || "the customer"}`} className={cn(act2, "bg-brand-50 text-brand-700")}><Phone className="size-5" aria-hidden /> Call</a>}
+              {a.drop.phone && <p className="col-span-2 text-sm text-ink-3">Customer number: <span className="font-semibold text-ink">{a.drop.phone}</span>. Use it only for this delivery.</p>}
             </Place>
           )}
           <p className="px-1 text-sm text-ink-3">Order #{a.code}</p>

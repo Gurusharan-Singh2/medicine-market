@@ -1,11 +1,12 @@
 import { route } from "@/lib/api";
-import { expireStaleOffers, forbidden, mask, partnerEarningsSummary, partnerMissed, partnerOffer } from "@medical/core";
+import { expireStaleOffers, forbidden, partnerEarningsSummary, partnerMissed, partnerOffer } from "@medical/core";
 import { db, deliveryAssignments, deliveryEarnings, deliveryPartners, orders, vendors } from "@medical/database";
 import { and, desc, eq } from "drizzle-orm";
 
 /**
  * Everything the partner app needs. The active delivery exposes only what's needed to deliver:
- * pickup pharmacy, drop address, recipient first name, masked phone and the cash to collect.
+ * pickup pharmacy, drop address, recipient first name and phone, and the cash to collect.
+ * The phone number is there only while the delivery runs, never in a request that is not accepted yet.
  * Medicines, prescriptions and other medical details are never sent to partners.
  */
 export const GET = route({ roles: ["delivery"] }, async ({ user }) => {
@@ -30,7 +31,7 @@ export const GET = route({ roles: ["delivery"] }, async ({ user }) => {
       ? {
           assignmentId: a.id, orderId: a.orderId, code: a.code, status: a.status, earnings: a.earnings, pickupKm: a.pickupKm, dropKm: a.dropKm, arrivedAtPharmacy: !!a.arrivedPickupAt,
           pickup: { name: a.vendorName, address: a.vendorAddress, phone: a.vendorPhone, lat: Number(a.vLat), lng: Number(a.vLng) },
-          drop: { name: (addr.recipientName ?? "").split(" ")[0], address: [addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", "), instructions: addr.instructions ?? null, phoneMasked: addr.phone ? mask(addr.phone, 3) : null, lat: Number(a.lat), lng: Number(a.lng) },
+          drop: { name: (addr.recipientName ?? "").split(" ")[0], address: [addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", "), instructions: addr.instructions ?? null, phone: addr.phone ?? null, lat: Number(a.lat), lng: Number(a.lng) },
           collect: a.paymentMethod === "cod" ? a.total : "0.00",
         }
       : null,

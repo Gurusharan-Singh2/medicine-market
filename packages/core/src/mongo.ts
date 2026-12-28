@@ -10,9 +10,10 @@ import {
   vendorInventory,
   SHOP_SECTION,
 } from "@medical/database";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { MongoClient, type Collection, type Db, type Filter, type Sort } from "mongodb";
 import { logger } from "./logger";
+import { invalidate } from "./redis";
 
 export interface MongoProductDoc {
   _id: number;
@@ -189,8 +190,9 @@ function escapeRegex(input: string): string {
 /**
  * Syncs all products from Hostinger MySQL into MongoDB Atlas as denormalized documents.
  * Uses only 4 bulk SQL reads to stay well under Hostinger's 500 connections/hour limit.
+ * With `only`, just these products are written again (after an edit) and nothing else is touched.
  */
-export async function syncProductsToMongo(): Promise<{ synced: number; deleted: number; durationMs: number }> {
+export async function syncProductsToMongo(only?: number[]): Promise<{ synced: number; deleted: number; durationMs: number }> {
   const started = Date.now();
   if (!isMongoConfigured()) {
     throw new Error("MONGODB_URI is not configured");
@@ -228,20 +230,21 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
     .leftJoin(brands, eq(brands.id, products.brandId))
     .leftJoin(manufacturers, eq(manufacturers.id, products.manufacturerId))
     .leftJoin(compositions, eq(compositions.id, products.compositionId))
-    .where(eq(products.sectionId, SHOP_SECTION)); // the customer site lists medicines only
+    .where(and(eq(products.sectionId, SHOP_SECTION), only ? inArray(products.id, only) : undefined)); // the customer site lists medicines only
   const catRows = await db
     .select({ id: categories.id, parentId: categories.parentId, name: categories.name, slug: categories.slug })
     .from(categories);
   const pcRows = await db
     .select({ productId: productCategories.productId, categoryId: productCategories.categoryId })
-    .from(productCategories);
+    .from(productCategories)
+    .where(only ? inArray(productCategories.productId, only) : undefined);
   const availRows = await db
     .select({
       productId: vendorInventory.productId,
       price: sql<string>`MIN(${vendorInventory.price})`,
     })
     .from(vendorInventory)
-    .where(and(eq(vendorInventory.active, true), sql`${sellable} > 0`, hasValidBatch, sql`${vendorInventory.vendorId} IN (SELECT v.id FROM vendors v WHERE v.section_id = ${SHOP_SECTION})`))
+    .where(and(only ? inArray(vendorInventory.productId, only) : undefined, eq(vendorInventory.active, true), sql`${sellable} > 0`, hasValidBatch, sql`${vendorInventory.vendorId} IN (SELECT v.id FROM vendors v WHERE v.section_id = ${SHOP_SECTION})`))
     .groupBy(vendorInventory.productId);
 
   const catById = new Map(catRows.map((c) => [c.id, c]));
@@ -326,8 +329,10 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
   });
 
   const col = await productsCollection(mdb);
-  await ensureProductIndexes(col);
-  await ensureAtlasSearchIndex(col);
+  if (!only) {
+    await ensureProductIndexes(col);
+    await ensureAtlasSearchIndex(col);
+  }
 
   const CHUNK = 500;
   let synced = 0;
@@ -347,11 +352,29 @@ export async function syncProductsToMongo(): Promise<{ synced: number; deleted: 
   }
 
   const ids = docs.map((d) => d._id);
-  const del = ids.length ? await col.deleteMany({ _id: { $nin: ids } }) : await col.deleteMany({});
+  const del = only ? await col.deleteMany({ _id: { $in: only.filter((x) => !ids.includes(x)) } }) : ids.length ? await col.deleteMany({ _id: { $nin: ids } }) : await col.deleteMany({});
   const deleted = del.deletedCount ?? 0;
   const durationMs = Date.now() - started;
   logger.info({ synced, deleted, durationMs }, "[mongo] products synced");
   return { synced, deleted, durationMs };
+}
+
+/**
+ * Call after changing products: the shop forgets its cached lists and the search copy gets the new values. False when that
+ * copy could not be reached; the products themselves are saved, and "Sync MongoDB" in the catalogue catches up.
+ */
+export async function productsChanged(ids: number[]): Promise<boolean> {
+  let listed = true;
+  if (ids.length && isMongoConfigured()) {
+    try {
+      await syncProductsToMongo(ids);
+    } catch (e) {
+      listed = false;
+      logger.error({ err: e instanceof Error ? e.message : String(e), ids: ids.slice(0, 20) }, "[mongo] edited products not synced");
+    }
+  }
+  await invalidate("");
+  return listed;
 }
 
 /** Fast product listing/filtering/search from MongoDB. Returns null if MongoDB is unavailable. */

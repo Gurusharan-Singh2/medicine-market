@@ -28,7 +28,7 @@ export function OrderBar({ userId }: { userId: number | null }) {
   // The order that is closest to the door first.
   const o = [...orders].sort((a, b) => Number(isFinished(a.status)) - Number(isFinished(b.status)) || orderStep(b.status) - orderStep(a.status))[0]!;
   const more = orders.length - 1;
-  const [title, sub] = o.status === "pending_payment" ? ["Checking your payment", "Your order is confirmed after that"] : (ORDER_MESSAGES[o.status] ?? ["Your order", ""]);
+  const [title, sub] = o.status === "rx_review" && Number(o.consult) ? ["A doctor will call you", ""] : o.status === "pending_payment" ? ["Checking your payment", "Your order is confirmed after that"] : (ORDER_MESSAGES[o.status] ?? ["Your order", ""]);
   const step = orderStep(o.status);
   const bad = isBad(o.status);
   const Icon = bad ? X : step === 4 ? Check : step === 3 ? Bike : step > 0 ? Package : Clock;
@@ -39,7 +39,7 @@ export function OrderBar({ userId }: { userId: number | null }) {
         <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", bad ? "bg-danger-bg text-danger" : "bg-brand-50 text-brand-600")}><Icon className="size-5 stroke-[2.25]" aria-hidden /></span>
         <span className="min-w-0 flex-1 leading-tight" role="status">
           <b className="block truncate text-[15px]">{title}</b>
-          <span className="mt-0.5 block truncate text-xs text-ink-3">{more ? `+${more} more ${more > 1 ? "orders" : "order"}` : ORDER_SHORT[o.status] ?? (sub || `Order #${o.code}`)}</span>
+          <span className="mt-0.5 block truncate text-xs text-ink-3">{more ? `+${more} more ${more > 1 ? "orders" : "order"}` : o.status === "rx_review" && Number(o.consult) ? "Keep your phone near" : ORDER_SHORT[o.status] ?? (sub || `Order #${o.code}`)}</span>
         </span>
         {eta ? <span className="shrink-0 text-right leading-tight"><span className="block text-[11px] text-ink-3">Arriving in</span><b className="text-[15px]">~{eta} min</b></span> : null}
         {isFinished(o.status) ? <span className="w-7" /> : <ChevronRight className="size-5 shrink-0 text-ink-3" aria-hidden />}

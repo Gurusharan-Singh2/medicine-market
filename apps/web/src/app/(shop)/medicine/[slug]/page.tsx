@@ -10,7 +10,7 @@ import { TrackRecentlyViewed } from "@/components/shop/recently-viewed";
 import { Badge, DemoNotice } from "@/components/ui";
 import { deliveryEta, getLocation, servingVendorIds } from "@/lib/location";
 import { BRAND, fmtDate, inr, SITE_URL } from "@/lib/utils";
-import { availability, boughtLabel, crossSell, getProductBySlug, nearestBatchInfo, recentPurchaseCounts, sameComposition } from "@medical/core";
+import { availability, boughtLabel, crossSell, doctorCallsOpen, getProductBySlug, nearestBatchInfo, recentPurchaseCounts, sameComposition } from "@medical/core";
 import { BadgeCheck, FileText, FlaskConical, PackageCheck, ShieldAlert, ShieldCheck, Thermometer } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -50,6 +50,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   if (!p || p.product.restricted) notFound();
   const loc = await getLocation();
   const vendorIds = await servingVendorIds(loc);
+  const calls = p.product.rxRequired && (await doctorCallsOpen());
   const [avail, batch, alts, rows, eta] = await Promise.all([
     availability([p.product.id], vendorIds),
     nearestBatchInfo(p.product.id, vendorIds),
@@ -161,7 +162,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
             {p.product.rxRequired && (
               <div className="flex gap-3 rounded-xl bg-warn-bg p-3 text-sm text-warn">
                 <ShieldAlert className="size-5 shrink-0" />
-                <span>A valid prescription is required. A pharmacist verifies it before your order is dispatched. <Link className="font-semibold underline" href="/prescriptions/upload">Upload prescription</Link></span>
+                <span>{calls ? "A prescription is needed. Upload it, or a doctor calls you after the order. " : "A valid prescription is required. A pharmacist verifies it before your order is dispatched. "}<Link className="font-semibold underline" href="/prescriptions/upload">Upload prescription</Link></span>
               </div>
             )}
             <dl className="space-y-3 text-sm">

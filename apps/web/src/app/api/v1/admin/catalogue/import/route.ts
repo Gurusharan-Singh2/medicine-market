@@ -5,6 +5,7 @@ import { badRequest, invalidate, logger, saveProductImage } from "@medical/core"
 import { brands, categories, compositions, db, products, SECTION, sections, vendorInventory, vendors } from "@medical/database";
 import { and, eq, sql } from "drizzle-orm";
 import { route } from "@/lib/api";
+import { slugify, truncate, upsertBrand, upsertComposition } from "@/lib/catalogue-names";
 import { guessForm, guessPack } from "@/lib/product-details";
 
 export const runtime = "nodejs";
@@ -42,22 +43,6 @@ const batchSchema = z.object({
   vendorId: z.number().int().positive().optional(),
   rows: z.array(rowSchema).min(1).max(50),
 });
-
-function slugify(input: string, maxLen: number): string {
-  const s = input
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, maxLen)
-    .replace(/-+$/, "");
-  return s || "item";
-}
-
-function truncate(input: string, maxLen: number): string {
-  const s = input.trim();
-  return s.length > maxLen ? s.slice(0, maxLen) : s;
-}
 
 function decodeBasicEntities(s: string): string {
   return s
@@ -135,25 +120,6 @@ async function upsertCategory(rawName: string, section: { id: number; slug: stri
   if (inserted.insertId) return Number(inserted.insertId);
   const [refetched] = await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
   return refetched!.id;
-}
-
-async function upsertBrand(rawName: string): Promise<number | null> {
-  const name = truncate(rawName, 100);
-  if (!name) return null;
-  const slug = slugify(name, 100);
-  const [existing] = await db.select({ id: brands.id }).from(brands).where(eq(brands.slug, slug)).limit(1);
-  if (existing) return existing.id;
-  const [inserted] = await db.insert(brands).values({ name, slug }).onDuplicateKeyUpdate({ set: { name } });
-  if (inserted.insertId) return Number(inserted.insertId);
-  const [refetched] = await db.select({ id: brands.id }).from(brands).where(eq(brands.slug, slug)).limit(1);
-  return refetched?.id ?? null;
-}
-
-async function upsertComposition(rawName: string): Promise<number> {
-  const name = truncate(rawName, 160);
-  await db.insert(compositions).values({ name }).onDuplicateKeyUpdate({ set: { name } });
-  const [c] = await db.select({ id: compositions.id }).from(compositions).where(eq(compositions.name, name)).limit(1);
-  return c!.id;
 }
 
 async function resolveCategoryId(

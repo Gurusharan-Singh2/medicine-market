@@ -1,10 +1,10 @@
 import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
-  AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, completeRefund, conflict, DEFAULT_SETTINGS, getSetting, markOrderPaid, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
+  addDoctor, allowDoctorCalls, AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, completeRefund, conflict, DEFAULT_SETTINGS, getSetting, markOrderPaid, productsChanged, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, runRefillReminders, setRefillDiscount, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
-import { blogPostSchema, categorySchema, deliveryRulesSchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, spinSchema, storefrontSchema, toneSchema } from "@medical/validation";
+import { blogPostSchema, categorySchema, deliveryRulesSchema, homeSchema, imagePath, newDoctorSchema, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, spinSchema, storefrontSchema, toneSchema } from "@medical/validation";
 import {
   banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users, servicePincodes, vendorAssignments, vendorLicences, vendors, zones, SECTION, sections, vendorInventory,
 } from "@medical/database";
@@ -70,6 +70,8 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     if (b.publish && b.status !== "verified") throw badRequest("Only verified profiles can be published");
     await db.update(doctors).set({ verificationStatus: b.status, published: b.publish }).where(eq(doctors.id, b.doctorId));
   }),
+  "doctor.add": h("doctors.verify", newDoctorSchema, async (b) => addDoctor(b)),
+  "doctor.calls": h("doctors.verify", z.object({ doctorId: id, allowed: z.boolean() }), async (b) => allowDoctorCalls(b.doctorId, b.allowed)),
   "rx.review": h("prescriptions.review", z.object({ prescriptionId: id, decision: rxReviewSchema.shape.action, reason: rxReviewSchema.shape.reason }), async (b, a) => reviewPrescription(a, b.prescriptionId, b.decision, b.reason)),
   "order.cancel": h("orders.manage", z.object({ orderId: id, reason: z.string().min(3).max(200) }), async (b, a) => cancelOrder(a, b.orderId, b.reason)),
   "order.refund": h("orders.manage", z.object({ orderId: id, amount: z.number().positive().optional(), reason: z.string().min(3).max(200) }), async (b, a) => {
@@ -109,6 +111,7 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   }),
   "product.update": h("catalog.manage", z.object({ productId: id, restricted: z.boolean().optional(), active: z.boolean().optional(), verified: z.boolean().optional(), reviewer: z.string().max(120).optional() }), async (b) => {
     await db.update(products).set({ ...(b.restricted !== undefined ? { restricted: b.restricted } : {}), ...(b.active !== undefined ? { active: b.active } : {}), ...(b.verified !== undefined ? { verified: b.verified, reviewedBy: b.verified ? (b.reviewer ?? "Admin") : null, reviewedAt: b.verified ? new Date() : null } : {}) }).where(eq(products.id, b.productId));
+    await productsChanged([b.productId]);
   }),
   "category.commission": h("finance.settle", z.object({ categoryId: id, pct: z.number().min(0).max(50).nullable() }), async (b) => {
     await db.update(categories).set({ commissionPct: money(b.pct) }).where(eq(categories.id, b.categoryId));

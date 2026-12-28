@@ -10,7 +10,7 @@ import { Badge, Button, Card, Skeleton, statusTone, Textarea } from "@/component
 import { cn, fmtDate, inr, statusLabel } from "@/lib/utils";
 import { dismissOrder, isFinished } from "@/components/client/live-orders";
 import { ORDER_MESSAGES } from "@/lib/order-status";
-import { ArrowLeft, Bike, Check, Copy, Download, KeyRound, LifeBuoy, MapPin, Package, Store, X } from "lucide-react";
+import { ArrowLeft, Bike, Check, Copy, Download, KeyRound, LifeBuoy, MapPin, Package, Phone, Stethoscope, Store, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ReorderButton } from "../reorder-button";
@@ -18,13 +18,40 @@ import { ReorderButton } from "../reorder-button";
 interface Data {
   order: { id: number; code: string; status: string; total: string; itemsTotal: string; mrpTotal: string; discount: string; couponCode: string | null; deliveryFee: string; platformFee: string; smallCartFee?: string; tip: string; donation?: string; taxIncluded: string; paymentMethod: string; paymentStatus: string; deliveryOtp?: string; deliveryLat: string; deliveryLng: string; etaMins: number | null; cancelReason: string | null; rxRequired: boolean; createdAt: string; deliveredAt: string | null; addressSnapshot: Record<string, string> };
   vendor: { name: string; lat: number; lng: number; address: string } | null;
-  partner: { name: string; vehicle: string; rating: string; lat: number | null; lng: number | null } | null;
+  partner: { name: string; phone: string | null; vehicle: string; rating: string; lat: number | null; lng: number | null } | null;
   history: { id: number; status: string; note: string | null; createdAt: string }[];
   path: { lat: number; lng: number }[];
   items: { id: number; productId: number; imageUrl: string | null; form: string; slug: string; name: string; packSize: string; qty: number; unitPrice: string; mrp: string; rxRequired: boolean; batchNo: string | null; expiry: string | null }[];
   etaMins: number | null;
   spin: SpinData | null;
+  consult?: { status: "waiting" | "calling" | "done" | "ended"; phone: string; attempts: number; prescriptionId: number | null; doctor: { name: string; qualifications: string | null; registration: string | null } | null } | null;
   refunds?: { id: number; amount: string; status: string; processedAt: string | null }[];
+}
+
+const CALL: Record<"waiting" | "calling" | "missed", [string, string]> = {
+  waiting: ["A doctor will call you", "Please keep your phone near. Tell the doctor your symptoms, illnesses, allergies and other medicines."],
+  calling: ["The doctor is calling you", "Please answer the call. The doctor decides whether these medicines are right for you."],
+  missed: ["The doctor could not reach you", "The doctor will try again soon. Please check your number and keep your phone near."],
+};
+
+/** Number the doctor calls, which the customer can still correct. */
+function CallNumber({ code, phone, onSaved }: { code: string; phone: string; onSaved: () => void }) {
+  const toast = useToast();
+  const [edit, setEdit] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (edit === null) return <div className="mt-2 flex flex-wrap items-center gap-x-3 text-sm"><span>Number: <b>{phone.slice(-10)}</b></span><button type="button" onClick={() => setEdit(phone.slice(-10))} className="min-h-10 font-semibold text-brand-600">Change number</button></div>;
+  return (
+    <form className="mt-2 flex gap-2" onSubmit={async (e) => {
+      e.preventDefault();
+      setBusy(true);
+      try { await api(`/api/v1/orders/${code}/consult-phone`, { method: "PUT", body: { phone: edit } }); setEdit(null); onSaved(); toast("The doctor calls the new number"); }
+      catch (err) { toast((err as Error).message, "err"); }
+      finally { setBusy(false); }
+    }}>
+      <input required inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} aria-label="Mobile number for the call" value={edit} onChange={(e) => setEdit(e.target.value.replace(/\D/g, ""))} className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 text-base" />
+      <Button loading={busy}>Save</Button>
+    </form>
+  );
 }
 
 const STEPS = [
@@ -100,7 +127,8 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
   const stepIdx = STEPS.findIndex((s) => s.match.includes(o.status));
   const stepTime = (i: number) => d.history.find((h) => STEPS[i]!.first.includes(h.status))?.createdAt;
   const live = ["partner_assigned", "going_to_pickup", "arrived_at_pharmacy", "picked_up", "out_for_delivery", "arrived_at_customer"].includes(o.status);
-  const [title, sub] = ORDER_MESSAGES[o.status] ?? [statusLabel(o.status), ""];
+  const call = o.status === "rx_review" && d.consult && d.consult.status !== "done" ? d.consult : null;
+  const [title, sub] = call ? CALL[call.status === "calling" ? "calling" : call.attempts ? "missed" : "waiting"] : (ORDER_MESSAGES[o.status] ?? [statusLabel(o.status), ""]);
   const addr = o.addressSnapshot ?? {};
   const qty = d.items.reduce((s, i) => s + i.qty, 0);
   const points = [{ lat: Number(o.deliveryLat), lng: Number(o.deliveryLng), kind: "home" as const, label: "You" }, ...(d.vendor ? [{ lat: d.vendor.lat, lng: d.vendor.lng, kind: "store" as const, label: d.vendor.name }] : []), ...(d.partner?.lat && d.partner.lng ? [{ lat: d.partner.lat, lng: d.partner.lng, kind: "rider" as const, label: d.partner.name }] : [])];
@@ -119,7 +147,7 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
         <div className="relative isolate overflow-hidden rounded-3xl bg-[linear-gradient(180deg,#0f6b3c,#1f9d5c)] px-5 py-6 text-white md:px-8" role="status">
           <div className="order-pop mb-3 grid size-12 place-items-center rounded-full bg-white text-brand-600"><Check className="size-7 stroke-[3]" aria-hidden /></div>
           <h2 className="text-2xl font-extrabold tracking-tight md:text-3xl">Order placed</h2>
-          <p className="mt-1 max-w-[52%] text-[15px] text-white/90 md:max-w-md">{o.status === "rx_review" ? "A pharmacist is checking your prescription." : d.etaMins ? `It reaches you in about ${d.etaMins} minutes.` : "We tell you when it is on the way."}</p>
+          <p className="mt-1 max-w-[52%] text-[15px] text-white/90 md:max-w-md">{call ? "A doctor will call you soon." : o.status === "rx_review" ? "A pharmacist is checking your prescription." : d.etaMins ? `It reaches you in about ${d.etaMins} minutes.` : "We tell you when it is on the way."}</p>
           <LottieArt src="/animations/delivery-scooter.json" poster="/health/partners/delivery.svg#svgView(viewBox(-46,-2,312,178))" className="absolute -right-4 bottom-0 -z-10 h-28 w-44 sm:h-32 sm:w-56 md:right-8 md:h-40 md:w-72" />
         </div>
       )}
@@ -160,13 +188,27 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
                 </ol>
                 <div className="flex items-start gap-3 rounded-xl bg-bg-2 p-4">
                   <Package className="mt-0.5 size-5 shrink-0 text-ink-2" />
-                  <div className="flex-1 text-sm"><b className="text-base">{title}</b><div className="text-ink-2">{sub}</div>{o.status === "rx_review" && d.etaMins ? <div className="mt-1 text-ink-2">After approval it takes about {d.etaMins} minutes.</div> : null}</div>
+                  <div className="flex-1 text-sm"><b className="text-base">{title}</b><div className="text-ink-2">{sub}</div>{call && <CallNumber code={o.code} phone={call.phone} onSaved={() => void load()} />}{o.status === "rx_review" && d.etaMins ? <div className="mt-1 text-ink-2">After {call ? "the call" : "approval"} it takes about {d.etaMins} minutes.</div> : null}</div>
                   {!waiting && o.status !== "delivered" && d.etaMins ? <div className="shrink-0 text-right"><div className="text-xs text-ink-3">Arriving in</div><div className="text-lg font-extrabold">~{d.etaMins} min</div></div> : null}
                 </div>
                 {o.deliveryOtp && ["picked_up", "out_for_delivery", "arrived_at_customer"].includes(o.status) && (
                   <div className="mt-3 flex items-center gap-3 rounded-xl border border-brand-200 bg-brand-50 p-3">
                     <KeyRound className="size-5 text-brand-600" />
                     <div className="text-sm">Delivery OTP — share only at your door: <b className="text-lg tracking-[0.3em]">{o.deliveryOtp}</b></div>
+                  </div>
+                )}
+                {d.consult?.doctor && (
+                  <div className="mt-3 flex items-center gap-3 rounded-xl border border-line p-3 text-sm">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600"><Stethoscope className="size-5" aria-hidden /></span>
+                    <div className="min-w-0 flex-1"><b className="block text-base">{d.consult.doctor.name}</b><span className="text-ink-3">{d.consult.doctor.qualifications}, Reg. no. {d.consult.doctor.registration}</span></div>
+                    {d.consult.prescriptionId && <a href={`/api/v1/files/prescription/${d.consult.prescriptionId}`} target="_blank" className="flex min-h-11 shrink-0 items-center font-semibold text-brand-600">Prescription</a>}
+                  </div>
+                )}
+                {live && d.partner && (
+                  <div className="mt-3 flex items-center gap-3 rounded-xl border border-line p-3">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600"><Bike className="size-5" aria-hidden /></span>
+                    <div className="min-w-0 flex-1 text-sm"><b className="block truncate text-base">{d.partner.name}</b><span className="text-ink-3">Your delivery partner · ★ {d.partner.rating}</span></div>
+                    {d.partner.phone && <a href={`tel:${d.partner.phone}`} aria-label={`Call ${d.partner.name}`} className="flex h-11 shrink-0 items-center gap-2 rounded-full bg-brand-600 px-4 text-sm font-bold text-white"><Phone className="size-4" aria-hidden /> Call</a>}
                   </div>
                 )}
                 {live && <Map className="mt-3 h-64" points={points} path={d.path} />}
@@ -207,7 +249,7 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
             <h2 className="text-lg font-bold">Delivery details</h2>
             <div className="flex gap-3 text-sm"><MapPin className="mt-0.5 size-5 shrink-0 text-ink-3" /><div><b>{addr.label ?? "Delivery address"}</b><div className="text-ink-2">{addr.recipientName} · {addr.phone}</div><div className="text-ink-3">{[addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", ")}</div>{addr.instructions && <div className="mt-1 text-ink-2">Note for delivery: {addr.instructions}</div>}</div></div>
             {d.vendor && <div className="flex gap-3 text-sm"><Store className="mt-0.5 size-5 shrink-0 text-teal-600" /><div><b>Dispensed by {d.vendor.name}</b><div className="text-ink-3">{d.vendor.address}</div></div></div>}
-            {d.partner && <div className="flex gap-3 text-sm"><Bike className="mt-0.5 size-5 shrink-0 text-info" /><div><b>{d.partner.name}</b> · ★ {d.partner.rating}<div className="text-ink-3 capitalize">{d.partner.vehicle} · contact via support (number masked)</div></div></div>}
+            {d.partner && <div className="flex gap-3 text-sm"><Bike className="mt-0.5 size-5 shrink-0 text-info" /><div><b>{d.partner.name}</b> · ★ {d.partner.rating}<div className="text-ink-3"><span className="capitalize">{d.partner.vehicle}</span>{d.partner.phone && <span> · {d.partner.phone}</span>}</div></div></div>}
           </Card>
 
           <Card className="p-4 md:p-5">

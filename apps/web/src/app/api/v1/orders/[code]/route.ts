@@ -1,5 +1,5 @@
 import { route } from "@/lib/api";
-import { can, notFound, orderTracking, refundsOf, spinState } from "@medical/core";
+import { can, consultOf, notFound, orderTracking, refundsOf, spinState } from "@medical/core";
 import { db, orderItems, orders, products } from "@medical/database";
 import { eq } from "drizzle-orm";
 
@@ -11,5 +11,6 @@ export const GET = route({ auth: true }, async ({ user, params }) => {
   const showOtp = o.userId === user!.id;
   const spin = showOtp ? await spinState(t!.order) : null;
   const refund = (await refundsOf([o.id])).map(({ id, amount, status, processedAt }) => ({ id, amount, status, processedAt }));
-  return { ...t, items, spin, refunds: refund, order: { ...t!.order, pickupOtp: undefined, deliveryOtp: showOtp ? t!.order.deliveryOtp : undefined } };
+  const consult = showOtp ? await consultOf(o.id) : null;
+  return { ...t, items, spin, consult, refunds: refund, order: { ...t!.order, pickupOtp: undefined, deliveryOtp: showOtp ? t!.order.deliveryOtp : undefined } };
 });

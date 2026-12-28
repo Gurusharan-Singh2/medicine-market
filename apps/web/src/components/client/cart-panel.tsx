@@ -221,7 +221,7 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
           </ul>
           {q?.rxRequired && (
             <p className="mt-1 flex gap-2 rounded-xl bg-warn-bg p-3 text-xs text-warn">
-              <FileText className="size-4 shrink-0" /> Prescription medicines in your cart. Attach a prescription at checkout; a pharmacist verifies it before dispatch.
+              <FileText className="size-4 shrink-0" /> Prescription medicines in your cart. Add a prescription at checkout. If you have none, you see there whether a doctor can call you.
             </p>
           )}
         </section>

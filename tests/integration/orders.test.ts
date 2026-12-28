@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as core from "../../packages/core/src";
-import { addresses, closeDb, coupons, deliveryAssignments, deliveryEarnings, ledgerEntries, orderStatusHistory, orders, payments, vendorAssignments } from "../../packages/database/src";
+import { addresses, closeDb, coupons, deliveryAssignments, deliveryEarnings, ledgerEntries, orderStatusHistory, orders, payments, prescriptions, products, vendorAssignments, vendorInventory } from "../../packages/database/src";
 import { and, eq, sql } from "drizzle-orm";
 import { db, inventory, makeCustomer, openDeliveryOffer, openVendorOffer, order, otcProducts, partnersOnline, rxProduct, uploadRx } from "./helpers";
 
@@ -200,6 +200,35 @@ describe("prescriptions", () => {
     await expect(core.reviewPrescription({ id: 1, role: "admin" }, rx, "rejected")).rejects.toThrow(/reason/);
     await core.reviewPrescription({ id: 1, role: "admin" }, rx, "rejected", "Doctor details missing");
     expect((await order(placed.orderId)).status).toBe("cancelled");
+  });
+  it("an approved prescription skips the check for the same medicine only", async () => {
+    const c = await makeCustomer();
+    const admin = { id: 1, role: "admin" as const };
+    const rxMeds = await db.select({ id: products.id }).from(products).innerJoin(vendorInventory, eq(vendorInventory.productId, products.id)).where(and(eq(products.rxRequired, true), eq(products.restricted, false), eq(products.active, true), eq(vendorInventory.vendorId, 1), sql`${vendorInventory.stock} - ${vendorInventory.reserved} > 8`)).limit(2);
+    const [a, b] = rxMeds.map((r) => r.id) as [number, number];
+    const rx = await uploadRx(c.userId);
+    const place = async (...ids: number[]) => (await core.placeOrder({ userId: c.userId, addressId: c.addressId, items: ids.map((productId) => ({ productId, qty: 1 })), paymentMethod: "cod", prescriptionId: rx })).orderId;
+    const status = async (id: number) => (await order(id)).status;
+    const rxStatus = async () => (await db.select({ s: prescriptions.status }).from(prescriptions).where(eq(prescriptions.id, rx)))[0]!.s;
+    await core.reviewPrescription(admin, rx, "approved"); // approved before any order: for no medicine yet
+    const first = await place(a);
+    expect(await status(first)).toBe("rx_review");
+    await core.reviewPrescription(admin, rx, "approved");
+    expect(await status(first)).toBe("awaiting_vendor");
+    expect(await status(await place(a))).toBe("awaiting_vendor"); // same medicine again
+    const other = await place(b);
+    expect(await status(other)).toBe("rx_review");
+    expect(await openVendorOffer(other)).toBeFalsy();
+    await core.reviewPrescription(admin, rx, "rejected", "Not on this prescription");
+    expect([await status(other), await rxStatus()]).toEqual(["cancelled", "approved"]); // only this order
+    expect(await status(await place(a))).toBe("awaiting_vendor");
+    const both = await place(a, b);
+    expect(await status(both)).toBe("rx_review");
+    await core.reviewPrescription(admin, rx, "approved");
+    expect([...(await core.rxApprovedFor([rx])).get(rx)!].sort()).toEqual([a, b].sort());
+    expect(await status(await place(b))).toBe("awaiting_vendor");
+    await db.update(prescriptions).set({ validTill: sql`DATE_SUB(CURRENT_DATE, INTERVAL 1 DAY)` }).where(eq(prescriptions.id, rx));
+    expect(await status(await place(a))).toBe("rx_review"); // the approval is too old
   });
 });
 

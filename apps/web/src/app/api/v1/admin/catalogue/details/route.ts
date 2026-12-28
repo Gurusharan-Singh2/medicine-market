@@ -1,7 +1,7 @@
 import { route } from "@/lib/api";
 import { toCsv } from "@/lib/csv";
 import { FORMS, suggest } from "@/lib/product-details";
-import { audit, invalidate } from "@medical/core";
+import { audit, productsChanged } from "@medical/core";
 import { brands, categories, compositions, db, products, vendorInventory } from "@medical/database";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { z } from "zod";
@@ -36,6 +36,7 @@ const row = z.object({ id: z.coerce.number().int().positive(), name: cell(180), 
 
 /** Corrects existing items. An empty cell leaves the item as it is; stores keep their prices and stock. */
 export const POST = route({ roles: ["admin"], permission: "catalog.manage", body: z.object({ rows: z.array(z.record(z.string().max(60), z.string().max(4000))).min(1).max(100) }) }, async ({ body, user, ip }) => {
+  const changedIds: number[] = [];
   let changed = 0;
   let same = 0;
   const errors: { row: number; message: string }[] = [];
@@ -75,13 +76,14 @@ export const POST = route({ roles: ["admin"], permission: "catalog.manage", body
       }
       await db.update(products).set(set).where(eq(products.id, p.id));
       changed++;
+      changedIds.push(p.id);
     } catch (e) {
       const m = (e as Error).message;
       errors.push({ row: i, message: m.length < 160 && !m.startsWith("Failed query") ? m : "could not be saved" });
     }
   }
   if (changed) {
-    await invalidate("");
+    await productsChanged(changedIds);
     await audit({ id: user!.id, role: user!.role }, "catalogue.corrected", "product", 0, { changed }, ip);
   }
   return { changed, same, errors };

@@ -1242,6 +1242,50 @@ export const refillPreferences = mysqlTable("refill_preferences", {
   updatedAt: updatedAt(),
 });
 
+/** Which doctors may take calls for prescriptions (admin) and who is ready now (doctor). */
+export const doctorCallSettings = mysqlTable("doctor_call_settings", {
+  doctorId: ref("doctor_id")
+    .primaryKey()
+    .references(() => doctors.id, { onDelete: "cascade" }),
+  allowed: boolean("allowed").notNull().default(false),
+  online: boolean("online").notNull().default(false),
+  updatedAt: updatedAt(),
+});
+
+/** A call by a doctor for an order without a prescription, and what the doctor prescribed (core/consults.ts). */
+export const doctorConsults = mysqlTable(
+  "doctor_consults",
+  {
+    id: id(),
+    orderId: ref("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    prescriptionId: ref("prescription_id")
+      .notNull()
+      .references(() => prescriptions.id, { onDelete: "cascade" }),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    status: mysqlEnum("status", ["waiting", "calling", "done", "ended"]).notNull().default("waiting"),
+    attempts: int("attempts").notNull().default(0),
+    doctorId: ref("doctor_id").references(() => doctors.id),
+    /** As they were at the time of the call. */
+    doctorName: varchar("doctor_name", { length: 120 }),
+    doctorQualifications: varchar("doctor_qualifications", { length: 200 }),
+    doctorRegistration: varchar("doctor_registration", { length: 60 }),
+    doctorPhone: varchar("doctor_phone", { length: 20 }),
+    takenAt: datetime("taken_at"),
+    issuedAt: datetime("issued_at"),
+    patientName: varchar("patient_name", { length: 120 }),
+    patientAge: int("patient_age"),
+    patientSex: mysqlEnum("patient_sex", ["male", "female", "other"]),
+    complaint: varchar("complaint", { length: 500 }),
+    diagnosis: varchar("diagnosis", { length: 500 }),
+    medicines: json("medicines").$type<{ name: string; qty: number; dose: string; days: number }[]>(),
+    advice: varchar("advice", { length: 1000 }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("consult_order_uq").on(t.orderId), uniqueIndex("consult_rx_uq").on(t.prescriptionId), index("consult_status_idx").on(t.status), index("consult_doctor_idx").on(t.doctorId, t.status)],
+);
+
 /** What a customer won on the wheel after an order (core/spin.ts). It works once, for that customer, after the order is delivered. */
 export const spinGifts = mysqlTable(
   "spin_gifts",

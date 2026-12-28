@@ -48,6 +48,8 @@ export const placeOrderSchema = z.object({
   paymentMethod: z.enum(["upi", "card", "netbanking", "cod"]),
   couponCode: z.string().trim().max(30).optional().nullable(),
   prescriptionId: id.optional().nullable(),
+  /** Instead of a prescription: a doctor calls this number. */
+  consultPhone: phone.optional().nullable(),
   tip: z.coerce.number().min(0).max(200).optional(),
   donate: z.boolean().optional(),
   instructions: z.array(z.enum(DELIVERY_INSTRUCTIONS)).max(4).optional(),
@@ -57,6 +59,31 @@ export const placeOrderSchema = z.object({
   /** Spin gifts in the total that was shown. */
   giftIds: z.array(id).max(5).optional(),
 });
+
+/** A doctor added by an admin. */
+export const newDoctorSchema = z.object({
+  name: z.string().trim().min(3, "Enter the name").max(120), specializationId: id, qualifications: z.string().trim().min(2, "Enter the qualifications").max(200), registrationNo: z.string().trim().min(3, "Enter the registration number").max(60),
+  experienceYears: z.number().int().min(0).max(70), fee: z.number().min(0).max(100000), clinicName: z.string().trim().min(2, "Enter the clinic").max(160), clinicAddress: z.string().trim().min(5, "Enter the clinic address").max(255), cityId: id, phone, languages: z.string().trim().min(2).max(160), email,
+});
+
+/** What a doctor does with a call (doctor portal). */
+export const doctorCallSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("online"), online: z.boolean() }),
+  z.object({ action: z.literal("take"), id }),
+  z.object({ action: z.literal("no_answer"), id }),
+  z.object({ action: z.literal("decline"), id, reason: z.string().trim().min(3, "Tell the customer why").max(300) }),
+  z.object({
+    action: z.literal("issue"), id,
+    patientName: z.string().trim().min(2, "Enter the patient's name").max(120),
+    patientAge: z.coerce.number({ error: "Enter the age" }).int().min(0).max(120),
+    patientSex: z.enum(["male", "female", "other"], { error: "Choose the sex" }),
+    complaint: z.string().trim().min(3, "Enter the complaint").max(500),
+    diagnosis: z.string().trim().min(3, "Enter the diagnosis").max(500),
+    advice: z.string().trim().max(1000).optional(),
+    medicines: z.array(z.object({ dose: z.string().trim().min(2, "Enter the dose of every medicine").max(160), days: z.coerce.number({ error: "Enter the days" }).int().min(1, "Enter the days").max(180) })).min(1).max(50),
+    confirmed: z.literal(true, { error: "Confirm that you have spoken to the patient" }),
+  }),
+]);
 
 export const rxReviewSchema = z.object({ action: z.enum(["approved", "rejected", "needs_clarity"]), reason: z.string().trim().max(500).optional() });
 export const vendorRespondSchema = z.object({ accept: z.boolean(), reason: z.string().trim().max(255).optional() });
@@ -76,6 +103,31 @@ export const inventoryUpdateSchema = z.object({
   stock: z.coerce.number().int().min(0).max(100000),
   batchNo: z.string().trim().max(40).optional(),
   expiry: dateStr.optional(),
+});
+
+/** One product as edited in the admin catalogue, with the price and stock of the stores that sell it. */
+export const productEditSchema = z.object({
+  name: z.string().trim().min(2, "Enter a name").max(180),
+  categoryId: id,
+  brand: z.string().trim().max(100),
+  manufacturer: z.string().trim().max(140),
+  composition: z.string().trim().max(160),
+  form: z.string().trim().min(2, "Choose a form").max(40),
+  strength: z.string().trim().max(60),
+  packSize: z.string().trim().min(1, "Enter the pack size").max(60),
+  mrp: z.number({ error: "Enter the MRP" }).positive("The MRP must be more than 0").max(100000),
+  gstPct: z.number({ error: "Enter the GST" }).min(0).max(28),
+  rxRequired: z.boolean(),
+  isDemo: z.boolean(),
+  description: z.string().trim().max(8000),
+  storage: z.string().trim().max(255),
+  imageUrl: z.string().max(255),
+  stores: z.array(z.object({
+    inventoryId: id,
+    price: z.number({ error: "Enter a price for every store" }).positive("A price must be more than 0").max(100000),
+    /** Left out when it was not touched, so that sales made meanwhile are not undone. */
+    stock: z.object({ from: z.number().int(), to: z.number({ error: "Enter the stock" }).int("Stock is a whole number").min(0).max(100000) }).optional(),
+  })).max(200),
 });
 
 export const vendorRegistrationSchema = z.object({
