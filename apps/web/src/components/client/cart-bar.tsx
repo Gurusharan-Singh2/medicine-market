@@ -4,7 +4,7 @@ import type { Quote } from "@medical/core";
 import { ChevronRight, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useCart } from "./cart-context";
 import { openCart } from "./cart-panel";
 import { api } from "./fetcher";
@@ -18,6 +18,15 @@ export function CartBar({ freeAbove }: { freeAbove: number }) {
   const hidden = !count || HIDDEN.some((p) => path.startsWith(p));
   const lines = useMemo(() => Object.entries(items).map(([id, qty]) => ({ productId: Number(id), qty })), [items]);
   const key = JSON.stringify(lines);
+  // The cart can be known before this part of the page is hydrated; the server never draws the bar.
+  const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
+  // Another delivery place can mean another pharmacy, price and message.
+  const [place, setPlace] = useState(0);
+  useEffect(() => {
+    const changed = () => setPlace((n) => n + 1);
+    window.addEventListener("location-changed", changed);
+    return () => window.removeEventListener("location-changed", changed);
+  }, []);
   const [quote, setQuote] = useState<{ key: string; q: Quote } | null>(null);
 
   // The same price as in the cart itself. The last total stays (dimmed) until the new one is there.
@@ -30,9 +39,9 @@ export function CartBar({ freeAbove }: { freeAbove: number }) {
         .catch(() => {});
     }, 250);
     return () => { current = false; clearTimeout(t); };
-  }, [key, hidden]);
+  }, [key, hidden, place]);
 
-  if (hidden) return null;
+  if (hidden || !hydrated) return null;
   const q = quote?.q;
   const fresh = quote?.key === key;
   const goods = q?.totals ? Number(q.totals.itemsTotal) : null; // decides about free delivery

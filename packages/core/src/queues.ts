@@ -22,6 +22,8 @@ function qstashClient(): Client | null {
 function qstashBaseUrl(): string | null {
   const raw =
     process.env.QSTASH_CALLBACK_BASE_URL ||
+    // The address of a single deployment can ask for a Vercel login, which QStash does not have.
+    (process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "") ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : process.env.NEXT_PUBLIC_SITE_URL);
   if (!raw) return null;
   const trimmed = raw.replace(/\/+$/, "");
@@ -64,6 +66,8 @@ function queue(name: string): Queue | null {
 export type TimeoutJob =
   | { kind: "vendor_offer"; assignmentId: number }
   | { kind: "delivery_offer"; assignmentId: number }
+  /** Nobody was free: look for a rider again. */
+  | { kind: "partner_search"; orderId: number }
   | { kind: "publish_scheduled_posts" };
 
 /** Enqueue a delayed timeout check via QStash (when configured) or BullMQ. API sweeps still act as fallback. */

@@ -31,7 +31,7 @@ const pickText = ({ title, text }: { title: string; text: string }) => ({ title,
 export async function SiteHeader() {
   const [loc, user, { theme, preview }, checkout, ops] = await Promise.all([getLocation(), currentUser(), getActiveTheme(), getSetting("checkout"), currentOperations()]);
   const svc = loc ? await checkServiceability(loc).catch(() => null) : null;
-  const state = loc ? { label: loc.label, serviceable: !!svc?.serviceable, eta: svc ? etaText(svc) : undefined, reason: svc?.reason, blocked: svc?.code === "pincode", closed: !!ops.paused } : null;
+  const state = loc ? { label: loc.label, serviceable: !!svc?.serviceable, eta: svc ? etaText(svc) : undefined, reason: svc?.reason, blocked: svc?.code === "pincode", closed: !!ops.paused, addressId: user && loc.keptFor === user.id ? loc.addressId : undefined } : null;
   const name = user?.name?.split(" ")[0];
   const freeAbove = checkout.deliveryFee.freeAbove;
   const auto = freeAbove > 0 ? { title: `Free delivery on orders above ${inr(freeAbove)}`, text: "" } : null;

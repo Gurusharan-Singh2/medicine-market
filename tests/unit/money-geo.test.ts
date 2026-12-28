@@ -47,6 +47,15 @@ describe("customer charges (separate from partner payout)", () => {
     expect(deliveryFee(cfg.deliveryFee, 20, 20000)).toBe(6000);
     expect(deliveryFee(cfg.deliveryFee, 4, 50000)).toBe(0);
   });
+  it("charges by distance or in whole rupees when the admin says so", () => {
+    const base = { base: 25, includedKm: 2, perKm: 6, freeAbove: 499, maxFee: 60 };
+    const slabs = { ...base, mode: "slabs" as const, slabs: [{ upToKm: 6, fee: 40 }, { upToKm: 3, fee: 25 }] };
+    expect([1, 3, 3.1, 6, 15].map((km) => deliveryFee(slabs, km, 20000))).toEqual([2500, 2500, 4000, 4000, 4000]);
+    expect(deliveryFee(slabs, 5, 50000)).toBe(0);
+    expect(deliveryFee({ ...slabs, slabs: [] }, 4, 20000)).toBe(3700);
+    expect(deliveryFee(base, 7.58, 20000)).toBe(5848);
+    expect(deliveryFee({ ...base, round: true }, 7.58, 20000)).toBe(5800);
+  });
   it("applies coupon rules", () => {
     expect(couponDiscount({ type: "percent", value: "10", maxDiscount: "100", minOrder: "199" }, 300000).discount).toBe(10000);
     expect(couponDiscount({ type: "flat", value: "50", maxDiscount: null, minOrder: "299" }, 20000).error).toBeTruthy();

@@ -4,11 +4,11 @@
  */
 import { db, deliveryPartnerLocations, notifications, otpCodes, sessions } from "@medical/database";
 import { eq, lt, sql } from "drizzle-orm";
-import { expireDeliveryOffer, expireVendorOffer } from "./orders";
+import { expireDeliveryOffer, expireVendorOffer, searchPartner } from "./orders";
 import { getSetting } from "./settings";
 import { sendPush, pushReady } from "./push";
 import { fcmReady } from "./fcm";
-import { fast2smsReady, sendFast2SmsDlt } from "./otp-providers";
+import { fast2smsReady, openwaReady, sendFast2SmsDlt, sendOpenWaText } from "./otp-providers";
 import type { NotificationJob, TimeoutJob } from "./queues";
 import nodemailer, { type Transporter } from "nodemailer";
 
@@ -103,11 +103,25 @@ function whatsappCloud(): Provider {
   };
 }
 
+/** Messages to our own pharmacies and riders go out as plain WhatsApp texts (OpenWA); customers get templates of the official API. */
+const STAFF_MESSAGES = ["vendor_order_received", "vendor_order_assigned", "delivery_request", "delivery_assigned", "delivery_moved"];
+
+function whatsapp(official: Provider): Provider {
+  return {
+    name: official.name,
+    async send(to, title, body, job) {
+      if (!STAFF_MESSAGES.includes(job.template ?? "")) return official.send(to, title, body, job);
+      if (!openwaReady()) throw new Error("OpenWA is not configured");
+      await sendOpenWaText(to.replace(/\D/g, "").slice(-10), `*${title}*\n${body}${job.link ? `\n\n${siteUrl(job.link)}` : ""}`);
+    },
+  };
+}
+
 export const notificationProviders: Record<"sms" | "email" | "push" | "whatsapp", Provider> = {
   sms: fast2smsReady() ? fast2smsSms() : process.env.MSG91_AUTH_KEY ? msg91Sms() : mock("sms"),
   email: process.env.SMTP_HOST ? smtpEmail() : mock("email"),
   push: pushReady() || fcmReady() ? webPush() : mock("push"),
-  whatsapp: process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID ? whatsappCloud() : mock("whatsapp"),
+  whatsapp: whatsapp(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID ? whatsappCloud() : mock("whatsapp")),
 };
 
 /** Which services are connected, for the admin page. */
@@ -139,6 +153,7 @@ export async function markNotificationFailed(notificationId: number): Promise<vo
 export async function processTimeoutJob(job: TimeoutJob): Promise<void> {
   if (job.kind === "vendor_offer") await expireVendorOffer(job.assignmentId);
   else if (job.kind === "delivery_offer") await expireDeliveryOffer(job.assignmentId);
+  else if (job.kind === "partner_search") await searchPartner(job.orderId, { retry: true });
 }
 
 /** Delete expired OTPs, sessions, and old partner location pings per retention settings. */

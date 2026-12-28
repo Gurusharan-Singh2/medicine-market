@@ -1,10 +1,10 @@
 import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
-  AppError, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
+  AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, runRefillReminders, setRefillDiscount, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
-import { blogPostSchema, categorySchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, spinSchema, storefrontSchema, toneSchema } from "@medical/validation";
+import { blogPostSchema, categorySchema, deliveryRulesSchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, spinSchema, storefrontSchema, toneSchema } from "@medical/validation";
 import {
   banners, blogPosts, categories, cities, coupons, db, deliveryPartners, doctors, laboratories, orders, payoutRules, products, supportTickets, users, servicePincodes, vendorAssignments, vendorLicences, vendors, zones, SECTION, sections, vendorInventory,
 } from "@medical/database";
@@ -86,7 +86,23 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
     await db.update(vendorAssignments).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(vendorAssignments.id, va.id));
     await expireVendorOffer(va.id);
   }),
-  "order.search_partner": h("orders.manage", z.object({ orderId: id }), async (b) => ({ assignmentId: await searchPartner(b.orderId) })),
+  "order.search_partner": h("orders.manage", z.object({ orderId: id }), async (b) => {
+    const asked = await searchPartner(b.orderId, { retry: true });
+    if (asked === null) throw conflict("Riders have already been asked for this order");
+    if (!asked) throw conflict("No rider is free nearby. Choose one yourself, or try again later");
+    return { asked };
+  }),
+  "order.assign_vendor": h("orders.manage", z.object({ orderId: id, vendorId: id, accepted: z.boolean() }), async (b, a) => assignVendor(a, b.orderId, b.vendorId, b.accepted)),
+  "order.assign_partner": h("orders.manage", z.object({ orderId: id, partnerId: id }), async (b, a) => assignPartner(a, b.orderId, b.partnerId)),
+  "delivery.save": h("settings.manage", deliveryRulesSchema, async (b) => {
+    clearSettingsCache();
+    const [checkout, service, assignment] = await Promise.all([getSetting("checkout"), getSetting("service"), getSetting("assignment")]);
+    await setSetting("checkout", { ...checkout, ...b.checkout });
+    await setSetting("service", { ...service, ...b.service });
+    await setSetting("assignment", { ...assignment, ...b.assignment });
+    clearSettingsCache();
+    await areasChanged();
+  }),
   "product.update": h("catalog.manage", z.object({ productId: id, restricted: z.boolean().optional(), active: z.boolean().optional(), verified: z.boolean().optional(), reviewer: z.string().max(120).optional() }), async (b) => {
     await db.update(products).set({ ...(b.restricted !== undefined ? { restricted: b.restricted } : {}), ...(b.active !== undefined ? { active: b.active } : {}), ...(b.verified !== undefined ? { verified: b.verified, reviewedBy: b.verified ? (b.reviewer ?? "Admin") : null, reviewedAt: b.verified ? new Date() : null } : {}) }).where(eq(products.id, b.productId));
   }),

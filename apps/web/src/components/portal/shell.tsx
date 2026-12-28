@@ -1,14 +1,16 @@
+import { NavProgress } from "@/components/client/nav-progress";
 import { Providers } from "@/components/client/providers";
 import { BRAND } from "@/lib/utils";
 import { HeartPulse } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { PortalLogout } from "./logout";
 import { PortalNav, type NavItem } from "./nav";
 
 export function PortalShell({ title, nav, user, children, accent = "bg-brand-500" }: { title: string; nav: NavItem[]; user: { name: string | null; email: string | null }; children: ReactNode; accent?: string }) {
   return (
     <Providers cart={false}>
+      <Suspense><NavProgress /></Suspense>
       <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
         <aside className="hidden border-r border-line bg-white md:flex md:flex-col">
           <Link href={nav[0]?.href ?? "/"} className="flex items-center gap-2 px-4 py-4">

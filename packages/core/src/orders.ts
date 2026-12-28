@@ -25,10 +25,11 @@ import {
   vendorAssignments,
   vendorInventory,
   vendors,
+  users,
   type OrderStatus,
   SHOP_SECTION,
 } from "@medical/database";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { audit, type Actor } from "./audit";
 import { humanCode } from "./codes";
 import { numericCode } from "./crypto";
@@ -38,12 +39,12 @@ import { activeGifts, autoGifts, giftOffers, withoutTable, type ActiveGift, type
 import { deliveryTime, haversineKm, roadProvider, type LatLng } from "./geo";
 import { postLedger } from "./ledger";
 import { fromPaise, pct, toPaise } from "./money";
-import { notify } from "./notifications";
+import { notify, type TemplateKey } from "./notifications";
 import { calculatePayout, snapshotRule, type PayoutBreakdown, type PayoutRule } from "./payout";
 import { scheduleTimeout } from "./queues";
 import { cached, publish } from "./redis";
 import { isOpenNow, nearbyRetailVendors, resolveArea, type NearbyVendor } from "./serviceability";
-import { addressComplete } from "./addresses";
+import { addressComplete, assertPinPlaced } from "./addresses";
 import { pincodeReason, resolvePincode } from "./pincodes";
 import { currentOperations, type OrdersPaused, type Surge } from "./operations";
 import { refillDiscount } from "./refills";
@@ -262,7 +263,9 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
   if (!ranked.length) {
     // Show per-item availability across nearby vendors to help the customer adjust the cart.
     const area = await resolveArea(point);
-    const near = area ? await nearbyRetailVendors(point, area.maxRadiusKm) : [];
+    const all = area ? await nearbyRetailVendors(point, area.maxRadiusKm) : [];
+    const { timeZone } = await getSetting("service");
+    const near = all.filter((v) => isOpenNow(v, new Date(), timeZone));
     const unavailable: number[] = [];
     const priceMap = new Map<number, string>();
     if (near.length) {
@@ -287,7 +290,7 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
     for (const v of valid) if (!priceMap.has(v.productId)) unavailable.push(v.productId);
     return {
       serviceable: near.length > 0,
-      reason: near.length ? (unavailable.length ? "Some items are unavailable nearby" : "No single pharmacy nearby has all items. Try reducing quantities.") : "No partner pharmacy delivers to this location yet",
+      reason: near.length ? (unavailable.length ? "Some items are unavailable nearby" : "No single pharmacy nearby has all items. Try reducing quantities.") : all.length ? `Pharmacies near you are closed now. They open at ${clock(all.map((v) => v.openTime).sort()[0]!)}.` : "No partner pharmacy delivers to this location yet",
       lines: baseLines((id) => priceMap.get(id) ?? null),
       totals: null,
       rxRequired,
@@ -326,6 +329,9 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
     unavailable: [],
   };
 }
+
+/** "09:00:00" → "9:00 am" */
+const clock = (hms: string) => { const [hh = 0, mm = 0] = hms.split(":").map(Number); return `${hh % 12 || 12}:${String(mm).padStart(2, "0")} ${hh < 12 ? "am" : "pm"}`; };
 
 /* ------------------------------------------------------------------ history helper */
 
@@ -412,6 +418,7 @@ export async function placeOrder(input: PlaceOrderInput) {
   if (!addr) throw badRequest("Please select a delivery address");
   if (!addressComplete(addr)) throw new AppError(422, "address_incomplete", "Add the house number, name and mobile number of this address first");
   const point = { lat: Number(addr.lat), lng: Number(addr.lng), pincode: addr.pincode };
+  await assertPinPlaced(point);
   const prods = await loadProducts(input.items.map((i) => i.productId));
   if (prods.length !== new Set(input.items.map((i) => i.productId)).size) throw badRequest("Some products are no longer available");
   if (prods.some((p) => p.restricted || !p.active)) throw badRequest("Your cart contains products that cannot be ordered online");
@@ -560,6 +567,27 @@ export async function releaseToFulfilment(orderId: number) {
   if (o.vendorId) await offerToVendor(o.id, o.vendorId);
 }
 
+/** Push to a pharmacy or rider, and WhatsApp when that is switched on in Admin. QStash delivers both. */
+async function notifyStaff(userId: number, template: TemplateKey, vars: Record<string, string | number>, link: string) {
+  const { whatsapp } = await getSetting("assignment");
+  await notify(userId, template, vars, link, { channels: whatsapp ? ["push", "whatsapp"] : ["push"] });
+}
+
+/** Tells every admin that an order can't go on by itself. */
+async function askAdmins(orderId: number, code: string, reason: string) {
+  const admins = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.status, "active"))).limit(10);
+  for (const a of admins) await notify(a.id, "order_needs_help", { code, reason }, `/admin/orders?code=${code}`);
+  await publish("admin", "order_needs_help", { orderId });
+}
+
+/** Adds a note to the order's history, unless it is already the last one. */
+async function noteOnce(orderId: number, status: OrderStatus, note: string): Promise<boolean> {
+  const [last] = await db.select({ note: orderStatusHistory.note }).from(orderStatusHistory).where(eq(orderStatusHistory.orderId, orderId)).orderBy(desc(orderStatusHistory.id)).limit(1);
+  if (last?.note === note) return false;
+  await db.insert(orderStatusHistory).values({ orderId, status, note });
+  return true;
+}
+
 async function offerToVendor(orderId: number, vendorId: number) {
   const asg = await getSetting("assignment");
   const expiresAt = new Date(Date.now() + asg.vendorAcceptSeconds * 1000);
@@ -569,7 +597,7 @@ async function offerToVendor(orderId: number, vendorId: number) {
   await scheduleTimeout({ kind: "vendor_offer", assignmentId: res.insertId }, asg.vendorAcceptSeconds * 1000 + 500);
   const [v] = await db.select({ userId: vendors.userId }).from(vendors).where(eq(vendors.id, vendorId)).limit(1);
   const [o] = await db.select({ code: orders.code }).from(orders).where(eq(orders.id, orderId)).limit(1);
-  if (v && o) await notify(v.userId, "vendor_order_received", { code: o.code, seconds: asg.vendorAcceptSeconds }, `/vendor/orders`);
+  if (v && o) await notifyStaff(v.userId, "vendor_order_received", { code: o.code, seconds: asg.vendorAcceptSeconds }, "/vendor");
   await publish(`vendor:${vendorId}`, "vendor_offer", { orderId, assignmentId: res.insertId, expiresAt: expiresAt.toISOString() });
   await broadcastOrder(orderId);
 }
@@ -639,7 +667,7 @@ export async function vendorRespond(userId: number, assignmentId: number, accept
   if (outcome.accepted) {
     await notify(outcome.order.userId, "order_accepted", { code: outcome.order.code, vendor: v.businessName }, `/account/orders/${outcome.order.code}`);
     await broadcastOrder(outcome.order.id);
-    await searchPartner(outcome.order.id);
+    await searchPartner(outcome.order.id, { retry: true });
   } else {
     await reassignVendor(outcome.order.id);
   }
@@ -670,6 +698,14 @@ export async function reassignVendor(orderId: number) {
         return;
       }
     }
+  }
+  // The last pharmacy has already given its stock back.
+  await db.update(orders).set({ vendorId: null }).where(and(eq(orders.id, orderId), eq(orders.status, "awaiting_vendor")));
+  if (asg.noVendor === "admin") {
+    const reason = "No pharmacy accepted. Please assign one.";
+    if (await noteOnce(orderId, "awaiting_vendor", reason)) await askAdmins(orderId, o.code, reason);
+    await broadcastOrder(orderId);
+    return;
   }
   await cancelOrder(null, orderId, "No nearby pharmacy could fulfil this order", true);
 }
@@ -706,69 +742,97 @@ async function activeRule(cityId: number | null, zoneId: number | null): Promise
   return pick as unknown as PayoutRule & { id: number };
 }
 
-export async function estimateEarnings(orderId: number, partner: { lat: number; lng: number }) {
+/** Everything about a delivery that is the same for every rider: pharmacy, way to the customer and pay rule. */
+async function deliveryJob(orderId: number) {
   const [o] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!o?.vendorId) throw notFound();
-  const [v] = await db.select({ lat: vendors.lat, lng: vendors.lng }).from(vendors).where(eq(vendors.id, o.vendorId)).limit(1);
+  const [v] = await db.select({ name: vendors.businessName, lat: vendors.lat, lng: vendors.lng }).from(vendors).where(eq(vendors.id, o.vendorId)).limit(1);
   const vendorPt = { lat: Number(v!.lat), lng: Number(v!.lng) };
-  const pickup = await roadProvider().route(partner, vendorPt);
-  const drop = await roadProvider().route(vendorPt, { lat: Number(o.deliveryLat), lng: Number(o.deliveryLng) });
-  const rule = await activeRule(o.cityId, o.zoneId);
-  const weather = await getSetting("weather");
-  const breakdown = calculatePayout(rule, { pickupKm: pickup.km, dropKm: drop.km, orderValue: o.itemsTotal, badWeather: weather.badWeather, tip: o.tip });
-  return { rule, breakdown, pickup, drop };
+  const [drop, rule, weather] = await Promise.all([roadProvider().route(vendorPt, { lat: Number(o.deliveryLat), lng: Number(o.deliveryLng) }), activeRule(o.cityId, o.zoneId), getSetting("weather")]);
+  return {
+    order: o,
+    vendor: v!,
+    vendorPt,
+    /** `from`: where the rider is; null when unknown, then only the way to the customer counts. */
+    async estimate(from: LatLng | null) {
+      const pickup = from ? await roadProvider().route(from, vendorPt) : { km: 0, minutes: 0 };
+      const breakdown = calculatePayout(rule, { pickupKm: pickup.km, dropKm: drop.km, orderValue: o.itemsTotal, badWeather: weather.badWeather, tip: o.tip });
+      return { pickupKm: String(pickup.km), dropKm: String(drop.km), earningsEstimate: breakdown.earnings, payoutRuleId: rule.id, ruleSnapshot: snapshotRule(rule as PayoutRule & Record<string, unknown>) as unknown as Record<string, unknown> };
+    },
+  };
 }
 
-export async function searchPartner(orderId: number) {
+const positionOf = (p: { lastLat: string | null; lastLng: string | null }): LatLng | null => (p.lastLat && p.lastLng ? { lat: Number(p.lastLat), lng: Number(p.lastLng) } : null);
+
+/** Orders a rider may still be given to. */
+const NEEDS_RIDER: OrderStatus[] = ["vendor_accepted", "preparing", "ready_for_pickup", "searching_partner"];
+const NO_RIDER = "Looking for a delivery partner";
+const RETRY_MS = 2 * 60_000;
+const RETRY_FOR_MS = 60 * 60_000;
+
+/**
+ * Asks riders near the pharmacy to deliver an order: all of them together, or one after the other (Admin → Delivery
+ * rules). The first to accept gets it, see partnerRespond(). `retry`: when nobody is free, look again a little later.
+ * Returns how many riders were asked, or null when the order needs no search.
+ */
+export async function searchPartner(orderId: number, opts: { retry?: boolean } = {}): Promise<number | null> {
   const [o] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
-  if (!o?.vendorId || !["vendor_accepted", "preparing", "ready_for_pickup", "searching_partner"].includes(o.status)) return null;
-  const [active] = await db
-    .select({ id: deliveryAssignments.id })
-    .from(deliveryAssignments)
-    .where(and(eq(deliveryAssignments.orderId, orderId), inArray(deliveryAssignments.status, ["offered", "accepted"])))
-    .limit(1);
-  if (active) return null;
+  if (!o?.vendorId || !NEEDS_RIDER.includes(o.status)) return null;
+  const asked = await db.select({ partnerId: deliveryAssignments.partnerId, status: deliveryAssignments.status }).from(deliveryAssignments).where(eq(deliveryAssignments.orderId, orderId));
+  if (asked.some((a) => a.status === "offered" || a.status === "accepted")) return null;
   const asg = await getSetting("assignment");
-  const tried = (await db.select({ p: deliveryAssignments.partnerId }).from(deliveryAssignments).where(eq(deliveryAssignments.orderId, orderId))).map((r) => r.p);
-  const [v] = await db.select({ lat: vendors.lat, lng: vendors.lng, name: vendors.businessName }).from(vendors).where(eq(vendors.id, o.vendorId)).limit(1);
-  const vendorPt = { lat: Number(v!.lat), lng: Number(v!.lng) };
-  const freshSince = new Date(Date.now() - 10 * 60_000);
-  const busy = db.select({ p: deliveryAssignments.partnerId }).from(deliveryAssignments).where(inArray(deliveryAssignments.status, ["offered", "accepted"]));
-  const candidates = await db
+  const all = asg.partnerMode !== "one";
+  const silent = new Map<number, number>();
+  const refused = new Set<number>();
+  for (const a of asked) {
+    if (a.status === "expired") silent.set(a.partnerId, (silent.get(a.partnerId) ?? 0) + 1);
+    else refused.add(a.partnerId);
+  }
+  const job = await deliveryJob(orderId);
+  // A rider with an open question can be asked about a second order too, but only if everybody is asked together.
+  const busy = db.select({ p: deliveryAssignments.partnerId }).from(deliveryAssignments).where(inArray(deliveryAssignments.status, all ? ["accepted"] : ["offered", "accepted"]));
+  const riders = await db
     .select()
     .from(deliveryPartners)
-    .where(and(eq(deliveryPartners.online, true), eq(deliveryPartners.kycStatus, "approved"), gt(deliveryPartners.lastSeenAt, freshSince), notInArray(deliveryPartners.id, busy), tried.length ? notInArray(deliveryPartners.id, tried) : undefined));
-  const ranked = candidates
-    .filter((p) => p.lastLat && p.lastLng)
-    .map((p) => ({ p, km: haversineKm({ lat: Number(p.lastLat), lng: Number(p.lastLng) }, vendorPt) }))
+    .where(and(eq(deliveryPartners.online, true), eq(deliveryPartners.kycStatus, "approved"), gt(deliveryPartners.lastSeenAt, new Date(Date.now() - asg.partnerSeenMinutes * 60_000)), notInArray(deliveryPartners.id, busy)));
+  const chosen = riders
+    .filter((p) => !refused.has(p.id) && (silent.get(p.id) ?? 0) < asg.partnerRounds)
+    .flatMap((p) => { const at = positionOf(p); return at ? [{ p, at, km: haversineKm(at, job.vendorPt), times: silent.get(p.id) ?? 0 }] : []; })
     .filter((x) => x.km <= asg.partnerSearchKm)
-    .sort((a, b) => a.km - b.km);
-  if (!ranked.length || tried.length >= asg.maxPartnerAttempts) {
-    if (o.status !== "searching_partner" && o.status === "ready_for_pickup") await setStatus(db, o.id, "searching_partner", "Looking for a delivery partner");
-    else await db.insert(orderStatusHistory).values({ orderId: o.id, status: "searching_partner", note: "Looking for a delivery partner" });
+    .sort((a, b) => a.times - b.times || a.km - b.km)
+    .slice(0, all ? asg.partnersAtOnce : 1);
+
+  if (!chosen.length) {
+    if (o.status === "ready_for_pickup") await db.update(orders).set({ status: "searching_partner" }).where(and(eq(orders.id, o.id), eq(orders.status, "ready_for_pickup")));
+    if (await noteOnce(o.id, "searching_partner", NO_RIDER)) await askAdmins(o.id, o.code, "No rider is free. You can assign one.");
     await broadcastOrder(o.id);
-    return null;
+    if (opts.retry && Date.now() - o.createdAt.getTime() < RETRY_FOR_MS) await scheduleTimeout({ kind: "partner_search", orderId }, RETRY_MS);
+    return 0;
   }
-  const chosen = ranked[0]!.p;
-  const est = await estimateEarnings(orderId, { lat: Number(chosen.lastLat), lng: Number(chosen.lastLng) });
+
+  const offers = await Promise.all(chosen.map(async (x) => ({ ...x, ...(await job.estimate(x.at)) })));
   const expiresAt = new Date(Date.now() + asg.deliveryOfferSeconds * 1000);
-  const [res] = await db.insert(deliveryAssignments).values({
-    orderId,
-    partnerId: chosen.id,
-    status: "offered",
-    pickupKm: String(est.pickup.km),
-    dropKm: String(est.drop.km),
-    earningsEstimate: est.breakdown.earnings,
-    payoutRuleId: est.rule.id,
-    ruleSnapshot: snapshotRule(est.rule as PayoutRule & Record<string, unknown>) as unknown as Record<string, unknown>,
-    offeredAt: new Date(),
-    expiresAt,
+  const sent = await db.transaction(async (tx) => {
+    // Two searches can run at the same moment (a rider going online, a timer): the second one stops here.
+    const [locked] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!locked || !NEEDS_RIDER.includes(locked.status)) return null;
+    const [open] = await tx.select({ id: deliveryAssignments.id }).from(deliveryAssignments).where(and(eq(deliveryAssignments.orderId, orderId), inArray(deliveryAssignments.status, ["offered", "accepted"]))).limit(1);
+    if (open) return null;
+    const ids: number[] = [];
+    for (const x of offers) {
+      const [r] = await tx.insert(deliveryAssignments).values({ orderId, partnerId: x.p.id, status: "offered", pickupKm: x.pickupKm, dropKm: x.dropKm, earningsEstimate: x.earningsEstimate, payoutRuleId: x.payoutRuleId, ruleSnapshot: x.ruleSnapshot, offeredAt: new Date(), expiresAt });
+      ids.push(r.insertId);
+    }
+    await tx.insert(orderStatusHistory).values({ orderId, status: "searching_partner", note: offers.length > 1 ? `Delivery request sent to ${offers.length} riders nearby` : "Delivery request sent to a nearby partner" });
+    return ids;
   });
-  await db.insert(orderStatusHistory).values({ orderId, status: "searching_partner", note: "Delivery request sent to a nearby partner" });
-  await scheduleTimeout({ kind: "delivery_offer", assignmentId: res.insertId }, asg.deliveryOfferSeconds * 1000 + 500);
-  await notify(chosen.userId, "delivery_request", { vendor: v!.name, earnings: est.breakdown.earnings }, "/delivery-partner");
-  await publish(`partner:${chosen.id}`, "delivery_request", { assignmentId: res.insertId, expiresAt: expiresAt.toISOString() });
-  return res.insertId;
+  if (!sent) return null;
+  await scheduleTimeout({ kind: "delivery_offer", assignmentId: sent[0]! }, asg.deliveryOfferSeconds * 1000 + 500); // one timer for all of them
+  await Promise.all(offers.map(async (x, i) => {
+    await publish(`partner:${x.p.id}`, "delivery_request", { assignmentId: sent[i], expiresAt: expiresAt.toISOString() });
+    await notifyStaff(x.p.userId, "delivery_request", { vendor: job.vendor.name, earnings: x.earningsEstimate }, "/delivery-partner");
+  }));
+  return sent.length;
 }
 
 async function partnerForUser(userId: number) {
@@ -806,41 +870,193 @@ export async function partnerOffer(userId: number) {
   return { ...r, totalKm: Math.round(totalKm * 10) / 10, etaMins: Math.round((totalKm / 20) * 60) + 5, collectAmount: r.paymentMethod === "cod" ? r.total : "0.00" };
 }
 
+/** Reason of a request that ended because another rider was faster. */
+const TAKEN = "taken";
+const takenError = () => new AppError(409, "taken", "Already picked by another rider");
+
+/** The last request of this rider that another rider got, for a few minutes, so that the app can say why it is gone. */
+export async function partnerMissed(userId: number) {
+  const p = await partnerForUser(userId);
+  const [a] = await db
+    .select({ id: deliveryAssignments.id, vendorName: vendors.businessName })
+    .from(deliveryAssignments)
+    .innerJoin(orders, eq(orders.id, deliveryAssignments.orderId))
+    .leftJoin(vendors, eq(vendors.id, orders.vendorId))
+    .where(and(eq(deliveryAssignments.partnerId, p.id), eq(deliveryAssignments.status, "cancelled"), eq(deliveryAssignments.failureReason, TAKEN), gt(deliveryAssignments.respondedAt, new Date(Date.now() - 10 * 60_000))))
+    .orderBy(desc(deliveryAssignments.respondedAt))
+    .limit(1);
+  return a ?? null;
+}
+
+/** Ends the open requests of other riders for an order. Returns those riders. */
+async function withdrawOffers(tx: Tx, orderId: number, exceptId = 0) {
+  const others = await tx.select({ id: deliveryAssignments.id, partnerId: deliveryAssignments.partnerId }).from(deliveryAssignments).where(and(eq(deliveryAssignments.orderId, orderId), eq(deliveryAssignments.status, "offered"), ne(deliveryAssignments.id, exceptId)));
+  if (others.length) await tx.update(deliveryAssignments).set({ status: "cancelled", failureReason: TAKEN, respondedAt: new Date() }).where(inArray(deliveryAssignments.id, others.map((x) => x.id)));
+  return others.map((x) => x.partnerId);
+}
+
+/** A rider who got an order is not asked about others any more; those orders go on with the other riders. */
+async function dropOtherOffers(partnerId: number) {
+  const open = await db.select({ id: deliveryAssignments.id, orderId: deliveryAssignments.orderId }).from(deliveryAssignments).where(and(eq(deliveryAssignments.partnerId, partnerId), eq(deliveryAssignments.status, "offered")));
+  for (const a of open) {
+    await db.update(deliveryAssignments).set({ status: "expired", respondedAt: new Date(), failureReason: "busy" }).where(and(eq(deliveryAssignments.id, a.id), eq(deliveryAssignments.status, "offered")));
+    await searchPartner(a.orderId, { retry: true });
+  }
+}
+
 export async function partnerRespond(userId: number, assignmentId: number, accept: boolean, reason?: string) {
   const p = await partnerForUser(userId);
   if (p.kycStatus !== "approved") throw forbidden("Your account is awaiting approval");
+  const [mine] = await db.select({ orderId: deliveryAssignments.orderId, partnerId: deliveryAssignments.partnerId }).from(deliveryAssignments).where(eq(deliveryAssignments.id, assignmentId)).limit(1);
+  if (!mine || mine.partnerId !== p.id) throw notFound("Request not found");
   const out = await db.transaction(async (tx) => {
+    // The order first, for every rider: whoever locks it first gets it, the others wait here and then see that it is gone.
+    const [o] = await tx.select().from(orders).where(eq(orders.id, mine.orderId)).for("update");
+    if (!o) throw notFound();
     const [a] = await tx.select().from(deliveryAssignments).where(eq(deliveryAssignments.id, assignmentId)).for("update");
-    if (!a || a.partnerId !== p.id) throw notFound("Request not found");
+    if (!a) throw notFound("Request not found");
+    if (a.status === "cancelled" && a.failureReason === TAKEN) throw takenError();
     if (a.status !== "offered") throw conflict("This request is no longer available");
     if (a.expiresAt < new Date()) throw conflict("This request has expired");
-    const [o] = await tx.select().from(orders).where(eq(orders.id, a.orderId)).for("update");
-    if (!o) throw notFound();
-    const [other] = await tx
-      .select({ id: deliveryAssignments.id })
-      .from(deliveryAssignments)
-      .where(and(eq(deliveryAssignments.orderId, o.id), eq(deliveryAssignments.status, "accepted")))
-      .limit(1);
-    if (accept && other) throw conflict("Another partner already accepted this order");
-    if (accept && ["cancelled", "delivered"].includes(o.status)) throw conflict("Order is no longer active");
-    await tx
-      .update(deliveryAssignments)
-      .set({ status: accept ? "accepted" : "rejected", respondedAt: new Date(), failureReason: accept ? null : (reason ?? "declined") })
-      .where(eq(deliveryAssignments.id, a.id));
-    if (accept) {
-      const headline = ["ready_for_pickup", "searching_partner"].includes(o.status);
-      await setStatus(tx, o.id, "partner_assigned", `${p.name} is assigned`, userId, headline);
+    if (!accept) {
+      await tx.update(deliveryAssignments).set({ status: "rejected", respondedAt: new Date(), failureReason: reason ?? "declined" }).where(eq(deliveryAssignments.id, a.id));
+      return { o, others: [] };
+    }
+    const [other] = await tx.select({ id: deliveryAssignments.id }).from(deliveryAssignments).where(and(eq(deliveryAssignments.orderId, o.id), eq(deliveryAssignments.status, "accepted"))).limit(1);
+    if (other) throw takenError();
+    if (!NEEDS_RIDER.includes(o.status)) throw conflict("Order is no longer active");
+    // Asked about two orders at once: only one can be accepted.
+    await tx.select({ id: deliveryPartners.id }).from(deliveryPartners).where(eq(deliveryPartners.id, p.id)).for("update");
+    const [job] = await tx.select({ id: deliveryAssignments.id }).from(deliveryAssignments).where(and(eq(deliveryAssignments.partnerId, p.id), eq(deliveryAssignments.status, "accepted"))).limit(1);
+    if (job) throw conflict("Finish your current delivery first");
+    await tx.update(deliveryAssignments).set({ status: "accepted", respondedAt: new Date(), failureReason: null }).where(eq(deliveryAssignments.id, a.id));
+    const others = await withdrawOffers(tx, o.id, a.id);
+    await setStatus(tx, o.id, "partner_assigned", `${p.name} is assigned`, userId, ["ready_for_pickup", "searching_partner"].includes(o.status));
+    return { o, others };
+  });
+  await audit({ id: userId, role: "delivery" }, accept ? "delivery.accept" : "delivery.reject", "order", out.o.id);
+  if (accept) {
+    if (out.others.length) await publish(out.others.map((id) => `partner:${id}`), "delivery_taken", { orderId: out.o.id });
+    await notify(out.o.userId, "partner_assigned", { code: out.o.code, partner: p.name.split(" ")[0] ?? p.name }, `/account/orders/${out.o.code}`);
+    await broadcastOrder(out.o.id);
+    await dropOtherOffers(p.id);
+  } else {
+    await searchPartner(out.o.id, { retry: true });
+  }
+  return accept;
+}
+
+/* ------------------------------------------------------------------ assignment by an admin */
+
+/** Pharmacies and riders an admin can choose from for an order, the best ones first. */
+export async function assignmentChoices(orderId: number) {
+  const [o] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!o) throw notFound("Order not found");
+  const [items, shops, riders, jobs, svc, asg] = await Promise.all([
+    db.select({ productId: orderItems.productId, name: orderItems.name, qty: orderItems.qty }).from(orderItems).where(eq(orderItems.orderId, orderId)),
+    db.select().from(vendors).where(and(eq(vendors.kycStatus, "approved"), eq(vendors.sectionId, SHOP_SECTION))),
+    db.select().from(deliveryPartners).where(eq(deliveryPartners.kycStatus, "approved")),
+    db.select({ partnerId: deliveryAssignments.partnerId, orderId: deliveryAssignments.orderId, code: orders.code }).from(deliveryAssignments).innerJoin(orders, eq(orders.id, deliveryAssignments.orderId)).where(eq(deliveryAssignments.status, "accepted")),
+    getSetting("service"),
+    getSetting("assignment"),
+  ]);
+  const stock = shops.length && items.length ? await db.select({ vendorId: vendorInventory.vendorId, productId: vendorInventory.productId, free: sql<number>`${vendorInventory.stock} - ${vendorInventory.reserved}` }).from(vendorInventory).where(and(inArray(vendorInventory.productId, items.map((i) => i.productId)), eq(vendorInventory.active, true))) : [];
+  const drop = { lat: Number(o.deliveryLat), lng: Number(o.deliveryLng) };
+  const at = shops.find((v) => v.id === o.vendorId);
+  const pickup = at ? { lat: Number(at.lat), lng: Number(at.lng) } : null;
+  const km = (a: LatLng, b: LatLng) => Math.round(haversineKm(a, b) * 10) / 10;
+  return {
+    code: o.code,
+    status: o.status,
+    canAssignPharmacy: VENDOR_CAN_CHANGE.includes(o.status) && !jobs.some((j) => j.orderId === o.id),
+    canAssignRider: RIDER_CAN_CHANGE.includes(o.status),
+    pharmacies: shops
+      .map((v) => ({
+        id: v.id,
+        name: v.businessName,
+        km: km({ lat: Number(v.lat), lng: Number(v.lng) }, drop),
+        open: v.acceptingOrders && isOpenNow(v, new Date(), svc.timeZone),
+        // The current pharmacy holds the items for this very order.
+        missing: v.id === o.vendorId ? [] : items.filter((i) => !stock.some((s) => s.vendorId === v.id && s.productId === i.productId && Number(s.free) >= i.qty)).map((i) => i.name),
+        current: v.id === o.vendorId,
+      }))
+      .sort((a, b) => Number(b.current) - Number(a.current) || a.missing.length - b.missing.length || Number(b.open) - Number(a.open) || a.km - b.km)
+      .slice(0, 40),
+    riders: riders
+      .map((p) => {
+        const pos = positionOf(p);
+        const job = jobs.find((j) => j.partnerId === p.id);
+        return { id: p.id, name: p.name, phone: p.phone, km: pos && pickup ? km(pos, pickup) : null, online: p.online && !!p.lastSeenAt && Date.now() - p.lastSeenAt.getTime() < asg.partnerSeenMinutes * 60_000, busyWith: job && job.orderId !== o.id ? job.code : null, current: job?.orderId === o.id };
+      })
+      .sort((a, b) => Number(b.current) - Number(a.current) || Number(!!a.busyWith) - Number(!!b.busyWith) || Number(b.online) - Number(a.online) || (a.km ?? 999) - (b.km ?? 999))
+      .slice(0, 60),
+  };
+}
+
+const VENDOR_CAN_CHANGE: OrderStatus[] = ["awaiting_vendor", "vendor_accepted", "preparing", "ready_for_pickup", "searching_partner"];
+const RIDER_CAN_CHANGE: OrderStatus[] = [...NEEDS_RIDER, "partner_assigned", "going_to_pickup", "arrived_at_pharmacy"];
+
+/** Gives an order to a chosen pharmacy. `accepted`: it has already agreed (on the phone), so it is not asked again. */
+export async function assignVendor(actor: Actor, orderId: number, vendorId: number, accepted: boolean) {
+  const [v] = await db.select().from(vendors).where(eq(vendors.id, vendorId)).limit(1);
+  if (!v || v.kycStatus !== "approved" || v.sectionId !== SHOP_SECTION) throw badRequest("This pharmacy can't take orders");
+  const items = await db.select({ productId: orderItems.productId, qty: orderItems.qty }).from(orderItems).where(eq(orderItems.orderId, orderId));
+  const o = await db.transaction(async (tx) => {
+    const [o] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!o) throw notFound("Order not found");
+    if (!VENDOR_CAN_CHANGE.includes(o.status)) throw conflict("The pharmacy of this order can't be changed any more");
+    const [rider] = await tx.select({ id: deliveryAssignments.id }).from(deliveryAssignments).where(and(eq(deliveryAssignments.orderId, orderId), eq(deliveryAssignments.status, "accepted"))).limit(1);
+    if (rider) throw conflict("A rider is already on the way to the pharmacy, so it can't be changed any more");
+    if (o.vendorId === vendorId && o.status !== "awaiting_vendor") throw conflict("This pharmacy already has the order");
+    if (o.vendorId !== vendorId) {
+      if (!(await reserve(tx, vendorId, items))) throw conflict(`${v.businessName} does not have all items in stock`);
+      if (o.vendorId) await release(tx, o.vendorId, orderId);
+    }
+    await tx.update(vendorAssignments).set({ status: "cancelled", respondedAt: new Date(), reason: "Assigned by admin" }).where(and(eq(vendorAssignments.orderId, orderId), inArray(vendorAssignments.status, ["offered", "accepted"])));
+    await withdrawOffers(tx, orderId);
+    const straightKm = haversineKm({ lat: Number(v.lat), lng: Number(v.lng) }, { lat: Number(o.deliveryLat), lng: Number(o.deliveryLng) });
+    await tx.update(orders).set({ vendorId, status: "awaiting_vendor", straightKm: String(Math.round(straightKm * 100) / 100) }).where(eq(orders.id, orderId));
+    if (accepted) {
+      await tx.insert(vendorAssignments).values({ orderId, vendorId, status: "accepted", rank: 1, reason: "Assigned by admin", offeredAt: new Date(), expiresAt: new Date(), respondedAt: new Date() });
+      await setStatus(tx, orderId, "vendor_accepted", `${v.businessName} assigned by admin`, actor.id);
     }
     return o;
   });
-  await audit({ id: userId, role: "delivery" }, accept ? "delivery.accept" : "delivery.reject", "order", out.id);
-  if (accept) {
-    await notify(out.userId, "partner_assigned", { code: out.code, partner: p.name.split(" ")[0] ?? p.name }, `/account/orders/${out.code}`);
-    await broadcastOrder(out.id);
-  } else {
-    await searchPartner(out.id);
-  }
-  return accept;
+  await audit(actor, "order.assign_vendor", "order", orderId, { vendorId, from: o.vendorId, accepted });
+  if (!accepted) return offerToVendor(orderId, vendorId);
+  await publish(`vendor:${vendorId}`, "vendor_offer", { orderId });
+  await notifyStaff(v.userId, "vendor_order_assigned", { code: o.code }, "/vendor");
+  await notify(o.userId, "order_accepted", { code: o.code, vendor: v.businessName }, `/account/orders/${o.code}`);
+  await broadcastOrder(orderId);
+  await searchPartner(orderId, { retry: true });
+}
+
+/** Gives an order to a chosen rider at once, also when another rider had it but has not picked it up yet. */
+export async function assignPartner(actor: Actor, orderId: number, partnerId: number) {
+  const [p] = await db.select().from(deliveryPartners).where(eq(deliveryPartners.id, partnerId)).limit(1);
+  if (!p || p.kycStatus !== "approved") throw badRequest("This rider can't take deliveries");
+  const job = await deliveryJob(orderId).catch(() => { throw conflict("Assign a pharmacy first"); });
+  const offer = await job.estimate(positionOf(p));
+  const out = await db.transaction(async (tx) => {
+    const [o] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!o || !RIDER_CAN_CHANGE.includes(o.status)) throw conflict(o?.status === "awaiting_vendor" ? "The pharmacy has not accepted this order yet" : "The rider of this order can't be changed any more");
+    await tx.select({ id: deliveryPartners.id }).from(deliveryPartners).where(eq(deliveryPartners.id, partnerId)).for("update");
+    const [busy] = await tx.select({ orderId: deliveryAssignments.orderId }).from(deliveryAssignments).where(and(eq(deliveryAssignments.partnerId, partnerId), eq(deliveryAssignments.status, "accepted"))).limit(1);
+    if (busy) throw conflict(busy.orderId === orderId ? `${p.name} already has this order` : `${p.name} is on another delivery`);
+    const [before] = await tx.select({ id: deliveryAssignments.id, partnerId: deliveryAssignments.partnerId, userId: deliveryPartners.userId }).from(deliveryAssignments).innerJoin(deliveryPartners, eq(deliveryPartners.id, deliveryAssignments.partnerId)).where(and(eq(deliveryAssignments.orderId, orderId), eq(deliveryAssignments.status, "accepted"))).limit(1);
+    if (before) await tx.update(deliveryAssignments).set({ status: "cancelled", failureReason: "Assigned to another rider by admin", respondedAt: new Date() }).where(eq(deliveryAssignments.id, before.id));
+    const others = await withdrawOffers(tx, orderId);
+    await tx.insert(deliveryAssignments).values({ orderId, partnerId, status: "accepted", ...offer, offeredAt: new Date(), expiresAt: new Date(), respondedAt: new Date() });
+    await setStatus(tx, orderId, "partner_assigned", `${p.name} assigned by admin`, actor.id, !["vendor_accepted", "preparing"].includes(o.status));
+    return { o, before, others };
+  });
+  await audit(actor, "order.assign_partner", "order", orderId, { partnerId, from: out.before?.partnerId ?? null });
+  await publish([partnerId, ...out.others.filter((x) => x !== partnerId), ...(out.before ? [out.before.partnerId] : [])].map((x) => `partner:${x}`), "delivery_taken", { orderId });
+  await notifyStaff(p.userId, "delivery_assigned", { code: out.o.code, vendor: job.vendor.name, earnings: offer.earningsEstimate }, "/delivery-partner");
+  if (out.before) await notifyStaff(out.before.userId, "delivery_moved", { code: out.o.code }, "/delivery-partner");
+  await notify(out.o.userId, "partner_assigned", { code: out.o.code, partner: p.name.split(" ")[0] ?? p.name }, `/account/orders/${out.o.code}`);
+  await broadcastOrder(orderId);
+  await dropOtherOffers(partnerId);
 }
 
 type PartnerAction = "going_to_pickup" | "arrived_at_pharmacy" | "pickup" | "arrived_at_customer" | "deliver" | "fail" | "return_to_vendor";
@@ -1079,14 +1295,16 @@ export async function expireVendorOffer(assignmentId: number) {
   if (res) await reassignVendor(res);
 }
 
+/** Ends all requests of the order whose time is over, then asks again. */
 export async function expireDeliveryOffer(assignmentId: number) {
-  const orderId = await db.transaction(async (tx) => {
-    const [a] = await tx.select().from(deliveryAssignments).where(eq(deliveryAssignments.id, assignmentId)).for("update");
-    if (!a || a.status !== "offered" || a.expiresAt > new Date()) return null;
-    await tx.update(deliveryAssignments).set({ status: "expired", respondedAt: new Date() }).where(eq(deliveryAssignments.id, a.id));
-    return a.orderId;
+  const [a] = await db.select({ orderId: deliveryAssignments.orderId }).from(deliveryAssignments).where(eq(deliveryAssignments.id, assignmentId)).limit(1);
+  if (!a) return;
+  const ended = await db.transaction(async (tx) => {
+    await tx.select({ id: orders.id }).from(orders).where(eq(orders.id, a.orderId)).for("update"); // same order of locks as an accepting rider
+    const r = await tx.update(deliveryAssignments).set({ status: "expired", respondedAt: new Date() }).where(and(eq(deliveryAssignments.orderId, a.orderId), eq(deliveryAssignments.status, "offered"), lte(deliveryAssignments.expiresAt, new Date())));
+    return affected(r) > 0;
   });
-  if (orderId) await searchPartner(orderId);
+  if (ended) await searchPartner(a.orderId, { retry: true });
 }
 
 /* ------------------------------------------------------------------ partner location */

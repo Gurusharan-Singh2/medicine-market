@@ -1,12 +1,13 @@
 "use client";
 import { HOME_CITY } from "@/lib/home-city";
-import { api } from "@/components/client/fetcher";
+import { api, ApiError } from "@/components/client/fetcher";
 import { Map } from "@/components/client/map";
-import { PlaceResults, usePlaceSearch, type Place } from "@/components/client/place-search";
+import { locateAddress, PlaceResults, usePlaceSearch, type Place } from "@/components/client/place-search";
 import { useToast } from "@/components/client/toast";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { AddressTodo } from "@medical/core";
 import { addressSchema } from "@medical/validation";
 import { ArrowLeft, Briefcase, CheckCircle2, Crosshair, Home, Loader2, MapPin, Search, Users, X, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type Ref } from "react";
@@ -18,7 +19,7 @@ type Form = z.input<typeof addressSchema>;
 type Point = { lat: number; lng: number };
 interface FoundPlace { pincode?: string; city?: string; area?: string }
 
-export interface EditableAddress { id: number; label: string; recipientName: string; phone: string; line1: string; line2: string | null; landmark: string | null; city: string; pincode: string; lat: number; lng: number; isDefault: boolean }
+export interface EditableAddress { id: number; label: string; recipientName: string; phone: string; line1: string; line2: string | null; landmark: string | null; city: string; pincode: string; lat: number; lng: number; isDefault: boolean; todo?: AddressTodo }
 
 const LABELS = [["Home", Home], ["Work", Briefcase], ["Family", Users]] as const;
 
@@ -90,16 +91,37 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
   const points = useMemo(() => [{ lat, lng, kind: "pin" as const }], [lat, lng]);
   /** What the map filled in last: in the ref for the logic, in the state to colour the boxes. */
   const filled = useRef<FoundPlace>({});
+  /** PIN code that belongs to the pin as it is; only another one, typed by the customer, moves the pin. */
+  const pinCode = useRef(address?.pincode);
   const [fromMap, setFromMap] = useState<FoundPlace>({});
   const lastPick = useRef(0);
   const [lookup, setLookup] = useState<"idle" | "busy" | "done" | "none">("idle");
   const [locating, setLocating] = useState(false);
+  /** The pin was never put on the house: "busy" while we look for the place, then its name, or "" when we found nothing. */
+  const [pinCheck, setPinCheck] = useState<{ busy?: boolean; found: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+
+  /** Moves the pin from the centre of the PIN code to the place in the typed address; the customer checks it. */
+  async function findPin() {
+    setPinCheck({ busy: true, found: "" });
+    form.current?.scrollTo({ top: 0, behavior: "smooth" }); // phones: the map is above the form
+    const mine = ++lastPick.current;
+    const v = getValues();
+    const p = await locateAddress({ line1: v.line1 ?? "", line2: v.line2 ?? "", city: v.city ?? "", pincode: String(v.pincode ?? "") });
+    if (mine !== lastPick.current) return; // the customer placed the pin meanwhile
+    if (p) {
+      setValue("lat", p.lat);
+      setValue("lng", p.lng);
+    }
+    setPinCheck({ found: p?.label ?? "" });
+  }
 
   /** The pin was placed (tap, drag, search or GPS): fill in the PIN code, city and area of that place. */
   async function pick(p: Point, chosen?: { pincode?: string; area: string }) {
     setValue("lat", p.lat);
     setValue("lng", p.lng);
     const mine = ++lastPick.current;
+    setPinCheck(null);
     setLookup("busy");
     const place = await api<FoundPlace>("/api/v1/location/reverse", { body: { lat: p.lat, lng: p.lng } }).catch((): FoundPlace => ({}));
     if (mine !== lastPick.current) return; // the pin was moved again meanwhile
@@ -157,6 +179,11 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
       .catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A saved address whose pin was never placed.
+  useEffect(() => {
+    if (address?.todo === "pin") void findPin();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();
     const before = document.body.style.overflow;
@@ -179,8 +206,10 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
         if (!alive) return;
         setPin({ code: pincode, deliverable: r.deliverable, text: r.deliverable ? `We deliver to ${r.areaName}, ${r.city}` : (r.reason ?? "We don't deliver to this PIN code yet") });
         // Move the map pin into the PIN code area when it is far away (the customer can still fine-tune it),
-        // but not when the PIN code itself came from the pin.
-        if (r.deliverable && pincode !== filled.current.pincode && r.lat && r.lng && Math.hypot(r.lat - Number(getValues("lat")), r.lng - Number(getValues("lng"))) > 0.05) {
+        // but not when the PIN code came from the pin, or was saved with it.
+        const moved = pincode !== pinCode.current && pincode !== filled.current.pincode;
+        pinCode.current = pincode;
+        if (r.deliverable && moved && r.lat && r.lng && Math.hypot(r.lat - Number(getValues("lat")), r.lng - Number(getValues("lng"))) > 0.05) {
           setValue("lat", r.lat);
           setValue("lng", r.lng);
         }
@@ -201,6 +230,7 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
       if (!r.serviceability.serviceable) toast(r.serviceability.reason ?? "This address is outside our delivery area", "err");
       onSaved(r.id);
     } catch (err) {
+      if (err instanceof ApiError && err.code === "pin_needed") return findPin();
       toast((err as Error).message, "err");
     }
   });
@@ -221,7 +251,7 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 md:p-6" role="dialog" aria-modal="true" aria-label={title}>
-      <form onSubmit={save} noValidate className="sheet-enter relative h-[100dvh] w-full overflow-y-auto bg-white md:flex md:h-[min(700px,100%)] md:max-w-[940px] md:overflow-hidden md:rounded-[22px]">
+      <form ref={form} onSubmit={save} noValidate className="sheet-enter relative h-[100dvh] w-full overflow-y-auto bg-white md:flex md:h-[min(700px,100%)] md:max-w-[940px] md:overflow-hidden md:rounded-[22px]">
         <div className="relative isolate h-[250px] shrink-0 md:h-auto md:w-[420px]">
           <Map className="h-full rounded-none! border-0! max-md:[&_.leaflet-bottom]:mb-6 max-md:[&_.leaflet-control-zoom]:hidden md:[&_.leaflet-control-zoom]:mb-4!" zoomPosition="bottomleft" points={points} onPick={(p) => void pick(p)} />
           <button type="button" onClick={onBack ?? onClose} aria-label="Back" className="absolute left-3.5 top-3.5 z-[2] grid size-11 place-items-center rounded-full bg-white shadow-[0_3px_14px_rgb(0_0_0/0.18)] md:hidden"><ArrowLeft className="size-5" /></button>
@@ -256,6 +286,12 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
                 {pin.deliverable ? <CheckCircle2 className="size-[17px] shrink-0" aria-hidden /> : <XCircle className="size-[17px] shrink-0" aria-hidden />} {pin.text}
               </p>
             )}
+            {pinCheck && (
+              <p className="flex items-start gap-2 rounded-xl bg-warn-bg px-3.5 py-2.5 text-[13.5px] font-semibold leading-snug text-warn" role="alert">
+                {pinCheck.busy ? <Loader2 className="mt-px size-[17px] shrink-0 animate-spin" aria-hidden /> : <MapPin className="mt-px size-[17px] shrink-0" aria-hidden />}
+                {pinCheck.busy ? "Finding your place on the map…" : pinCheck.found ? `We moved the pin to ${pinCheck.found}. Drag it to your house, then save.` : "Drag the map pin to your house, so that the delivery partner finds you."}
+              </p>
+            )}
             <FloatField label="Landmark (optional)" {...register("landmark")} />
             <div role="group" aria-label="Save as" className="grid grid-cols-4 gap-2 pt-1">
               {([...LABELS, ["Other", MapPin]] as const).map(([l, Icon]) => {
@@ -270,7 +306,7 @@ export function AddressDialog({ initial, address, onSaved, onClose, onBack }: { 
             {custom && <FloatField label="Name this address, for example Gym" {...register("label")} maxLength={40} />}
           </div>
           <div className="pb-safe sticky bottom-0 z-[2] bg-white px-4 pt-3 shadow-[0_-8px_16px_rgb(255_255_255/0.9)] md:px-[26px]">
-            <Button className="mb-3 h-[52px] w-full rounded-[14px] text-base font-bold md:mb-6" loading={formState.isSubmitting} disabled={lookup === "busy" || (!!pin && !pin.deliverable)}>{address ? "Update address" : "Save address"}</Button>
+            <Button className="mb-3 h-[52px] w-full rounded-[14px] text-base font-bold md:mb-6" loading={formState.isSubmitting} disabled={lookup === "busy" || pinCheck?.busy || (!!pin && !pin.deliverable)}>{address ? "Update address" : "Save address"}</Button>
           </div>
         </div>
       </form>

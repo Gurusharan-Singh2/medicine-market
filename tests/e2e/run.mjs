@@ -118,6 +118,9 @@ async function main() {
   ok(state?.offer && !("items" in state.offer) && !JSON.stringify(state.offer).includes("prescription"), "delivery request exposes no medicines or prescription data");
   const ra = await rider.req(`/api/v1/delivery/offers/${state.offer.id}`, { body: { accept: true } });
   ok(ra.status === 200, "rider accepted");
+  const others = riders.filter((r) => r !== rider);
+  const theirs = await Promise.all(others.map(async (r) => (await r.req("/api/v1/delivery/state")).json));
+  ok(theirs.filter((s) => s.missed && s.offer?.orderId !== offer.orderId).length >= 1, "the other riders see that it is already picked");
   await rider.req("/api/v1/delivery/ping", { body: { lat: 26.851, lng: 80.946 } });
   const oid = state.offer.orderId;
   await rider.req(`/api/v1/delivery/orders/${oid}`, { body: { action: "going_to_pickup" } });

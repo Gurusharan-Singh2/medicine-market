@@ -1,10 +1,11 @@
 "use client";
-import { Briefcase, ChevronDown, Crosshair, Home, Loader2, MapPin, Pencil, Search, Trash2, Users, X, Zap } from "lucide-react";
+import { Briefcase, Check, ChevronDown, Crosshair, Home, Loader2, MapPin, Pencil, Search, Trash2, Users, X, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AddressDialog, type EditableAddress } from "@/components/shop/address-form";
-import { BRAND, cn, etaText } from "@/lib/utils";
+import { ADDRESS_TODO, BRAND, cn, etaText } from "@/lib/utils";
+import { ConfirmDialog } from "./confirm-dialog";
 import { api } from "./fetcher";
 import { PlaceResults, usePlaceSearch, type Place } from "./place-search";
 import { useToast } from "./toast";
@@ -19,9 +20,11 @@ export interface LocState {
   blocked?: boolean;
   /** true while the shop has stopped taking orders */
   closed?: boolean;
+  /** Saved address that is selected */
+  addressId?: number;
 }
 
-type SavedAddress = EditableAddress & { deliverable: boolean; complete: boolean };
+type SavedAddress = EditableAddress & { deliverable: boolean };
 
 interface LocResult {
   serviceable: boolean;
@@ -86,7 +89,7 @@ export function LocationButton({ initial, loggedIn, compact }: { initial: LocSta
           <ChevronDown className="size-3 shrink-0" />
         </span>
       </button>
-      <LocationModal open={open} onClose={() => setOpen(false)} loggedIn={!!loggedIn} />
+      <LocationModal open={open} onClose={() => setOpen(false)} loggedIn={!!loggedIn} selectedId={initial?.addressId} />
     </>
   );
 }
@@ -99,7 +102,7 @@ const LABEL_ICON = (label: string) => {
   return MapPin;
 };
 
-export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onClose: () => void; loggedIn: boolean }) {
+export function LocationModal({ open, onClose, loggedIn, selectedId }: { open: boolean; onClose: () => void; loggedIn: boolean; selectedId?: number }) {
   const router = useRouter();
   const toast = useToast();
   const [q, setQ] = useState("");
@@ -110,7 +113,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
   const [view, setView] = useState<"list" | "oops" | "edit">("list");
   const [oopsPin, setOopsPin] = useState<string | null>(null);
   const [editing, setEditing] = useState<SavedAddress | null>(null);
-  const [confirmDel, setConfirmDel] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<SavedAddress | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const loadSaved = useCallback(async () => {
@@ -126,7 +129,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
     if (!open) return;
     setView("list");
     setQ("");
-    setConfirmDel(null);
+    setDeleting(null);
     void loadSaved();
     void api<{ results: Place[] }>("/api/v1/location/search?q=").then((r) => setAreas(r.results)).catch(() => setAreas([]));
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -143,12 +146,13 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
     setView("oops");
   }
 
-  async function choose(p: Place) {
+  async function choose(p: Place, from: { addressId?: number; detected?: boolean; accuracy?: number } = {}) {
     if (p.deliverable === false && p.pincode && !p.lat && !p.lng) return showOops(p.pincode);
     setBusy(true);
     try {
-      const r = await api<LocResult>("/api/v1/location", { body: { lat: p.lat, lng: p.lng, label: p.label, ...(p.pincode ? { pincode: p.pincode } : {}) } });
+      const r = await api<LocResult>("/api/v1/location", { body: { lat: p.lat, lng: p.lng, label: p.label, ...(p.pincode ? { pincode: p.pincode } : {}), ...from } });
       if (!r.saved) return showOops(r.pincode ?? p.pincode);
+      window.dispatchEvent(new Event("location-changed"));
       toast(r.serviceable ? `Delivering to ${r.label} in ${r.etaMaxMins ? "" : "~"}${etaText(r)} mins${r.addressSaved ? ". Saved in My addresses" : ""}` : (r.reason ?? "No pharmacy is delivering here right now"), r.serviceable ? "ok" : "err");
       onClose();
       router.refresh();
@@ -163,7 +167,7 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
     if (!("geolocation" in navigator)) return toast("Location is not supported on this device", "err");
     setBusy(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => void choose({ label: "Current location", lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) => void choose({ label: "Current location", lat: pos.coords.latitude, lng: pos.coords.longitude }, { detected: true, accuracy: pos.coords.accuracy }),
       () => {
         setBusy(false);
         toast("Location permission denied. Search for your area or PIN code instead.", "err");
@@ -173,12 +177,12 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
   }
 
   async function remove(a: SavedAddress) {
-    if (confirmDel !== a.id) return setConfirmDel(a.id);
     try {
       await api(`/api/v1/addresses?id=${a.id}`, { method: "DELETE" });
-      setConfirmDel(null);
+      setDeleting(null);
       toast("Address deleted");
       void loadSaved();
+      router.refresh();
     } catch (e) {
       toast((e as Error).message, "err");
     }
@@ -277,11 +281,13 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
                   <div className="space-y-3">
                     {saved!.map((a) => {
                       const Icon = LABEL_ICON(a.label);
+                      const selected = a.id === selectedId;
                       return (
-                        <div key={a.id} className={cn("flex gap-4 rounded-2xl border border-line bg-white p-4 transition hover:border-brand-300", !a.deliverable && "bg-bg-2/50")}>
+                        <div key={a.id} className={cn("flex gap-4 rounded-2xl border p-4 transition", selected ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600" : "border-line hover:border-brand-300", !selected && (a.deliverable ? "bg-white" : "bg-bg-2/50"))}>
                           <button
                             disabled={busy}
-                            onClick={() => (a.deliverable ? choose({ label: `${a.label} - ${a.line1 || a.line2}`, lat: a.lat, lng: a.lng, pincode: a.pincode }) : showOops(a.pincode))}
+                            onClick={() => (a.deliverable ? choose({ label: `${a.label} - ${a.line1 || a.line2}`, lat: a.lat, lng: a.lng, pincode: a.pincode }, { addressId: a.id }) : showOops(a.pincode))}
+                            aria-current={selected || undefined}
                             className="flex min-w-0 flex-1 gap-4 text-left"
                           >
                             <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#f4f6fb] text-[#c99a2e]">
@@ -290,12 +296,13 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
                             <span className="min-w-0 flex-1">
                               <span className="flex flex-wrap items-center gap-2">
                                 <span className="text-base font-semibold">{a.label}</span>
+                                {selected && <span className="flex items-center gap-1 rounded-full bg-brand-600 py-0.5 pl-1.5 pr-2 text-[11px] font-semibold text-white"><Check className="size-3" strokeWidth={3} aria-hidden /> Selected</span>}
                                 {!a.deliverable && <span className="rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger">Not deliverable</span>}
                               </span>
                               <span className="mt-0.5 block text-sm leading-snug text-ink-2">
                                 {[a.line1, a.line2, a.landmark, a.city].filter(Boolean).join(", ")} {a.pincode}
                               </span>
-                              {!a.complete && <span className="mt-1 block text-xs font-semibold text-warn">{a.line1 ? "Add name and mobile number before you order" : "Add house number before you order"}</span>}
+                              {a.deliverable && a.todo && <span className="mt-1 block text-xs font-semibold text-warn">{ADDRESS_TODO[a.todo]} before you order</span>}
                             </span>
                           </button>
                           <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-start">
@@ -310,10 +317,10 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
                               <Pencil className="size-4" />
                             </button>
                             <button
-                              onClick={() => remove(a)}
-                              className={cn("grid size-9 place-items-center rounded-full border text-danger hover:bg-danger-bg", confirmDel === a.id ? "border-danger bg-danger-bg" : "border-line")}
-                              aria-label={confirmDel === a.id ? "Tap again to delete" : `Delete ${a.label} address`}
-                              title={confirmDel === a.id ? "Tap again to delete" : "Delete"}
+                              onClick={() => setDeleting(a)}
+                              className="grid size-9 place-items-center rounded-full border border-line text-danger hover:bg-danger-bg"
+                              aria-label={`Delete ${a.label} address`}
+                              title="Delete"
                             >
                               <Trash2 className="size-4" />
                             </button>
@@ -322,7 +329,6 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
                       );
                     })}
                   </div>
-                  {confirmDel !== null && <p className="mt-2 text-xs text-danger">Tap the delete button again to remove this address.</p>}
                 </>
               )}
               {areas.length > 0 && (
@@ -342,6 +348,16 @@ export function LocationModal({ open, onClose, loggedIn }: { open: boolean; onCl
             </div>
           )}
         </div>
+
+        {deleting && (
+          <ConfirmDialog
+            title="Delete this address?"
+            text={<><b>{deleting.label}</b>: {[deleting.line1, deleting.line2, deleting.city].filter(Boolean).join(", ")} {deleting.pincode}</>}
+            confirmLabel="Delete"
+            onConfirm={() => remove(deleting)}
+            onClose={() => setDeleting(null)}
+          />
+        )}
 
         {busy && (
           <div className="absolute inset-0 z-10 grid place-items-center bg-white/60">

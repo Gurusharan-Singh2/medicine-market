@@ -6,6 +6,7 @@ import { can } from "@medical/core";
 import { db, deliveryAssignments, deliveryPartners, orderItems, orders, users, vendors, ORDER_STATUSES } from "@medical/database";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import Link from "next/link";
+import { AssignButton } from "./assign";
 
 const A = "/api/v1/admin/actions";
 
@@ -37,11 +38,13 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
             <span className="flex items-center gap-2"><Badge tone={statusTone(o.status)}>{statusLabel(o.status)}</Badge><b>{inr(o.total)}</b></span>
           </div>
           <div className="text-ink-2">{items.filter((i) => i.orderId === o.id).map((i) => `${i.qty}× ${i.name}`).join(", ")}</div>
-          <div className="text-xs text-ink-3">Pharmacy: {vendor ?? "—"} · Rider: {riders.filter((r) => r.orderId === o.id).map((r) => `${r.name} (${r.status})`).join(", ") || "—"} · {o.paymentMethod.toUpperCase()} {statusLabel(o.paymentStatus)} · road {o.roadKm} km · commission {inr(o.commission)}{o.cancelReason ? ` · ${o.cancelReason}` : ""}</div>
+          <div className="text-xs text-ink-3">Pharmacy: {vendor ?? (o.status === "awaiting_vendor" ? <b className="text-danger">none, please choose one</b> : "—")} · Rider: {riders.filter((r) => r.orderId === o.id).map((r) => `${r.name} (${r.status})`).join(", ") || "—"} · {o.paymentMethod.toUpperCase()} {statusLabel(o.paymentStatus)} · road {o.roadKm} km · commission {inr(o.commission)}{o.cancelReason ? ` · ${o.cancelReason}` : ""}</div>
           {manage && (
             <div className="flex flex-wrap gap-2">
-              {o.status === "awaiting_vendor" && <ActionButton url={A} body={{ action: "order.reassign_vendor", orderId: o.id }} done="Reassigned">Reassign pharmacy</ActionButton>}
-              {["vendor_accepted", "preparing", "ready_for_pickup", "searching_partner"].includes(o.status) && <ActionButton url={A} body={{ action: "order.search_partner", orderId: o.id }} done="Searching for rider">Find rider</ActionButton>}
+              {o.status === "awaiting_vendor" && o.vendorId && <ActionButton url={A} body={{ action: "order.reassign_vendor", orderId: o.id }} done="Asking the next pharmacy">Next pharmacy</ActionButton>}
+              {["awaiting_vendor", "vendor_accepted", "preparing", "ready_for_pickup", "searching_partner"].includes(o.status) && !riders.some((r) => r.orderId === o.id && r.status === "accepted") && <AssignButton orderId={o.id} what="pharmacy" />}
+              {["vendor_accepted", "preparing", "ready_for_pickup", "searching_partner", "partner_assigned", "going_to_pickup", "arrived_at_pharmacy"].includes(o.status) && <AssignButton orderId={o.id} what="rider" />}
+              {["vendor_accepted", "preparing", "ready_for_pickup", "searching_partner"].includes(o.status) && !riders.some((r) => r.orderId === o.id && ["offered", "accepted"].includes(r.status)) && <ActionButton url={A} body={{ action: "order.search_partner", orderId: o.id }} done="Riders nearby were asked">Ask riders again</ActionButton>}
               {!["delivered", "cancelled", "returned_to_vendor"].includes(o.status) && <ActionButton url={A} body={{ action: "order.cancel", orderId: o.id }} askReason variant="outline" done="Cancelled">Cancel</ActionButton>}
               {["paid", "partially_refunded"].includes(o.paymentStatus) && <ActionButton url={A} body={{ action: "order.refund", orderId: o.id, amount: Number(o.total) }} askReason variant="outline" done="Refund processed">Full refund</ActionButton>}
             </div>

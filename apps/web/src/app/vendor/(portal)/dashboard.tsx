@@ -3,6 +3,7 @@ import { api } from "@/components/client/fetcher";
 import { beep, useRealtime } from "@/components/client/realtime";
 import { useToast } from "@/components/client/toast";
 import { Countdown } from "@/components/portal/countdown";
+import { PushBanner } from "@/components/portal/push-banner";
 import { Badge, Button, Card, Skeleton, Stat, statusTone } from "@/components/ui";
 import { cn, fmtDate, inr, statusLabel } from "@/lib/utils";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -37,7 +38,7 @@ function Column({ title, count, shown, hot, empty, children }: { title: string; 
   );
 }
 
-export function VendorDashboard() {
+export function VendorDashboard({ pushKey }: { pushKey: string | null }) {
   const toast = useToast();
   const [d, setD] = useState<D | null>(null);
   const [tab, setTab] = useState<Tab>("new");
@@ -117,6 +118,8 @@ export function VendorDashboard() {
         <p className="mt-0.5 text-[15px] text-ink-3">{today} {today === 1 ? "order" : "orders"} today, {inr(s.pendingSettlement)} waiting to be paid to you</p>
       </div>
       {d.vendor.kycStatus !== "approved" ? <p className="rounded-xl bg-warn-bg px-4 py-3 font-semibold text-warn">{d.vendor.kycStatus === "pending" ? "We are checking your documents. You will get orders after that." : "Your store can't get orders now. Please contact support."}</p> : !d.vendor.acceptingOrders && <p className="rounded-xl bg-warn-bg px-4 py-3 font-semibold text-warn">Your store is paused and gets no new orders. Please contact support.</p>}
+
+      {d.vendor.kycStatus === "approved" && <PushBanner publicKey={pushKey} />}
 
       <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#e6edeb] p-1 lg:hidden" role="tablist">
         {tabs.map(([v, label, n]) => <button key={v} role="tab" aria-selected={tab === v} onClick={() => setTab(v)} className={cn("h-10 rounded-lg text-sm font-semibold", tab === v ? "bg-white shadow-card" : "text-ink-2")}>{label} <span className={cn("ml-0.5", v === "new" && n > 0 && "rounded-full bg-warn px-1.5 text-white")}>{n}</span></button>)}

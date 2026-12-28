@@ -8,7 +8,8 @@ const endpoint = z.string().url().max(1000);
 export const POST = route({ auth: true, body: z.object({ endpoint, p256dh: z.string().min(20).max(160), auth: z.string().min(8).max(80) }) }, async ({ user, body }) => {
   if (!pushReady()) throw badRequest("Push notifications are not set up yet");
   await savePush(user!.id, body);
-  await sendPush(user!.id, { title: "Notifications are on", body: "We'll tell you when it is time to order again.", link: "/account/refills" }).catch(() => {});
+  const [text, link] = user!.role === "vendor" ? ["You get a message for every new order.", "/vendor"] : user!.role === "delivery" ? ["You get a message for every new delivery.", "/delivery-partner"] : ["We'll tell you when it is time to order again.", "/account/refills"];
+  await sendPush(user!.id, { title: "Notifications are on", body: text, link }).catch(() => {});
   return { ok: true };
 });
 
