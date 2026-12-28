@@ -3,7 +3,7 @@ import { Badge, Card, statusTone } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { fmtDate, inr, statusLabel } from "@/lib/utils";
 import { can } from "@medical/core";
-import { db, deliveryAssignments, deliveryPartners, orderItems, orders, users, vendors, ORDER_STATUSES } from "@medical/database";
+import { db, deliveryAssignments, deliveryPartners, orderItems, orders, payments, users, vendors, ORDER_STATUSES } from "@medical/database";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import Link from "next/link";
 
@@ -17,12 +17,14 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
   if (sp.code) conds.push(eq(orders.code, sp.code.trim().replace(/^#/, "").toUpperCase()));
   const rows = await db.select({ o: orders, customer: users.name, vendor: vendors.businessName }).from(orders).innerJoin(users, eq(users.id, orders.userId)).leftJoin(vendors, eq(vendors.id, orders.vendorId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(orders.id)).limit(60);
   const ids = rows.map((r) => r.o.id);
-  const [items, riders] = ids.length ? await Promise.all([
+  const [items, riders, payRows] = ids.length ? await Promise.all([
     db.select({ orderId: orderItems.orderId, name: orderItems.name, qty: orderItems.qty }).from(orderItems).where(inArray(orderItems.orderId, ids)),
     db.select({ orderId: deliveryAssignments.orderId, name: deliveryPartners.name, status: deliveryAssignments.status }).from(deliveryAssignments).innerJoin(deliveryPartners, eq(deliveryPartners.id, deliveryAssignments.partnerId)).where(and(inArray(deliveryAssignments.orderId, ids), inArray(deliveryAssignments.status, ["offered", "accepted", "completed", "failed"]))),
-  ]) : [[], []];
+    db.select({ refId: payments.refId, provider: payments.provider, providerPaymentId: payments.providerPaymentId, status: payments.status }).from(payments).where(and(eq(payments.refType, "order"), inArray(payments.refId, ids))),
+  ]) : [[], [], []];
+  const payByOrder = new Map(payRows.map((p) => [p.refId, p]));
   const manage = can(u.role, "orders.manage");
-  const filters = ["awaiting_vendor", "rx_review", "vendor_accepted", "ready_for_pickup", "searching_partner", "out_for_delivery", "delivered", "cancelled", "delivery_failed"];
+  const filters = ["pending_payment", "awaiting_vendor", "rx_review", "vendor_accepted", "ready_for_pickup", "searching_partner", "out_for_delivery", "delivered", "cancelled", "delivery_failed"];
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Orders</h1>
@@ -30,16 +32,20 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
         <Link href="/admin/orders" className={`whitespace-nowrap rounded-full border px-3 py-1 ${!sp.status ? "border-ink bg-ink text-white" : "border-line bg-white"}`}>All</Link>
         {filters.map((f) => <Link key={f} href={`/admin/orders?status=${f}`} className={`whitespace-nowrap rounded-full border px-3 py-1 ${sp.status === f ? "border-ink bg-ink text-white" : "border-line bg-white"}`}>{statusLabel(f)}</Link>)}
       </div>
-      {rows.map(({ o, customer, vendor }) => (
+      {rows.map(({ o, customer, vendor }) => {
+        const pay = payByOrder.get(o.id);
+        const utr = pay?.providerPaymentId?.startsWith("UTR:") ? pay.providerPaymentId.slice(4) : null;
+        return (
         <Card key={o.id} className="space-y-2 p-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span><b>#{o.code}</b> · {customer ?? "Customer"} · {fmtDate(o.createdAt)}</span>
             <span className="flex items-center gap-2"><Badge tone={statusTone(o.status)}>{statusLabel(o.status)}</Badge><b>{inr(o.total)}</b></span>
           </div>
           <div className="text-ink-2">{items.filter((i) => i.orderId === o.id).map((i) => `${i.qty}× ${i.name}`).join(", ")}</div>
-          <div className="text-xs text-ink-3">Pharmacy: {vendor ?? "—"} · Rider: {riders.filter((r) => r.orderId === o.id).map((r) => `${r.name} (${r.status})`).join(", ") || "—"} · {o.paymentMethod.toUpperCase()} {statusLabel(o.paymentStatus)} · road {o.roadKm} km · commission {inr(o.commission)}{o.cancelReason ? ` · ${o.cancelReason}` : ""}</div>
+          <div className="text-xs text-ink-3">Pharmacy: {vendor ?? "—"} · Rider: {riders.filter((r) => r.orderId === o.id).map((r) => `${r.name} (${r.status})`).join(", ") || "—"} · {o.paymentMethod.toUpperCase()} {statusLabel(o.paymentStatus)}{pay?.provider === "upi_direct" ? " (Direct UPI)" : pay?.provider === "mock" ? " (Dev)" : ""}{utr ? ` · UTR ${utr}` : ""} · road {o.roadKm} km · commission {inr(o.commission)}{o.cancelReason ? ` · ${o.cancelReason}` : ""}</div>
           {manage && (
             <div className="flex flex-wrap gap-2">
+              {o.paymentMethod !== "cod" && o.paymentStatus === "pending" && <ActionButton url={A} body={{ action: "order.mark_paid", orderId: o.id }} done="Payment marked paid">Mark paid{utr ? " (verify UTR)" : ""}</ActionButton>}
               {o.status === "awaiting_vendor" && <ActionButton url={A} body={{ action: "order.reassign_vendor", orderId: o.id }} done="Reassigned">Reassign pharmacy</ActionButton>}
               {["vendor_accepted", "preparing", "ready_for_pickup", "searching_partner"].includes(o.status) && <ActionButton url={A} body={{ action: "order.search_partner", orderId: o.id }} done="Searching for rider">Find rider</ActionButton>}
               {!["delivered", "cancelled", "returned_to_vendor"].includes(o.status) && <ActionButton url={A} body={{ action: "order.cancel", orderId: o.id }} askReason variant="outline" done="Cancelled">Cancel</ActionButton>}
@@ -47,7 +53,8 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
             </div>
           )}
         </Card>
-      ))}
+        );
+      })}
     </div>
   );
 }

@@ -66,6 +66,90 @@ export function SocialEditor({ value }: { value: AppSettings["social"] }) {
   );
 }
 
+/** Toggle between Dev Payment (sandbox buttons) and Live Payment (Direct UPI QR/Intent or Razorpay Checkout). */
+export function PaymentSettingsEditor({
+  value,
+  status,
+}: {
+  value: AppSettings["payments"];
+  status: { razorpay: boolean; upiDirect: boolean };
+}) {
+  const { save, busy } = useAdminSave();
+  const [cfg, setCfg] = useState(value);
+  const changed = cfg.mode !== value.mode || cfg.provider !== value.provider || cfg.upiId !== value.upiId || cfg.upiName !== value.upiName;
+  const upiReady = /^[\w.\-]{2,}@[\w.\-]{2,}$/i.test(cfg.upiId.trim());
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-bold">Online Payments &amp; UPI</h2>
+          <p className="text-xs text-ink-3">Switch between Dev payment (simulated test mode) and Live payment (real UPI QR / app intent or Razorpay).</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge tone={cfg.mode === "live" ? "green" : "amber"}>{cfg.mode === "live" ? "Live mode" : "Dev mode"}</Badge>
+          <Badge tone={upiReady ? "green" : "gray"}>Direct UPI ID: {upiReady ? "Set" : "Not set"}</Badge>
+          <Badge tone={status.razorpay ? "green" : "gray"}>Razorpay keys: {status.razorpay ? "Ready" : "Missing"}</Badge>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <div className="text-[13px] font-medium text-ink-2">Payment Mode</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setCfg({ ...cfg, mode: "dev" })}
+              className={`rounded-xl border px-3 py-2.5 text-left text-sm transition ${cfg.mode === "dev" ? "border-amber-500 bg-amber-50 text-amber-900" : "border-line bg-white text-ink-2 hover:bg-bg-2"}`}
+            >
+              <div className="font-bold">Dev payment</div>
+              <div className="text-[11px] opacity-80">Test UI — no real money</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCfg({ ...cfg, mode: "live" })}
+              className={`rounded-xl border px-3 py-2.5 text-left text-sm transition ${cfg.mode === "live" ? "border-brand-600 bg-brand-50 text-brand-900" : "border-line bg-white text-ink-2 hover:bg-bg-2"}`}
+            >
+              <div className="font-bold">Live payment</div>
+              <div className="text-[11px] opacity-80">Real UPI / gateway payments</div>
+            </button>
+          </div>
+        </div>
+
+        <Field label="Live payment provider" hint="Use Direct UPI (₹0 fee) until Razorpay KYC/keys are added.">
+          <Select value={cfg.provider} onChange={(e) => setCfg({ ...cfg, provider: e.target.value as AppSettings["payments"]["provider"] })}>
+            <option value="upi_direct">Direct UPI (QR + GPay / PhonePe / Paytm + UTR)</option>
+            <option value="razorpay">Razorpay Checkout (UPI / Cards / NetBanking)</option>
+          </Select>
+        </Field>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Business UPI ID (VPA)" hint="Shown in QR code and GPay/PhonePe links, e.g. nearwell@ybl">
+          <Input value={cfg.upiId} onChange={(e) => setCfg({ ...cfg, upiId: e.target.value })} placeholder="yourbusiness@ybl" />
+        </Field>
+        <Field label="Payee display name" hint="Shown inside customer's UPI app before paying.">
+          <Input value={cfg.upiName} onChange={(e) => setCfg({ ...cfg, upiName: e.target.value })} placeholder="Nearwell Pharmacy" />
+        </Field>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" loading={busy} disabled={!changed} onClick={() => void save({ action: "payments.save", ...cfg })}>
+          Save payment settings
+        </Button>
+        <span className="text-xs text-ink-3">
+          {cfg.mode === "dev"
+            ? "Safe: customers see the UPI preview UI with Simulate Success/Fail buttons."
+            : cfg.provider === "razorpay" && status.razorpay
+              ? "Live: Razorpay Checkout handles UPI, Cards & NetBanking automatically."
+              : upiReady
+                ? `Live: customers pay ${cfg.upiId} via QR / UPI app and submit UTR for 1-click approval in Orders.`
+                : "Add a Business UPI ID above before switching to Live Direct UPI."}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** Toggle between Testing OTP (no SMS sent) and Real/Live OTP, while keeping Fast2SMS, MSG91 & WhatsApp options. */
 export function OtpSettingsEditor({
   value,
