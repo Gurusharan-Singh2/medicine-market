@@ -44,6 +44,24 @@ export interface RoadDistanceProvider {
   route(from: LatLng, to: LatLng): Promise<RouteEstimate>;
 }
 
+/** Ride time for a straight-line distance, at the usual detour and city speed. */
+function ride(straightKm: number) {
+  const km = Math.round(straightKm * Number(process.env.MOCK_ROAD_FACTOR ?? 1.3) * 100) / 100;
+  return { km, minutes: Math.max(2, Math.round((km / Number(process.env.MOCK_CITY_SPEED_KMPH ?? 20)) * 60)) };
+}
+
+/**
+ * Delivery time = packing + partner reaching the pharmacy (~5 min) + ride.
+ * A customer who only picked a PIN code stands on its centre point, so their home can be anywhere around it:
+ * then `etaMaxMins` is the time to the farthest place the pharmacy delivers to, rounded up to 5 minutes.
+ */
+export function deliveryTime(point: LatLng, centre: LatLng | null | undefined, prepMins: number, rideMins: number, reachKm: number): { etaMins: number; etaMaxMins?: number } {
+  const etaMins = prepMins + 5 + rideMins;
+  if (!centre || haversineKm(point, centre) > 0.03) return { etaMins };
+  const etaMaxMins = Math.ceil((prepMins + 5 + ride(reachKm).minutes) / 5) * 5;
+  return etaMaxMins > etaMins ? { etaMins, etaMaxMins } : { etaMins };
+}
+
 /**
  * Development provider: road distance ≈ straight line × detour factor, at an average city speed.
  * Replace with Google Distance Matrix / Mapbox / OSRM by setting MAP_PROVIDER and keys (see docs/integrations.md).
@@ -51,10 +69,7 @@ export interface RoadDistanceProvider {
 export const mockRoadProvider: RoadDistanceProvider = {
   name: "mock",
   async route(from, to) {
-    const straight = haversineKm(from, to);
-    const km = Math.round(straight * Number(process.env.MOCK_ROAD_FACTOR ?? 1.3) * 100) / 100;
-    const minutes = Math.max(2, Math.round((km / Number(process.env.MOCK_CITY_SPEED_KMPH ?? 20)) * 60));
-    return { km, minutes, provider: "mock" };
+    return { ...ride(haversineKm(from, to)), provider: "mock" };
   },
 };
 

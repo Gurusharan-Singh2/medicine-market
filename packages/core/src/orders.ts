@@ -35,7 +35,7 @@ import { numericCode } from "./crypto";
 import { AppError, badRequest, conflict, forbidden, notFound } from "./errors";
 import { computeTotals, couponDiscount, type CouponLike, type Totals } from "./fees";
 import { activeGifts, autoGifts, giftOffers, withoutTable, type ActiveGift, type GiftOffer } from "./spin";
-import { haversineKm, roadProvider, type LatLng } from "./geo";
+import { deliveryTime, haversineKm, roadProvider, type LatLng } from "./geo";
 import { postLedger } from "./ledger";
 import { fromPaise, pct, toPaise } from "./money";
 import { notify } from "./notifications";
@@ -174,7 +174,7 @@ export interface Quote {
   gifts?: GiftOffer[];
   /** Set when the discount is the customer's refill discount. */
   refillPct?: number;
-  vendorPreview?: { distanceKm: number; etaMins: number };
+  vendorPreview?: { distanceKm: number; etaMins: number; etaMaxMins?: number };
   /** Donation offered in the cart (null when switched off by the admin). */
   donationOffer?: { title: string; description: string; amount: string } | null;
   codAllowed: boolean;
@@ -319,7 +319,7 @@ async function priceCart(point: (LatLng & { pincode?: string | null }) | null, i
     coupons: await couponOffers(toPaise(totals.itemsTotal), won),
     gifts: giftOffers(auto, toPaise(totals.itemsTotal), totals.giftIds, later),
     refillPct: totals.discountKind === "refill" ? refill!.pct : undefined,
-    vendorPreview: { distanceKm: route.km, etaMins: best.avgPrepMins + 5 + route.minutes },
+    vendorPreview: { distanceKm: route.km, ...deliveryTime(point, pc.info, best.avgPrepMins, route.minutes, Math.min((await resolveArea(point))?.maxRadiusKm ?? best.radiusKm, best.radiusKm)) },
     codAllowed: cod.enabled && Number(totals.total) <= cod.maxOrderValue,
     codReason: !cod.enabled ? "Not available right now" : Number(totals.total) > cod.maxOrderValue ? `Only for orders up to ₹${cod.maxOrderValue.toLocaleString("en-IN")}` : undefined,
     unavailable: [],

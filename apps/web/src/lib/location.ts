@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { checkServiceability, nearbyRetailVendors, resolveArea } from "@medical/core";
 import { cache } from "react";
+import { etaText } from "./utils";
 
 export interface SavedLocation {
   lat: number;
@@ -33,10 +34,10 @@ export const servingVendorIds = cache(async (loc: SavedLocation | null): Promise
 });
 
 
-/** Delivery ETA (minutes) for the saved location — memoised per request. */
-export const deliveryEta = cache(async (): Promise<number | undefined> => {
+/** Delivery time in minutes ("38", or "17–40" when only the PIN code is known) for the saved location — memoised per request. */
+export const deliveryEta = cache(async (): Promise<string | undefined> => {
   const loc = await getLocation();
   if (!loc) return undefined;
   const s = await checkServiceability(loc).catch(() => null);
-  return s?.serviceable ? s.etaMins : undefined;
+  return s?.serviceable ? etaText(s) : undefined;
 });

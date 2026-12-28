@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromPaise, includedGst, toPaise } from "../../packages/core/src/money";
-import { boundingBox, haversineKm, pointInPolygon } from "../../packages/core/src/geo";
+import { boundingBox, deliveryTime, haversineKm, pointInPolygon } from "../../packages/core/src/geo";
 import { computeTotals, couponDiscount, deliveryFee } from "../../packages/core/src/fees";
 import { base32Encode, decrypt, encrypt, hashPassword, totp, verifyPassword, verifyTotp } from "../../packages/core/src/crypto";
 
@@ -16,6 +16,14 @@ describe("money", () => {
 });
 
 describe("geo", () => {
+  it("gives a time range only when just the PIN code is known", () => {
+    const centre = { lat: 27.883, lng: 80.9439 };
+    expect(deliveryTime(centre, centre, 10, 2, 6)).toEqual({ etaMins: 17, etaMaxMins: 40 });
+    expect(deliveryTime({ lat: 27.9, lng: 80.9 }, centre, 10, 23, 6)).toEqual({ etaMins: 38 });
+    expect(deliveryTime(centre, null, 10, 2, 6)).toEqual({ etaMins: 17 });
+    // Already at the edge: no range that ends before it starts.
+    expect(deliveryTime(centre, centre, 10, 30, 6)).toEqual({ etaMins: 45 });
+  });
   it("haversine Hazratganj → Gomti Nagar ≈ 6 km", () => {
     const km = haversineKm({ lat: 26.8505, lng: 80.9466 }, { lat: 26.8559, lng: 81.0076 });
     expect(km).toBeGreaterThan(5.5);
