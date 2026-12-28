@@ -118,6 +118,10 @@ async function main() {
   ok(state?.offer && !("items" in state.offer) && !JSON.stringify(state.offer).includes("prescription"), "delivery request exposes no medicines or prescription data");
   const ra = await rider.req(`/api/v1/delivery/offers/${state.offer.id}`, { body: { accept: true } });
   ok(ra.status === 200, "rider accepted");
+  const job = (await rider.req("/api/v1/delivery/state")).json;
+  const seenByCustomer = (await cust.req(`/api/v1/orders/${placed.json.code}`)).json;
+  ok(/\d{10}$/.test(job.active?.drop.phone ?? "") && /\d{10}$/.test(seenByCustomer.partner?.phone ?? ""), "rider and customer can call each other");
+  ok(!/"phone"/.test(JSON.stringify(state.offer)), "no phone number in a request that is not accepted yet");
   const others = riders.filter((r) => r !== rider);
   const theirs = await Promise.all(others.map(async (r) => (await r.req("/api/v1/delivery/state")).json));
   ok(theirs.filter((s) => s.missed && s.offer?.orderId !== offer.orderId).length >= 1, "the other riders see that it is already picked");
@@ -135,6 +139,8 @@ async function main() {
   const dl = await rider.req(`/api/v1/delivery/orders/${oid}`, { body: { action: "deliver", otp: ord.json.order.deliveryOtp } });
   ok(dl.status === 200, "delivered with customer OTP");
   state = (await rider.req("/api/v1/delivery/state")).json;
+  const later = (await cust.req(`/api/v1/orders/${placed.json.code}`)).json;
+  ok(later.partner && later.partner.phone === null && !state.active, "both numbers are gone after delivery");
   const earn = state.history.find((h) => h.orderId === oid);
   ok(earn && Number(earn.amount) >= 25, `rider earnings recorded ₹${earn?.amount} with breakdown (${earn?.breakdown?.lines?.length} lines)`);
   const inv = await cust.req(`/api/v1/orders/${placed.json.code}/invoice`);

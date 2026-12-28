@@ -10,7 +10,7 @@ import { Badge, Button, Card, Skeleton, statusTone, Textarea } from "@/component
 import { cn, fmtDate, inr, statusLabel } from "@/lib/utils";
 import { dismissOrder, isFinished } from "@/components/client/live-orders";
 import { ORDER_MESSAGES } from "@/lib/order-status";
-import { ArrowLeft, Bike, Check, Copy, Download, KeyRound, LifeBuoy, MapPin, Package, Store, X } from "lucide-react";
+import { ArrowLeft, Bike, Check, Copy, Download, KeyRound, LifeBuoy, MapPin, Package, Phone, Store, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ReorderButton } from "../reorder-button";
@@ -18,7 +18,7 @@ import { ReorderButton } from "../reorder-button";
 interface Data {
   order: { id: number; code: string; status: string; total: string; itemsTotal: string; mrpTotal: string; discount: string; couponCode: string | null; deliveryFee: string; platformFee: string; smallCartFee?: string; tip: string; donation?: string; taxIncluded: string; paymentMethod: string; paymentStatus: string; deliveryOtp?: string; deliveryLat: string; deliveryLng: string; etaMins: number | null; cancelReason: string | null; rxRequired: boolean; createdAt: string; deliveredAt: string | null; addressSnapshot: Record<string, string> };
   vendor: { name: string; lat: number; lng: number; address: string } | null;
-  partner: { name: string; vehicle: string; rating: string; lat: number | null; lng: number | null } | null;
+  partner: { name: string; phone: string | null; vehicle: string; rating: string; lat: number | null; lng: number | null } | null;
   history: { id: number; status: string; note: string | null; createdAt: string }[];
   path: { lat: number; lng: number }[];
   items: { id: number; productId: number; imageUrl: string | null; form: string; slug: string; name: string; packSize: string; qty: number; unitPrice: string; mrp: string; rxRequired: boolean; batchNo: string | null; expiry: string | null }[];
@@ -169,6 +169,13 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
                     <div className="text-sm">Delivery OTP — share only at your door: <b className="text-lg tracking-[0.3em]">{o.deliveryOtp}</b></div>
                   </div>
                 )}
+                {live && d.partner && (
+                  <div className="mt-3 flex items-center gap-3 rounded-xl border border-line p-3">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600"><Bike className="size-5" aria-hidden /></span>
+                    <div className="min-w-0 flex-1 text-sm"><b className="block truncate text-base">{d.partner.name}</b><span className="text-ink-3">Your delivery partner · ★ {d.partner.rating}</span></div>
+                    {d.partner.phone && <a href={`tel:${d.partner.phone}`} aria-label={`Call ${d.partner.name}`} className="flex h-11 shrink-0 items-center gap-2 rounded-full bg-brand-600 px-4 text-sm font-bold text-white"><Phone className="size-4" aria-hidden /> Call</a>}
+                  </div>
+                )}
                 {live && <Map className="mt-3 h-64" points={points} path={d.path} />}
               </>
             )}
@@ -207,7 +214,7 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
             <h2 className="text-lg font-bold">Delivery details</h2>
             <div className="flex gap-3 text-sm"><MapPin className="mt-0.5 size-5 shrink-0 text-ink-3" /><div><b>{addr.label ?? "Delivery address"}</b><div className="text-ink-2">{addr.recipientName} · {addr.phone}</div><div className="text-ink-3">{[addr.line1, addr.line2, addr.landmark, addr.city, addr.pincode].filter(Boolean).join(", ")}</div>{addr.instructions && <div className="mt-1 text-ink-2">Note for delivery: {addr.instructions}</div>}</div></div>
             {d.vendor && <div className="flex gap-3 text-sm"><Store className="mt-0.5 size-5 shrink-0 text-teal-600" /><div><b>Dispensed by {d.vendor.name}</b><div className="text-ink-3">{d.vendor.address}</div></div></div>}
-            {d.partner && <div className="flex gap-3 text-sm"><Bike className="mt-0.5 size-5 shrink-0 text-info" /><div><b>{d.partner.name}</b> · ★ {d.partner.rating}<div className="text-ink-3 capitalize">{d.partner.vehicle} · contact via support (number masked)</div></div></div>}
+            {d.partner && <div className="flex gap-3 text-sm"><Bike className="mt-0.5 size-5 shrink-0 text-info" /><div><b>{d.partner.name}</b> · ★ {d.partner.rating}<div className="text-ink-3"><span className="capitalize">{d.partner.vehicle}</span>{d.partner.phone && <span> · {d.partner.phone}</span>}</div></div></div>}
           </Card>
 
           <Card className="p-4 md:p-5">

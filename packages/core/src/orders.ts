@@ -1422,7 +1422,7 @@ export async function orderTracking(orderId: number) {
   if (!o) return null;
   const [v] = o.vendorId ? await db.select({ name: vendors.businessName, lat: vendors.lat, lng: vendors.lng, address: vendors.address, phone: vendors.phone }).from(vendors).where(eq(vendors.id, o.vendorId)).limit(1) : [];
   const [a] = await db
-    .select({ status: deliveryAssignments.status, partnerName: deliveryPartners.name, vehicle: deliveryPartners.vehicleType, lat: deliveryPartners.lastLat, lng: deliveryPartners.lastLng, seen: deliveryPartners.lastSeenAt, rating: deliveryPartners.rating })
+    .select({ status: deliveryAssignments.status, partnerName: deliveryPartners.name, phone: deliveryPartners.phone, vehicle: deliveryPartners.vehicleType, lat: deliveryPartners.lastLat, lng: deliveryPartners.lastLng, seen: deliveryPartners.lastSeenAt, rating: deliveryPartners.rating })
     .from(deliveryAssignments)
     .innerJoin(deliveryPartners, eq(deliveryPartners.id, deliveryAssignments.partnerId))
     .where(and(eq(deliveryAssignments.orderId, orderId), inArray(deliveryAssignments.status, ["accepted", "completed"])))
@@ -1438,7 +1438,8 @@ export async function orderTracking(orderId: number) {
   return {
     order: o,
     vendor: v ? { ...v, lat: Number(v.lat), lng: Number(v.lng) } : null,
-    partner: a ? { name: a.partnerName.split(" ")[0], vehicle: a.vehicle, rating: a.rating, lat: a.lat ? Number(a.lat) : null, lng: a.lng ? Number(a.lng) : null, lastSeenAt: a.seen } : null,
+    // The number is there while the order is on its way, so that both can call each other, and gone afterwards.
+    partner: a ? { name: a.partnerName.split(" ")[0], phone: a.status === "accepted" ? a.phone : null, vehicle: a.vehicle, rating: a.rating, lat: a.lat ? Number(a.lat) : null, lng: a.lng ? Number(a.lng) : null, lastSeenAt: a.seen } : null,
     history,
     path: path.reverse().map((pt) => ({ lat: Number(pt.lat), lng: Number(pt.lng) })),
     etaMins,

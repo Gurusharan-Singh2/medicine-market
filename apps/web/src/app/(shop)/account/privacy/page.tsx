@@ -10,7 +10,7 @@ export default async function Privacy() {
       <h1 className="text-xl font-bold md:text-2xl">Privacy & consent</h1>
       <Card className="space-y-2 p-4 text-sm text-ink-2">
         <p>We process your phone number, addresses, orders, prescriptions and lab reports to provide our services. Prescriptions and reports are stored privately and shared only with the pharmacist or lab handling your request.</p>
-        <p>Delivery partners see only the pickup pharmacy, your delivery area/address and the amount to collect — never your medicines, prescriptions or reports.</p>
+        <p>Delivery partners see only the pickup pharmacy, your address, first name and phone number while they deliver your order, and the amount to collect — never your medicines, prescriptions or reports.</p>
         <p>Read the <Link className="font-semibold text-brand-600" href="/legal/privacy-policy">privacy policy (draft)</Link>.</p>
       </Card>
       <Card className="p-4 text-sm">
