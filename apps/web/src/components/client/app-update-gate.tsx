@@ -4,6 +4,7 @@ import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
 
 interface AppInfo {
+  id?: string;
   version?: string;
   build?: string;
 }
@@ -33,6 +34,8 @@ export function AppUpdateGate() {
           fetch("/api/v1/app-config", { cache: "no-store" }),
         ]);
         if (!res.ok || cancelled) return;
+        // Scope Force/Soft Update to the customer app only (never lock out the delivery partner app).
+        if (info.id && info.id !== "in.nearwell.app") return;
         const cfg = (await res.json()) as {
           minVersionCode?: number;
           latestVersionCode?: number;
