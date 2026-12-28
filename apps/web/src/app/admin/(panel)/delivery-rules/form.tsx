@@ -118,7 +118,7 @@ export function DeliveryRules({ initial, whatsappReady }: { initial: Rules; what
           <Field label="Time to accept (seconds)"><Num value={a.vendorAcceptSeconds} min={30} max={1800} step={10} onChange={(vendorAcceptSeconds) => setA({ vendorAcceptSeconds })} /></Field>
           <Field label="Ask at most (pharmacies)"><Num value={a.maxVendorAttempts} min={1} max={20} onChange={(maxVendorAttempts) => setA({ maxVendorAttempts })} /></Field>
         </div>
-        <div><p className="mb-1.5 text-[13px] font-medium text-ink-2">When no pharmacy accepts</p><Choice value={a.noVendor} onChange={(noVendor) => setA({ noVendor })} options={[["cancel", "Cancel the order", "An online payment is refunded at once"], ["admin", "Wait for an admin", "You get a message and choose a pharmacy yourself"]]} /></div>
+        <div><p className="mb-1.5 text-[13px] font-medium text-ink-2">When no pharmacy accepts</p><Choice value={a.noVendor} onChange={(noVendor) => setA({ noVendor })} options={[["cancel", "Cancel the order", "An online payment is added to your refunds to send"], ["admin", "Wait for an admin", "You get a message and choose a pharmacy yourself"]]} /></div>
       </Section>
 
       <Section title="Riders" text="Riders are asked as soon as the pharmacy has accepted.">

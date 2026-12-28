@@ -1207,9 +1207,9 @@ async function returnToVendor(orderId: number, assignmentId: number, actorId: nu
       ]);
     }
   });
-  if (o.paymentStatus === "paid") {
+  if (["paid", "partially_refunded"].includes(o.paymentStatus)) {
     const { refundOrder } = await import("./payments");
-    await refundOrder(null, o.id, o.total, "Delivery failed — returned to pharmacy");
+    await refundOrder(null, o.id, null, "Delivery failed — returned to pharmacy");
   }
 }
 
@@ -1248,9 +1248,9 @@ export async function cancelOrder(actor: Actor | null, orderId: number, reason: 
     await tx.update(spinGifts).set({ usedOrderId: null, usedCost: null }).where(eq(spinGifts.usedOrderId, orderId)).catch(withoutTable(null)); // the customer gets the gift back
   });
   await audit(actor, "order.cancel", "order", orderId, { reason, system });
-  if (o.paymentStatus === "paid") {
+  if (["paid", "partially_refunded"].includes(o.paymentStatus)) {
     const { refundOrder } = await import("./payments");
-    await refundOrder(actor, o.id, o.total, `Order cancelled: ${reason}`);
+    await refundOrder(actor, o.id, null, `Order cancelled: ${reason}`);
   }
   await notify(o.userId, "order_cancelled", { code: o.code, reason }, `/account/orders/${o.code}`);
   await broadcastOrder(orderId);

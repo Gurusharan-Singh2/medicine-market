@@ -1,7 +1,7 @@
 import { route } from "@/lib/api";
 import { cleanHtml } from "@/lib/sanitize";
 import {
-  AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, conflict, DEFAULT_SETTINGS, getSetting, markOrderPaid, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
+  AppError, assignPartner, assignVendor, audit, badRequest, invalidate, calculatePayout, can, cancelOrder, clearSettingsCache, completeRefund, conflict, DEFAULT_SETTINGS, getSetting, markOrderPaid, OWN_EDITOR_KEYS, expireVendorOffer, forbidden, notFound,
   refundOrder, reviewPrescription, runRefillReminders, setRefillDiscount, searchPartner, setSetting, settleParty, transitionPost, type AppSettings, type Permission, type PayoutRule,
 } from "@medical/core";
 import { blogPostSchema, categorySchema, deliveryRulesSchema, homeSchema, imagePath, operationsSchema, payoutRuleSchema, payoutSimSchema, rxReviewSchema, sitePath, spinSchema, storefrontSchema, toneSchema } from "@medical/validation";
@@ -72,14 +72,15 @@ const ACTIONS: Record<string, Handler<ZodType>> = {
   }),
   "rx.review": h("prescriptions.review", z.object({ prescriptionId: id, decision: rxReviewSchema.shape.action, reason: rxReviewSchema.shape.reason }), async (b, a) => reviewPrescription(a, b.prescriptionId, b.decision, b.reason)),
   "order.cancel": h("orders.manage", z.object({ orderId: id, reason: z.string().min(3).max(200) }), async (b, a) => cancelOrder(a, b.orderId, b.reason)),
-  "order.refund": h("orders.manage", z.object({ orderId: id, amount: z.number().positive(), reason: z.string().min(3).max(200) }), async (b, a) => {
+  "order.refund": h("orders.manage", z.object({ orderId: id, amount: z.number().positive().optional(), reason: z.string().min(3).max(200) }), async (b, a) => {
     const [o] = await db.select({ total: orders.total }).from(orders).where(eq(orders.id, b.orderId)).limit(1);
     if (!o) throw notFound();
-    if (b.amount > Number(o.total)) throw badRequest("Refund exceeds order total");
-    const r = await refundOrder(a, b.orderId, b.amount.toFixed(2), b.reason);
+    if (b.amount && b.amount > Number(o.total)) throw badRequest("Refund exceeds order total");
+    const r = await refundOrder(a, b.orderId, b.amount?.toFixed(2) ?? null, b.reason);
     if (!r) throw badRequest("No captured online payment to refund (COD orders are refunded offline)");
     return r;
   }),
+  "refund.sent": h("orders.manage", z.object({ refundId: id, reason: z.string().trim().min(3).max(60) }), async (b, a) => completeRefund(a, b.refundId, b.reason)),
   "order.mark_paid": h("orders.manage", z.object({ orderId: id, reason: z.string().max(200).optional() }), async (b, a) => {
     return markOrderPaid(a, b.orderId, b.reason);
   }),

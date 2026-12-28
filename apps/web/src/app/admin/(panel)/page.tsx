@@ -3,7 +3,7 @@ import { Card, Stat, Table, Td, Badge, statusTone } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { fmtDate, inr, statusLabel } from "@/lib/utils";
 import { businessReport, can, currentOperations, type Permission } from "@medical/core";
-import { db, deliveryPartners, doctors, laboratories, orders, prescriptions, supportTickets, vendors } from "@medical/database";
+import { db, deliveryPartners, doctors, laboratories, orders, prescriptions, refunds, supportTickets, vendors } from "@medical/database";
 import { desc, eq, sql } from "drizzle-orm";
 import { Search } from "lucide-react";
 import Link from "next/link";
@@ -22,6 +22,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       labsPending: sql<number>`(SELECT COUNT(*) FROM ${laboratories} WHERE kyc_status = 'pending')`,
       doctorsPending: sql<number>`(SELECT COUNT(*) FROM ${doctors} WHERE verification_status = 'pending')`,
       openTickets: sql<number>`(SELECT COUNT(*) FROM ${supportTickets} WHERE status IN ('open','in_progress'))`,
+      refundsDue: sql<number>`(SELECT COUNT(*) FROM ${refunds} WHERE status = 'requested')`,
       noPharmacy: sql<number>`(SELECT COUNT(*) FROM ${orders} WHERE status = 'awaiting_vendor')`,
       liveOrders: sql<number>`(SELECT COUNT(*) FROM ${orders} WHERE status NOT IN ('delivered','cancelled','returned_to_vendor','pending_payment'))`,
     }).from(sql`DUAL`),
@@ -31,6 +32,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
   const c = Object.fromEntries(Object.entries(counts ?? {}).map(([k, v]) => [k, Number(v)]));
   const waiting = [
     { n: c.noPharmacy, one: "order waits for a pharmacy", many: "orders wait for a pharmacy", href: "/admin/orders?status=awaiting_vendor", perm: "orders.view_all", red: true },
+    { n: c.refundsDue, one: "refund to send", many: "refunds to send", href: "/admin/orders?status=refund_pending", perm: "orders.view_all", red: true },
     { n: c.rxPending, one: "prescription to check", many: "prescriptions to check", href: "/admin/prescriptions", perm: "prescriptions.review", red: true },
     { n: c.openTickets, one: "open support ticket", many: "open support tickets", href: "/admin/support", perm: "support.handle" },
     { n: c.vendorsPending, one: "pharmacy to approve", many: "pharmacies to approve", href: "/admin/vendors", perm: "vendors.verify" },

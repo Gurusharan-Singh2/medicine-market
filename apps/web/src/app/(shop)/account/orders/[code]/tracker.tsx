@@ -22,6 +22,7 @@ interface Data {
   items: { id: number; productId: number; imageUrl: string | null; form: string; slug: string; name: string; packSize: string; qty: number; unitPrice: string; mrp: string; rxRequired: boolean; batchNo: string | null; expiry: string | null }[];
   etaMins: number | null;
   spin: SpinData | null;
+  refunds?: { id: number; amount: string; status: string; processedAt: string | null }[];
 }
 
 const STEPS = [
@@ -235,6 +236,12 @@ export function OrderTracker({ code, justPlaced }: { code: string; justPlaced?: 
             <div className="mt-4 space-y-1 border-t border-line pt-3 text-sm">
               <div className="text-xs text-ink-3">Payment</div>
               <div className="font-semibold">{o.paymentMethod === "cod" ? "Cash on delivery" : `Paid via ${o.paymentMethod.toUpperCase()}`} · <span className="font-normal text-ink-3">{statusLabel(o.paymentStatus)}</span></div>
+              {d.refunds?.filter((r) => r.status !== "failed").map((r) => (
+                <div key={r.id} className={cn("mt-2 rounded-xl px-3 py-2 text-[13px]", r.status === "processed" ? "bg-brand-50 text-brand-700" : "bg-warn-bg text-warn")}>
+                  <b>{r.status === "processed" ? "Refund sent" : "Refund pending"} · {inr(r.amount)}</b>
+                  <div>{r.status === "processed" ? `Sent on ${fmtDate(r.processedAt!)}.` : "We will send it back and tell you when it is done."}</div>
+                </div>
+              ))}
             </div>
             <div className="mt-4 flex flex-col gap-3">
               {o.status === "delivered" && <a href={`/api/v1/orders/${o.code}/invoice`} target="_blank" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-600"><Download className="size-4" /> Download invoice</a>}

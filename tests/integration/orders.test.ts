@@ -230,7 +230,7 @@ describe("payments", () => {
     expect(after.paymentStatus).toBe("failed");
     expect(after.status).toBe("pending_payment");
   });
-  it("cancelling a paid order refunds it once (idempotent) and releases stock", async () => {
+  it("cancelling a paid order adds one pending refund, which counts only after an admin sent it, and releases stock", async () => {
     const c = await makeCustomer();
     const items = (await otcProducts(2)).map((productId) => ({ productId, qty: 1 }));
     const placed = await core.placeOrder({ userId: c.userId, addressId: c.addressId, items, paymentMethod: "upi" });
@@ -241,11 +241,50 @@ describe("payments", () => {
     await core.cancelOrder({ id: c.userId, role: "customer" }, o.id, "Ordered by mistake");
     const after = await order(o.id);
     expect(after.status).toBe("cancelled");
-    expect(after.paymentStatus).toBe("refunded");
+    expect(after.paymentStatus).toBe("paid"); // the money is still with us
     expect((await inventory(o.vendorId!, items[0]!.productId)).reserved).toBe(before.reserved - 1);
     await core.refundOrder(null, o.id, o.total, "retry");
+    const due = await core.refundsOf([o.id]);
+    expect(due.map((r) => [r.status, r.amount])).toEqual([["requested", o.total]]);
+    const admin = { id: 1, role: "admin" as const };
+    const tries = await Promise.allSettled([core.completeRefund(admin, due[0]!.id, "436123456789"), core.completeRefund(admin, due[0]!.id, "436123456789")]);
+    expect(tries.map((t) => t.status).sort()).toEqual(["fulfilled", "rejected"]);
     const [pay] = await db.select().from(payments).where(eq(payments.id, p.id));
     expect(pay!.status).toBe("refunded");
+    expect((await order(o.id)).paymentStatus).toBe("refunded");
+    expect((await core.refundsOf([o.id])).map((r) => r.status)).toEqual(["processed"]);
+  });
+  it("refunds never add up to more than was paid, and a part refund leaves the rest for a cancellation", async () => {
+    const c = await makeCustomer();
+    const items = (await otcProducts(1)).map((productId) => ({ productId, qty: 1 }));
+    const placed = await core.placeOrder({ userId: c.userId, addressId: c.addressId, items, paymentMethod: "upi" });
+    const o = await order(placed.orderId);
+    const p = await core.createPayment("order", o.id, c.userId, o.total, "upi");
+    await core.mockComplete(p.providerOrderId!, "success");
+    const admin = { id: 1, role: "admin" as const };
+    const part = await core.refundOrder(admin, o.id, "10.00", "One strip was damaged");
+    await core.completeRefund(admin, part!.id, "111122223333");
+    expect((await order(o.id)).paymentStatus).toBe("partially_refunded");
+    await expect(core.refundOrder(admin, o.id, o.total, "Too much")).rejects.toThrow(/left to refund/);
+    await core.cancelOrder(admin, o.id, "Shop is closed");
+    await Promise.all([core.refundOrder(admin, o.id, null, "again"), core.refundOrder(admin, o.id, null, "again")]);
+    const all = await core.refundsOf([o.id]);
+    expect(all).toHaveLength(2);
+    expect(all.reduce((sum, r) => sum + Number(r.amount), 0)).toBeCloseTo(Number(o.total), 2);
+    await core.completeRefund(admin, all[0]!.id, "444455556666");
+    expect((await order(o.id)).paymentStatus).toBe("refunded");
+  });
+  it("money received after the order was cancelled gets a refund too", async () => {
+    const c = await makeCustomer();
+    const items = (await otcProducts(1)).map((productId) => ({ productId, qty: 1 }));
+    const placed = await core.placeOrder({ userId: c.userId, addressId: c.addressId, items, paymentMethod: "upi" });
+    const o = await order(placed.orderId);
+    await core.createPayment("order", o.id, c.userId, o.total, "upi");
+    await core.cancelOrder({ id: c.userId, role: "customer" }, o.id, "Changed my mind");
+    expect(await core.refundsOf([o.id])).toHaveLength(0);
+    await core.markOrderPaid({ id: 1, role: "admin" }, o.id);
+    expect((await order(o.id)).status).toBe("cancelled");
+    expect((await core.refundsOf([o.id])).map((r) => [r.status, r.amount])).toEqual([["requested", o.total]]);
   });
   it("customers cannot cancel once the order is out for delivery", async () => {
     const c = await makeCustomer();
