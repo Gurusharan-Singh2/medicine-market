@@ -1,5 +1,6 @@
 import { Badge, Card, DemoNotice } from "@/components/ui";
 import { currentUser } from "@/lib/api";
+import { readPicked } from "@/lib/login-reason";
 import { inr, SITE_URL } from "@/lib/utils";
 import { getDoctor } from "@medical/core";
 import { BadgeCheck, Languages, MapPin, Phone } from "lucide-react";
@@ -13,13 +14,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return d ? { title: `${d.name} — ${d.specialization} in ${d.city}`, description: `${d.name}, ${d.qualifications}. ${d.experienceYears} years experience. ${d.clinicName}.`, alternates: { canonical: `/doctor/${d.slug}` } } : {};
 }
 
-export default async function DoctorProfile({ params }: { params: Promise<{ slug: string }> }) {
+export default async function DoctorProfile({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const d = await getDoctor((await params).slug);
   if (!d) notFound();
   const user = await currentUser();
   const ld = { "@context": "https://schema.org", "@type": "Physician", name: d.name, medicalSpecialty: d.specialization, address: { "@type": "PostalAddress", streetAddress: d.clinicAddress, addressLocality: d.city, addressCountry: "IN" }, url: `${SITE_URL}/doctor/${d.slug}` };
   return (
-    <div className="grid gap-4 md:grid-cols-[1.2fr_1fr]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <div className="space-y-3">
         <nav className="text-xs text-ink-3"><Link href="/doctors">Doctors</Link> / <Link href={`/doctors/${d.citySlug}/${d.specializationSlug}`}>{d.specialization}s in {d.city}</Link></nav>
@@ -42,7 +43,7 @@ export default async function DoctorProfile({ params }: { params: Promise<{ slug
         </Card>
         {d.isDemo && <DemoNotice>Fictional demonstration profile — not a real doctor.</DemoNotice>}
       </div>
-      <AppointmentBooking doctorId={d.id} loggedIn={!!user} phone={user?.phone ?? ""} name={user?.name ?? ""} />
+      <AppointmentBooking picked={readPicked(await searchParams)} doctorId={d.id} loggedIn={!!user} phone={user?.phone ?? ""} name={user?.name ?? ""} />
     </div>
   );
 }

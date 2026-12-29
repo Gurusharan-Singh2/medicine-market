@@ -2,7 +2,7 @@
 import { AddToCart } from "@/components/client/add-to-cart";
 import { useCart } from "@/components/client/cart-context";
 import { api } from "@/components/client/fetcher";
-import { Bill } from "@/components/client/bill";
+import { Bill, TotalLine } from "@/components/client/bill";
 import { CouponList, CouponRow } from "@/components/client/coupons";
 import { CartGifts } from "@/components/client/cart-gifts";
 import { PayButton } from "@/components/client/pay-button";
@@ -226,8 +226,6 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
           )}
         </section>
 
-        <Suggestions ids={lines.map((l) => l.productId)} onNavigate={onClose} />
-
         <CartGifts gifts={q?.gifts ?? []} onLater={(id) => setLater([...later, id])} onUse={(id) => setLater(later.filter((x) => x !== id))} />
 
         <CouponRow
@@ -243,6 +241,8 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
         />
 
         {t && <Bill t={t} refillPct={q?.refillPct} />}
+
+        <Suggestions ids={lines.map((l) => l.productId)} onNavigate={onClose} />
 
         {/* Donation */}
         {q?.donationOffer && <DonationCard offer={q.donationOffer} checked={donate} onChange={setDonate} />}
@@ -302,8 +302,9 @@ export function CartPanel({ onClose, page }: { onClose?: () => void; page?: bool
           </span>
           <span className="text-sm font-semibold text-brand-600">{loc.ok ? "Change" : "Select"}</span>
         </button>
-        <div className="p-3">
-          <PayButton data-cart-target="panel" totals={t} onClick={proceed} disabled={!!q?.paused || (loc.ok && !t)} label={q?.paused ? "Orders are closed" : !loc.ok ? "Select location" : "Proceed to payment"} />
+        {t && loc.ok && !q?.paused && <TotalLine t={t} />}
+        <div className={cn("p-3", t && loc.ok && !q?.paused && "pt-1")}>
+          <PayButton data-cart-target="panel" totals={t} onClick={proceed} disabled={!!q?.paused || (loc.ok && !t)} label={q?.paused ? "Orders are closed" : !loc.ok ? "Select location" : loc.user ? "Proceed to payment" : "Sign in to checkout"} />
         </div>
       </div>
     </div>

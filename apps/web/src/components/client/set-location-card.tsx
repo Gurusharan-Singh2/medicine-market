@@ -1,13 +1,13 @@
-"use client";
-import { ChevronRight, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
+import { OpenLocationButton } from "./open-location-button";
 
-/** Shown until the customer has a delivery location; the whole card opens the location picker. */
+/** Under the search until the customer has a delivery location. Looks like a field, and opens the location picker. */
 export function SetLocationCard() {
   return (
-    <button type="button" onClick={() => window.dispatchEvent(new Event("open-location"))} className="flex w-full items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 p-3 text-left text-sm transition hover:bg-brand-100">
+    <OpenLocationButton className="flex h-12 w-full items-center gap-2.5 rounded-xl border border-brand-200 bg-brand-50 pl-3 pr-1.5 text-left text-sm min-[380px]:text-[15px] transition hover:bg-brand-100 md:max-w-md">
       <MapPin className="size-5 shrink-0 text-brand-600" aria-hidden />
-      <span className="flex-1">Set your delivery location to see prices and availability from pharmacies near you.</span>
-      <span className="flex shrink-0 items-center font-bold text-brand-700">Set <ChevronRight className="size-4" aria-hidden /></span>
-    </button>
+      <span className="min-w-0 flex-1 truncate text-ink-2">Enter PIN to check availability</span>
+      <span className="grid h-9 shrink-0 place-items-center rounded-lg bg-brand-600 px-3.5 text-sm font-bold text-white">Check</span>
+    </OpenLocationButton>
   );
 }

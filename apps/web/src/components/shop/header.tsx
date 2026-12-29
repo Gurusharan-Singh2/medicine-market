@@ -7,6 +7,7 @@ import { SearchBar } from "@/components/client/search-bar";
 import { currentUser } from "@/lib/api";
 import { getLocation } from "@/lib/location";
 import { getActiveTheme } from "@/lib/storefront";
+import { trendingSearches } from "@/lib/trending";
 import { BRAND, cn, inr, etaText } from "@/lib/utils";
 import { checkServiceability, currentOperations, getSetting, themeLook } from "@medical/core";
 import { ArrowRight, HeartPulse, User } from "lucide-react";
@@ -29,7 +30,7 @@ const pickText = ({ title, text }: { title: string; text: string }) => ({ title,
  * (top-[118px] on phones, top-[106px] from tablets up), so keep it within those values.
  */
 export async function SiteHeader() {
-  const [loc, user, { theme, preview }, checkout, ops] = await Promise.all([getLocation(), currentUser(), getActiveTheme(), getSetting("checkout"), currentOperations()]);
+  const [loc, user, { theme, preview }, checkout, ops, hints] = await Promise.all([getLocation(), currentUser(), getActiveTheme(), getSetting("checkout"), currentOperations(), trendingSearches()]);
   const svc = loc ? await checkServiceability(loc).catch(() => null) : null;
   const state = loc ? { label: loc.label, serviceable: !!svc?.serviceable, eta: svc ? etaText(svc) : undefined, reason: svc?.reason, blocked: svc?.code === "pincode", closed: !!ops.paused, addressId: user && loc.keptFor === user.id ? loc.addressId : undefined } : null;
   const name = user?.name?.split(" ")[0];
@@ -64,14 +65,14 @@ export async function SiteHeader() {
           <LocationButton initial={state} loggedIn={!!user} />
         </div>
         <div className="hidden min-w-0 flex-1 md:block">
-          <SearchBar />
+          <SearchBar hints={hints} />
         </div>
         {user ? <Link href="/account" className={ACCOUNT} aria-label="Account">{face}</Link> : <LoginLink className={ACCOUNT} aria-label="Login">{face}</LoginLink>}
         <HeaderCart />
       </div>
       <HeaderNav />
       <div className="px-4 pb-2.5 md:hidden">
-        <SearchBar />
+        <SearchBar hints={hints} />
       </div>
     </HeaderShell>
   );

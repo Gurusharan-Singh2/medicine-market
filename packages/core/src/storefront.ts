@@ -153,7 +153,7 @@ export const DEFAULT_HOME: HomeSettings = {
     { label: "Medicines", sub: "From pharmacies near you", href: "/medicines", image: "/health/services/medicines.svg", tone: "green", enabled: true },
     { label: "Lab tests", sub: "Home sample collection", href: "/lab-tests", image: "/health/labs/blood.svg", tone: "teal", enabled: true },
     { label: "Doctors", sub: "Book a clinic visit", href: "/doctors", image: "/health/doctors/general-physician.svg", tone: "blue", enabled: true },
-    { label: "Upload Rx", sub: "Verified by a pharmacist", href: "/prescriptions/upload", image: "/health/services/upload-rx.svg", tone: "amber", enabled: true },
+    { label: "Upload prescription", sub: "Verified by a pharmacist", href: "/prescriptions/upload", image: "/health/services/upload-rx.svg", tone: "amber", enabled: true },
   ],
 };
 

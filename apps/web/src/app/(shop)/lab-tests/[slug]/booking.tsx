@@ -2,38 +2,48 @@
 import { api } from "@/components/client/fetcher";
 import { useToast } from "@/components/client/toast";
 import { Button, Card, Field, Input, LinkButton, Select } from "@/components/ui";
+import type { Picked } from "@/lib/login-reason";
 import { cn, inr } from "@/lib/utils";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 interface Lab { id: number; name: string; accreditation: string | null; price: string; homeCollection: boolean; distanceKm: number | null; rating: string }
 
 const nextDays = () => Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + i * 86400000)));
 
-export function LabBooking({ test, labs, loggedIn, addresses }: { test: { id: number; name: string }; labs: Lab[]; loggedIn: boolean; addresses: { id: number; text: string }[] }) {
+export function LabBooking({ picked, test, labs, loggedIn, addresses }: { picked: Picked; test: { id: number; name: string }; labs: Lab[]; loggedIn: boolean; addresses: { id: number; text: string }[] }) {
   const router = useRouter();
   const toast = useToast();
-  const [labId, setLabId] = useState(labs[0]?.id ?? 0);
+  const [labId, setLabId] = useState((labs.find((l) => l.id === picked.lab) ?? labs[0])?.id ?? 0);
   const lab = labs.find((l) => l.id === labId);
-  const [mode, setMode] = useState<"home" | "visit">(lab?.homeCollection ? "home" : "visit");
+  const [mode, setMode] = useState<"home" | "visit">(lab?.homeCollection && picked.mode !== "visit" ? "home" : "visit");
   const days = nextDays();
-  const [date, setDate] = useState(days[1]!);
+  const [date, setDate] = useState(picked.date && days.includes(picked.date) ? picked.date : days[1]!);
   const [slots, setSlots] = useState<{ time: string; available: boolean }[]>([]);
   const [time, setTime] = useState("");
   const [patient, setPatient] = useState({ name: "", age: "", gender: "female" });
   const [addressId, setAddressId] = useState<number | null>(addresses[0]?.id ?? null);
   const [pay, setPay] = useState<"upi" | "cod">("upi");
   const [busy, setBusy] = useState(false);
+  const path = usePathname();
+  const wanted = useRef(picked.time); // chosen before the login
 
   useEffect(() => {
     if (!labId) return;
     setTime("");
-    void api<{ slots: typeof slots }>(`/api/v1/labs/slots?labId=${labId}&date=${date}`).then((r) => setSlots(r.slots)).catch(() => setSlots([]));
-  }, [labId, date]);
+    void api<{ slots: typeof slots }>(`/api/v1/labs/slots?labId=${labId}&date=${date}`).then((r) => {
+      setSlots(r.slots);
+      const t = wanted.current;
+      wanted.current = undefined;
+      if (!t) return;
+      if (r.slots.some((s) => s.time === t && s.available)) setTime(t);
+      else toast("The time you chose is no longer free. Please pick another.", "err");
+    }).catch(() => setSlots([]));
+  }, [labId, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!labs.length) return <Card className="p-4 text-sm">No partner lab offers this test right now.</Card>;
   return (
-    <Card className="space-y-4 p-4 md:sticky md:top-32 md:self-start">
+    <Card id="book" className="scroll-mt-32 space-y-4 p-4 md:sticky md:top-32 md:self-start">
       <h2 className="font-bold">Compare labs & book</h2>
       <div className="space-y-2">
         {labs.map((l) => (
@@ -61,7 +71,7 @@ export function LabBooking({ test, labs, loggedIn, addresses }: { test: { id: nu
         </div>
       </div>
       {!loggedIn ? (
-        <LinkButton href={`/login?next=${encodeURIComponent(typeof window !== "undefined" ? location.pathname : "/lab-tests")}`} variant="teal" className="w-full">Login to book</LinkButton>
+        <LinkButton href={`/login?next=${encodeURIComponent(`${path}?${new URLSearchParams({ lab: String(labId), mode, date, ...(time && { time }) })}#book`)}`} variant="teal" className="w-full">Sign in to book</LinkButton>
       ) : (
         <>
           <div className="grid grid-cols-3 gap-2">

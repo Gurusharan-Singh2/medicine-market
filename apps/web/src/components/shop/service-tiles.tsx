@@ -35,7 +35,7 @@ export function ServiceTiles({ services }: { services: HomeService[] }) {
         const [card, text, button] = TONES[s.tone];
         const photo = PHOTOS[s.image];
         return (
-          <Link key={s.href} href={s.href} className={cn("group relative flex h-[122px] flex-col overflow-hidden rounded-2xl p-2 text-center transition-transform duration-150 active:scale-[0.97] md:h-44 md:rounded-[22px] md:p-5 md:text-left", card, text)}>
+          <Link key={s.href} href={s.href} className={cn("group relative flex h-[122px] flex-col overflow-hidden rounded-2xl px-1 py-2 text-center transition-transform duration-150 active:scale-[0.97] md:h-44 md:rounded-[22px] md:p-5 md:text-left", card, text)}>
             {photo ? (
               <picture>
                 <source media="(max-width: 767px)" srcSet={`/real/services/${photo}.webp`} />
@@ -46,7 +46,7 @@ export function ServiceTiles({ services }: { services: HomeService[] }) {
               // eslint-disable-next-line @next/next/no-img-element -- admin upload
               <img src={s.image} alt="" width={130} height={130} decoding="async" className={cn("absolute bottom-1.5 left-1/2 size-[70px] -translate-x-1/2 md:bottom-2 md:left-auto md:right-2 md:size-20 md:translate-x-0 lg:size-24 xl:size-[118px]", s.image.endsWith(".svg") ? "object-contain" : "rounded-xl object-cover")} />
             )}
-            <b className="relative text-balance text-[13px] font-bold leading-tight md:text-lg md:font-extrabold md:tracking-tight xl:text-[23px]">{s.label}</b>
+            <b className="relative text-balance text-[12.5px] font-bold leading-tight tracking-tight md:text-lg md:font-extrabold md:tracking-tight xl:text-[23px]">{s.label === "Upload Rx" ? "Upload prescription" : s.label}</b>
             <span className="relative mt-1 hidden max-w-[64%] text-[15px] leading-snug xl:block">{s.sub}</span>
             <span className={cn("relative mt-auto hidden self-start rounded-[10px] px-3.5 py-2 text-sm font-bold text-white xl:block", button)}>{action(s.href)}</span>
           </Link>

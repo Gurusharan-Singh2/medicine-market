@@ -28,6 +28,9 @@ interface Ctx {
   rows: Map<string, ProductCard[]>;
 }
 
+/** Phones show these in an order of their own: `[data-sec]` in globals.css. */
+const PLACED: HomeSectionType[] = ["slider", "services", "categories"];
+
 /** Sections sent with the page, and with each batch after it. */
 const FIRST = 5;
 const NEXT = 3;
@@ -201,5 +204,5 @@ export async function loadHomeSections(at: number): Promise<Chunk> {
   const rows = part.some((s) => ROWS.includes(s.type)) ? await productRows(enabled.slice(0, to), vendorIds) : new Map<string, ProductCard[]>();
   const ctx: Ctx = { loc, vendorIds, eta, offers, rows };
   const nodes = await Promise.all(part.map((s) => SECTIONS[s.type](s, ctx)));
-  return { items: part.map((s, i) => ({ id: s.id, node: nodes[i] })).filter((x) => x.node), next: to < enabled.length ? to : FEED + 1 };
+  return { items: part.map((s, i) => ({ id: s.id, node: nodes[i] && PLACED.includes(s.type) ? <div data-sec={s.type}>{nodes[i]}</div> : nodes[i] })).filter((x) => x.node), next: to < enabled.length ? to : FEED + 1 };
 }
