@@ -11,7 +11,7 @@ import { currentUser } from "@/lib/api";
 import { deliveryEta, getLocation, servingVendorIds } from "@/lib/location";
 import { getImages } from "@/lib/storefront";
 import { inr } from "@/lib/utils";
-import { bannerImage, bannerPhoto, cached, categoryTree, getSetting, homeSections, imageFor, listLabTests, listPosts, listProducts, searchDoctors, topSellingIds, type HomeSection, type HomeSectionType } from "@medical/core";
+import { bannerImage, bannerPhoto, cached, categoryTree, getSetting, homeSections, imageFor, listLabTests, listPosts, listProducts, searchDoctors, topSellingIds, type HomeSection, type HomeSectionType, type ProductCard } from "@medical/core";
 import { banners, coupons, db, orderItems, orders } from "@medical/database";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -24,7 +24,12 @@ interface Ctx {
   vendorIds: number[] | undefined;
   eta: string | undefined;
   offers: Coupon[];
+  /** Products of the "top selling", "products" and "frequent" rows, by section id. */
+  rows: Map<string, ProductCard[]>;
 }
+
+/** Phones show these in an order of their own: `[data-sec]` in globals.css. */
+const PLACED: HomeSectionType[] = ["slider", "services", "categories"];
 
 /** Sections sent with the page, and with each batch after it. */
 const FIRST = 5;
@@ -85,10 +90,33 @@ async function reorderItems(ctx: Ctx, limit: number) {
 }
 
 /** Most units sold in the last 30 days; popular products on a fresh database. */
-async function topSelling(ctx: Ctx, limit: number) {
+async function topSelling(ctx: Pick<Ctx, "vendorIds">, limit: number) {
   const ids = await topSellingIds(limit);
   const best = ids.length ? (await listProducts({ ids, vendorIds: ctx.vendorIds, pageSize: limit })).items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : [];
   return best.length >= 4 ? best : (await listProducts({ vendorIds: ctx.vendorIds, pageSize: limit, sort: "popular" })).items;
+}
+
+const ROWS: HomeSectionType[] = ["topSelling", "products", "frequent"];
+
+/**
+ * The product rows up to the last of `sections`, where each product is shown once: a product of an earlier row is skipped in the later ones.
+ * The rows come in batches while the customer scrolls, so each batch works out the rows before it again (the lists are cached).
+ */
+async function productRows(sections: HomeSection[], vendorIds: number[] | undefined) {
+  const wanted = sections.filter((s) => ROWS.includes(s.type));
+  const lists = await Promise.all(
+    wanted.map((s) =>
+      s.type === "topSelling" ? topSelling({ vendorIds }, s.limit) : listProducts({ category: s.type === "products" ? s.category : undefined, vendorIds, pageSize: 48, sort: "popular" }).then((r) => r.items),
+    ),
+  );
+  const shown = new Set<number>();
+  return new Map(
+    wanted.map((s, i) => {
+      const fresh = lists[i]!.filter((p) => !shown.has(p.id)).slice(0, s.limit);
+      for (const p of fresh) shown.add(p.id);
+      return [s.id, fresh];
+    }),
+  );
 }
 
 /** One renderer per section type. The order, titles and on/off switches come from Admin → Home page & themes. */
@@ -96,9 +124,9 @@ const SECTIONS: Record<HomeSectionType, (s: HomeSection, ctx: Ctx) => Promise<Re
   slider: async (_s, ctx) => <OfferSlider slides={await slides(ctx.offers)} />,
   services: async () => <ServiceTiles services={(await getSetting("home")).services.filter((x) => x.enabled)} />,
   categories: async (s) => <Titled s={s}><CategoryGrid categories={(await categoryTree()).top} limit={s.limit} /></Titled>,
-  topSelling: async (s, ctx) => <Titled s={s} href="/medicines?sort=popular"><ProductRail items={await topSelling(ctx, s.limit)} eta={ctx.eta} /></Titled>,
-  products: async (s, ctx) => {
-    const { items } = await listProducts({ category: s.category, vendorIds: ctx.vendorIds, pageSize: s.limit });
+  topSelling: (s, ctx) => <Titled s={s} href="/medicines?sort=popular"><ProductRail items={ctx.rows.get(s.id) ?? []} eta={ctx.eta} /></Titled>,
+  products: (s, ctx) => {
+    const items = ctx.rows.get(s.id) ?? [];
     return items.length > 0 && <Titled s={s} href={`/medicines/category/${s.category}`}><ProductRail items={items} eta={ctx.eta} /></Titled>;
   },
   deals: async (s, ctx) => {
@@ -109,7 +137,10 @@ const SECTIONS: Record<HomeSectionType, (s: HomeSection, ctx: Ctx) => Promise<Re
     const items = await reorderItems(ctx, s.limit);
     return items.length > 0 && <Titled s={s} href="/account/orders"><ProductRail items={items} eta={ctx.eta} /></Titled>;
   },
-  frequent: async (s, ctx) => <Titled s={s} href="/medicines"><ProductRail items={(await listProducts({ vendorIds: ctx.vendorIds, pageSize: s.limit, sort: "popular" })).items} eta={ctx.eta} /></Titled>,
+  frequent: (s, ctx) => {
+    const items = ctx.rows.get(s.id) ?? [];
+    return items.length > 0 && <Titled s={s} href="/medicines"><ProductRail items={items} eta={ctx.eta} /></Titled>;
+  },
   trust: () => (
     <section className="grid gap-3 sm:grid-cols-3">
       {[
@@ -170,7 +201,8 @@ export async function loadHomeSections(at: number): Promise<Chunk> {
   const offers = part.some((s) => s.type === "slider")
     ? await cached("coupons:home", 60, () => db.select().from(coupons).where(eq(coupons.active, true)).limit(4))
     : [];
-  const ctx: Ctx = { loc, vendorIds, eta, offers };
+  const rows = part.some((s) => ROWS.includes(s.type)) ? await productRows(enabled.slice(0, to), vendorIds) : new Map<string, ProductCard[]>();
+  const ctx: Ctx = { loc, vendorIds, eta, offers, rows };
   const nodes = await Promise.all(part.map((s) => SECTIONS[s.type](s, ctx)));
-  return { items: part.map((s, i) => ({ id: s.id, node: nodes[i] })).filter((x) => x.node), next: to < enabled.length ? to : FEED + 1 };
+  return { items: part.map((s, i) => ({ id: s.id, node: nodes[i] && PLACED.includes(s.type) ? <div data-sec={s.type}>{nodes[i]}</div> : nodes[i] })).filter((x) => x.node), next: to < enabled.length ? to : FEED + 1 };
 }

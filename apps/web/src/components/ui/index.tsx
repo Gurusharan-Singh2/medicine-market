@@ -40,8 +40,8 @@ export function LinkButton({ href, variant = "primary", size = "md", className, 
   );
 }
 
-export function Card({ className, children, as: As = "div" }: { className?: string; children: ReactNode; as?: "div" | "section" | "article" }) {
-  return <As className={cn("rounded-card border border-line bg-white shadow-card", className)}>{children}</As>;
+export function Card({ id, className, children, as: As = "div" }: { id?: string; className?: string; children: ReactNode; as?: "div" | "section" | "article" }) {
+  return <As id={id} className={cn("rounded-card border border-line bg-white shadow-card", className)}>{children}</As>;
 }
 
 const tones = {

@@ -1,3 +1,4 @@
+import { loginReason } from "@/lib/login-reason";
 import { portalOfPath, PORTALS, safeNext } from "@/lib/portals";
 import { getSetting, googleAuthReady } from "@medical/core";
 import { redirect } from "next/navigation";
@@ -10,11 +11,13 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   const { next, error } = await searchParams;
   const portal = next?.startsWith("/") ? portalOfPath(next.split(/[?#]/)[0]!) : "shop";
   if (portal !== "shop") redirect(`${PORTALS[portal].login}?next=${encodeURIComponent(next!)}`);
-  const otpCfg = await getSetting("otp");
+  const to = safeNext("shop", next);
+  const [otpCfg, reason] = await Promise.all([getSetting("otp"), loginReason(to)]);
   return (
     <LoginScene>
       <LoginForm
-        next={safeNext("shop", next)}
+        next={to}
+        reason={reason}
         googleEnabled={googleAuthReady()}
         showGoogle={otpCfg.googleEnabled !== false}
         initialError={error}

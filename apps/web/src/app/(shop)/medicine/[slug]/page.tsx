@@ -151,7 +151,8 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 <div className="space-y-1.5 text-sm">
                   {a && <EtaChip mins={eta} />}
                   <p>{!loc ? <OpenLocationLink>Set your location to check availability</OpenLocationLink> : a ? <span className="font-semibold text-brand-600">In stock at a pharmacy near you</span> : <span className="font-semibold text-danger">Not available near your location</span>}</p>
-                  {batch && <p className="text-xs text-ink-3">Nearest batch {batch.batchNo} · expires {fmtDate(batch.expiry, false)}</p>}
+                  {/* Batches made by the product import have a made-up number and expiry date. */}
+                  {batch && !batch.batchNo.startsWith("IMP-") && <p className="text-xs text-ink-3">Nearest batch {batch.batchNo} · expires {fmtDate(batch.expiry, false)}</p>}
                 </div>
               </BuyBox>
             </div>
@@ -182,7 +183,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 <dt className="text-xs font-semibold uppercase text-ink-3">About</dt>
                 <dd><ReadMore text={p.product.description ?? ""} /></dd>
               </div>
-              <div className="flex items-start gap-2 text-ink-2"><Thermometer className="mt-0.5 size-4 shrink-0" /> {p.product.storage}</div>
+              {p.product.storage && <div className="flex items-start gap-2 text-ink-2"><Thermometer className="mt-0.5 size-4 shrink-0" /> {p.product.storage}</div>}
               <div className="flex items-start gap-2 text-ink-2"><PackageCheck className="mt-0.5 size-4 shrink-0" /> Dispensed by a licensed retail pharmacy. Check the batch number and expiry date on delivery.</div>
             </dl>
             {p.product.isDemo && <DemoNotice>Demo product with fictional brand data. Information must be verified from authoritative sources and reviewed by a qualified pharmacist before launch. This page does not provide dosage advice.</DemoNotice>}

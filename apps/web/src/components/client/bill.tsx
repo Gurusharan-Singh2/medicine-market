@@ -1,7 +1,7 @@
 "use client";
 import { cn, inr } from "@/lib/utils";
 import type { Quote } from "@medical/core";
-import { Bike, Heart, HeartHandshake, Info, ReceiptText, ShoppingBag, ShoppingBasket, Tag, Zap } from "lucide-react";
+import { Bike, ChevronUp, Heart, HeartHandshake, Info, ReceiptText, ShoppingBag, ShoppingBasket, Tag, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { totalSavings } from "./pay-button";
 
@@ -72,5 +72,40 @@ export function Bill({ t, refillPct }: { t: NonNullable<Quote["totals"]>; refill
         </div>
       )}
     </section>
+  );
+}
+
+/** What the total is made of, just above the payment button. A tap lists each fee. */
+export function TotalLine({ t }: { t: NonNullable<Quote["totals"]> }) {
+  const [open, setOpen] = useState(false);
+  const n = (v: unknown) => Number(v) || 0;
+  const fees = n(t.deliveryFee) + n(t.smallCartFee) + n(t.platformFee);
+  const extra = n(t.tip) + n(t.donation);
+  const rows: [string, string][] = [
+    ["Items", inr(t.itemsTotal)],
+    ["Delivery charge", n(t.deliveryFee) - n(t.surgeFee) > 0 ? inr(n(t.deliveryFee) - n(t.surgeFee)) : "FREE"],
+    ...(n(t.surgeFee) > 0 ? [["Surge charge", inr(t.surgeFee)] as [string, string]] : []),
+    ...(n(t.smallCartFee) > 0 ? [["Small cart charge", inr(t.smallCartFee)] as [string, string]] : []),
+    ["Platform fee", inr(t.platformFee)],
+    ...(n(t.discount) > 0 ? [["Discount", `− ${inr(t.discount)}`] as [string, string]] : []),
+    ...(n(t.tip) > 0 ? [["Delivery partner tip", inr(t.tip)] as [string, string]] : []),
+    ...(n(t.donation) > 0 ? [["Donation", inr(t.donation)] as [string, string]] : []),
+  ];
+  return (
+    <div className="px-4 pt-2.5 text-sm">
+      {open && (
+        <dl id="total-parts" className="mb-1.5 space-y-1 border-b border-line pb-2.5 text-ink-2">
+          {rows.map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt>{label}</dt><dd className="font-medium text-ink">{value}</dd></div>)}
+        </dl>
+      )}
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="total-parts" className="flex w-full items-center justify-between gap-2 py-1 text-left">
+        <span className="font-medium text-ink-2">
+          <span className="font-semibold text-ink">{inr(t.itemsTotal)}</span> items {fees > 0 ? <>+ <span className="font-semibold text-ink">{inr(fees)}</span> fees</> : "with no fees"}
+          {n(t.discount) > 0 && <> − <span className="font-semibold text-brand-700">{inr(t.discount)}</span> off</>}
+          {extra > 0 && <> + <span className="font-semibold text-ink">{inr(extra)}</span> {n(t.tip) > 0 && n(t.donation) > 0 ? "tip and donation" : n(t.tip) > 0 ? "tip" : "donation"}</>}
+        </span>
+        <span className="flex shrink-0 items-center gap-0.5 font-semibold text-brand-700">{open ? "Hide" : "Details"} <ChevronUp className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden /></span>
+      </button>
+    </div>
   );
 }

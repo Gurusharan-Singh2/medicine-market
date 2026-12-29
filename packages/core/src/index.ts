@@ -22,6 +22,7 @@ export * from "./otp-providers";
 export * from "./pincodes";
 export * from "./addresses";
 export * from "./serviceability";
+export * from "./search-terms";
 export * from "./catalogue";
 export * from "./cart";
 export * from "./fees";

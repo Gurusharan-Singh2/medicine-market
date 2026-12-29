@@ -196,7 +196,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   donation: {
     enabled: true,
     title: "Medicine help donation",
-    description: "Add a small amount to help families who can't afford essential medicines. 100% is passed to the cause set by the admin.",
+    description: "Add a small amount to help families who can't afford essential medicines. 100% of it goes to this cause.",
     amount: 1,
     maxAmount: 50,
   },

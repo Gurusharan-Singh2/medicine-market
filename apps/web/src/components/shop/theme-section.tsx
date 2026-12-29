@@ -20,7 +20,7 @@ const TINT = ["#fff3d9", "#e6f3fa", "#ffe9ee", "#e7f5e8"];
 const MAX_TAGS = HANG.length;
 
 /**
- * Festival block at the top of the home page, full-bleed under the matching header: a title and category tags hanging from a string.
+ * Festival block of the home page, in the colours of the header: a title and category tags hanging from a string.
  * Phones only, and kept short (about 200px) so that the shop itself starts on the first screen.
  */
 export async function ThemeSection({ theme: t, vendorIds }: { theme: StoreTheme; vendorIds: number[] | undefined }) {
@@ -40,7 +40,7 @@ export async function ThemeSection({ theme: t, vendorIds }: { theme: StoreTheme;
   const line = best ? `Up to ${best}% off` : t.subtitle;
   const vars = { "--theme-from": t.colors.from, "--theme-to": t.colors.to, "--theme-accent": t.colors.accent } as CSSProperties;
   return (
-    <section aria-label={t.name} style={vars} className="relative isolate -mx-4 -mt-[18px] overflow-hidden rounded-b-[22px] bg-gradient-to-b from-[var(--theme-from)] to-[var(--theme-to)] pb-3.5 pt-0.5 text-white md:hidden">
+    <section aria-label={t.name} style={vars} className="relative isolate overflow-hidden rounded-[22px] bg-gradient-to-b from-[var(--theme-from)] to-[var(--theme-to)] pb-3.5 pt-3 text-white md:hidden">
       {snow && <Snow />}
       <Link href={t.href} className={cn("block border-b-2 border-[var(--theme-accent)]", withPicture ? "flex min-h-[78px] items-center justify-between gap-3 pl-4 pr-3" : "px-4 pb-2 pt-1 text-center")}>
         <span className={cn("block min-w-0", withPicture && "pb-2")}>

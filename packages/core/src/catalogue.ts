@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-or
 import { cached, memoize } from "./redis";
 import { isMongoConfigured, mongoListProducts, mongoSuggestMatches } from "./mongo";
 import { logger } from "./logger";
+import { searchGroups, searchWords } from "./search-terms";
 
 export interface ProductCard {
   id: number;
@@ -97,11 +98,14 @@ async function inCategory(slug: string) {
 async function listProductsUncached(qy: ProductQuery) {
   const page = Math.max(1, qy.page ?? 1);
   const pageSize = Math.min(48, Math.max(1, qy.pageSize ?? 24));
+  const groups = qy.q?.trim() ? searchGroups(qy.q) : [];
+  // Searched for something without a single usable word: no results, not the whole shop.
+  if (qy.q?.trim() && !groups.length) return { items: [] as ProductCard[], total: 0, page, pageSize };
   if (isMongoConfigured()) {
     try {
       const mres = await mongoListProducts({
         q: qy.q,
-        words: qy.q ? searchWords(qy.q) : [],
+        groups,
         category: qy.category,
         brands: qy.brands,
         manufacturer: qy.manufacturer,
@@ -166,20 +170,19 @@ async function listProductsUncached(qy: ProductQuery) {
   }
   const conds: (SQL | undefined)[] = [inShop];
   if (qy.ids) conds.push(inArray(products.id, qy.ids.length ? qy.ids : [0]));
-  if (qy.q) {
-    // Every word must match the name, composition, brand, dosage form or category (incl. parent category).
-    for (const w of searchWords(qy.q)) {
-      const term = `%${w}%`;
-      conds.push(
-        or(
-          like(products.name, term),
-          like(compositions.name, term),
-          like(brands.name, term),
-          like(products.form, term),
-          sql`(${products.categoryId} IN (SELECT c.id FROM categories c LEFT JOIN categories pc ON pc.id = c.parent_id WHERE c.name LIKE ${term} OR pc.name LIKE ${term}) OR EXISTS (SELECT 1 FROM product_categories x JOIN categories c ON c.id = x.category_id LEFT JOIN categories pc ON pc.id = c.parent_id WHERE x.product_id = ${products.id} AND (c.name LIKE ${term} OR pc.name LIKE ${term})))`,
-        ),
-      );
-    }
+  // Every word must match the name, composition, brand, dosage form or category (incl. parent category), or one of its other names the product name.
+  for (const [w, ...others] of groups) {
+    const term = `%${w}%`;
+    conds.push(
+      or(
+        like(products.name, term),
+        like(compositions.name, term),
+        like(brands.name, term),
+        like(products.form, term),
+        sql`(${products.categoryId} IN (SELECT c.id FROM categories c LEFT JOIN categories pc ON pc.id = c.parent_id WHERE c.name LIKE ${term} OR pc.name LIKE ${term}) OR EXISTS (SELECT 1 FROM product_categories x JOIN categories c ON c.id = x.category_id LEFT JOIN categories pc ON pc.id = c.parent_id WHERE x.product_id = ${products.id} AND (c.name LIKE ${term} OR pc.name LIKE ${term})))`,
+        ...others.map((o) => sql`CONCAT(' ', ${products.name}, ' ') LIKE ${`% ${o} %`}`),
+      ),
+    );
   }
   if (qy.category) {
     const inCat = await inCategory(qy.category);
@@ -243,17 +246,6 @@ async function listProductsUncached(qy: ProductQuery) {
   return { items, total: Number(total), page, pageSize };
 }
 
-/** Normalised search words (max 5, wildcard characters removed, singular "tablets" → "tablet"). */
-export function searchWords(q: string): string[] {
-  return q
-    .toLowerCase()
-    .replace(/[%_]/g, "")
-    .split(/[^a-z0-9.+-]+/)
-    .filter((w) => w.length >= 2)
-    .map((w) => (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
-    .slice(0, 5);
-}
-
 export interface SearchSuggestion {
   text: string;
   kind: "keyword" | "category" | "product";
@@ -300,12 +292,14 @@ async function searchSuggestionsUncached(q: string, limit = 7): Promise<SearchSu
     listProducts({ q, pageSize: 6, sort: "popular" }),
   ]);
   // Dosage forms present in the matching products ("fever tablet", "fever syrup" …).
-  const forms = [...new Set(prods.items.map((p) => p.form))].slice(0, 3);
+  // Only forms that the name confirms: imported products all say "Tablet".
+  const named = (p: { name: string; form: string }) => p.name.toLowerCase().includes(p.form.toLowerCase());
+  const forms = [...new Set(prods.items.filter(named).map((p) => p.form))].slice(0, 3);
   for (const c of comps) push({ text: `${c.name.split(" + ")[0]} ${c.form.toLowerCase()}`, kind: "keyword", href: `/search?q=${encodeURIComponent(`${c.name.split(" + ")[0]} ${c.form.toLowerCase()}`)}`, form: c.form });
   for (const c of cats) push({ text: c.name, kind: "category", href: `/medicines/category/${c.slug}`, icon: c.icon });
   // Main compositions behind the results ("fever" → "Paracetamol tablet").
   for (const p of prods.items) {
-    if (!p.composition) continue;
+    if (!p.composition || !named(p)) continue;
     const t = `${p.composition.split(/[\s+]/)[0]} ${p.form.toLowerCase()}`;
     if (!t.toLowerCase().includes(words[0]!)) push({ text: t, kind: "keyword", href: `/search?q=${encodeURIComponent(t)}`, form: p.form });
     if (out.length >= 3) break;
@@ -545,7 +539,7 @@ async function topSellingIdsUncached(limit = 12, days = 30): Promise<number[]> {
 }
 
 /** Cached for 60s (memory + Redis). */
-export const listProducts = memoize("lp", 60, listProductsUncached);
+export const listProducts = memoize("lp:v2", 60, listProductsUncached);
 
 /** Cached for 300s (memory + Redis). */
 export const getProductBySlug = memoize("pdp", 300, getProductBySlugUncached);
@@ -563,4 +557,4 @@ export const crossSell = memoize("xsell", 300, crossSellUncached);
 export const topSellingIds = memoize("topsell", 600, topSellingIdsUncached);
 
 /** Cached for 300s (memory + Redis). */
-export const searchSuggestions = memoize("sugg", 300, searchSuggestionsUncached);
+export const searchSuggestions = memoize("sugg:v2", 300, searchSuggestionsUncached);

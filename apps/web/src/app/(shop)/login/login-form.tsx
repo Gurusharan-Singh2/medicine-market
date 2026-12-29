@@ -2,7 +2,9 @@
 import { api } from "@/components/client/fetcher";
 import { Button } from "@/components/ui";
 import { useCart } from "@/components/client/cart-context";
+import type { LoginReason } from "@/lib/login-reason";
 import { BRAND, cn } from "@/lib/utils";
+import { FlaskConical, Stethoscope } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -18,7 +20,7 @@ const mobileDigits = (raw: string) => {
   return (/^\s*\+\s*91/.test(raw) || d.length > 11 ? d.replace(/^91/, "") : d).slice(0, 10);
 };
 
-export function LoginForm({ next, googleEnabled = false, showGoogle = true, initialError }: { next?: string; googleEnabled?: boolean; showGoogle?: boolean; initialError?: string }) {
+export function LoginForm({ next, reason, googleEnabled = false, showGoogle = true, initialError }: { next?: string; reason?: LoginReason | null; googleEnabled?: boolean; showGoogle?: boolean; initialError?: string }) {
   const router = useRouter();
   const { refresh } = useCart();
   const [target, setTarget] = useState("");
@@ -148,10 +150,11 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
 
   return (
     <div data-step={sent ? "code" : "number"}>
-      <h1 className="text-balance text-[28px] font-extrabold leading-[1.120] tracking-tight md:text-center md:text-[40px]">{sent ? "Enter the 6\u2011digit code" : `Welcome to ${BRAND}`}</h1>
+      <h1 className="text-balance text-[28px] font-extrabold leading-[1.120] tracking-tight md:text-center md:text-[40px]">{sent ? "Enter the 6\u2011digit code" : (reason?.title ?? `Welcome to ${BRAND}`)}</h1>
       <p className="mt-1.5 text-base text-ink-2 md:text-center md:text-lg">
-        {sent ? <>Sent to <span className="break-all font-semibold text-ink">{shown}</span> <button type="button" className={cn(link, "ml-1")} onClick={() => { setSent(false); setCode(""); setErr(null); }}>Change</button></> : "Sign in with a one-time code."}
+        {sent ? <>Sent to <span className="break-all font-semibold text-ink">{shown}</span> <button type="button" className={cn(link, "ml-1")} onClick={() => { setSent(false); setCode(""); setErr(null); }}>Change</button></> : (reason?.text ?? "Sign in with a one-time code.")}
       </p>
+      {reason?.booking && <BookingSummary b={reason.booking} />}
       {err && <p className="mt-3 rounded-xl bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">{err}</p>}
       <form
         className="mt-5 md:mt-[clamp(20px,4dvh,40px)]"
@@ -247,6 +250,22 @@ export function LoginForm({ next, googleEnabled = false, showGoogle = true, init
       )}
 
       {!sent && <p className="mt-4 text-balance text-center text-sm leading-relaxed text-ink-2">By continuing, you agree to our <Link href="/legal/terms" className={link}>Terms</Link> and <Link href="/legal/privacy-policy" className={link}>Privacy Policy</Link>.</p>}
+    </div>
+  );
+}
+
+/** The booking the customer was making, kept in sight on both steps of the login. */
+function BookingSummary({ b }: { b: NonNullable<LoginReason["booking"]> }) {
+  const Icon = b.kind === "lab" ? FlaskConical : Stethoscope;
+  return (
+    <div className="mt-4 flex gap-3 rounded-2xl border border-line bg-bg-2 p-3.5">
+      <span className={cn("grid size-11 shrink-0 place-items-center rounded-xl bg-white", b.kind === "lab" ? "text-teal-500" : "text-info")}><Icon className="size-6" aria-hidden /></span>
+      <div className="min-w-0 text-sm text-ink-2">
+        <p className="text-[15px] font-bold leading-snug text-ink">{b.name}</p>
+        {b.place && <p>{b.place}</p>}
+        {b.when && <p className="font-semibold text-ink">{b.when}</p>}
+        {b.price && <p>{b.price}</p>}
+      </div>
     </div>
   );
 }

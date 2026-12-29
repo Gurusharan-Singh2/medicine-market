@@ -1,6 +1,7 @@
 import { Card, DemoNotice } from "@/components/ui";
 import { currentUser } from "@/lib/api";
 import { getLocation } from "@/lib/location";
+import { readPicked } from "@/lib/login-reason";
 import { inr, SITE_URL } from "@/lib/utils";
 import { addressComplete, labsForTest } from "@medical/core";
 import { addresses, db, labTests } from "@medical/database";
@@ -19,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return t ? { title: `${t.name} — book online`, description: `Book ${t.name} with home sample collection. Compare labs and prices.`, alternates: { canonical: `/lab-tests/${t.slug}` } } : {};
 }
 
-export default async function LabTest({ params }: { params: Promise<{ slug: string }> }) {
+export default async function LabTest({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const t = await load((await params).slug);
   if (!t) notFound();
   const loc = await getLocation();
@@ -28,7 +29,7 @@ export default async function LabTest({ params }: { params: Promise<{ slug: stri
   const addr = user ? await db.select().from(addresses).where(eq(addresses.userId, user.id)).orderBy(desc(addresses.isDefault)) : [];
   const ld = { "@context": "https://schema.org", "@type": "MedicalTest", name: t.name, usedToDiagnose: undefined, url: `${SITE_URL}/lab-tests/${t.slug}` };
   return (
-    <div className="grid gap-4 md:grid-cols-[1.2fr_1fr]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <div className="space-y-3">
         <h1 className="text-xl font-bold">{t.name}</h1>
@@ -50,7 +51,7 @@ export default async function LabTest({ params }: { params: Promise<{ slug: stri
         </Card>
         {t.isDemo && <DemoNotice>Demo test listing with fictional laboratories.</DemoNotice>}
       </div>
-      <LabBooking test={{ id: t.id, name: t.name }} labs={labs} loggedIn={!!user} addresses={addr.filter(addressComplete).map((a) => ({ id: a.id, text: `${a.label}: ${a.line1}, ${a.city}` }))} />
+      <LabBooking picked={readPicked(await searchParams)} test={{ id: t.id, name: t.name }} labs={labs} loggedIn={!!user} addresses={addr.filter(addressComplete).map((a) => ({ id: a.id, text: `${a.label}: ${a.line1}, ${a.city}` }))} />
     </div>
   );
 }
