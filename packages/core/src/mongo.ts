@@ -49,7 +49,8 @@ export interface MongoProductDoc {
 
 export interface MongoListQuery {
   q?: string;
-  words?: string[];
+  /** Words that must all match, each with its other names (see searchGroups). */
+  groups?: string[][];
   category?: string;
   brands?: string[];
   manufacturer?: string;
@@ -386,10 +387,10 @@ export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: Mon
   const page = Math.max(1, qy.page ?? 1);
   const pageSize = Math.min(48, Math.max(1, qy.pageSize ?? 24));
   const col = await productsCollection(mdb);
-  const words = qy.words ?? [];
+  const groups = qy.groups ?? [];
 
-  // Use Atlas Search ($search) for text queries: typo tolerance, autocomplete, relevance scoring, and single-roundtrip $facet count.
-  if (words.length > 0) {
+  // Use Atlas Search ($search) for text queries: autocomplete, relevance scoring, and single-roundtrip $facet count.
+  if (groups.length > 0) {
     try {
       const searchFilter: Record<string, unknown>[] = [
         { equals: { path: "active", value: true } },
@@ -406,48 +407,17 @@ export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: Mon
         searchFilter.push({ range });
       }
 
-      const mustWords = words.map((w) => {
-        const fuzzy = w.length >= 3 ? { maxEdits: 1, prefixLength: 2 } : undefined;
-        return {
-          compound: {
-            should: [
-              {
-                autocomplete: {
-                  query: w,
-                  path: "name",
-                  ...(fuzzy ? { fuzzy } : {}),
-                  score: { boost: { value: 4 } },
-                },
-              },
-              {
-                autocomplete: {
-                  query: w,
-                  path: "brand",
-                  ...(fuzzy ? { fuzzy } : {}),
-                  score: { boost: { value: 3 } },
-                },
-              },
-              {
-                autocomplete: {
-                  query: w,
-                  path: "composition",
-                  ...(fuzzy ? { fuzzy } : {}),
-                  score: { boost: { value: 2.5 } },
-                },
-              },
-              {
-                text: {
-                  query: w,
-                  path: ["name", "composition", "brand", "categoryNames", "form"],
-                  ...(fuzzy ? { fuzzy } : {}),
-                  score: { boost: { value: 2 } },
-                },
-              },
-            ],
-            minimumShouldMatch: 1,
-          },
-        };
-      });
+      const text = (query: string, value: number, fuzzy?: object) => ({ text: { query, path: ["name", "composition", "brand", "categoryNames", "form"], ...(fuzzy ? { fuzzy } : {}), score: { boost: { value } } } });
+      const starts = (query: string, path: string, value: number) => ({ autocomplete: { query, path, score: { boost: { value } } } });
+      const any = (should: object[]) => ({ compound: { should, minimumShouldMatch: 1 } });
+      // "gas-o-fast" is stored as three words, and each of them must match.
+      const exact = (w: string) => {
+        const parts = w.split("-").filter(Boolean);
+        return { compound: { must: parts.map((x) => any([text(x, 2), ...(x.length > 1 ? [starts(x, "name", 4), starts(x, "brand", 3), starts(x, "composition", 2.5)] : [])])) } };
+      };
+      const mustExact = groups.map(([w, ...others]) => any([exact(w!), ...others.map((o) => ({ phrase: { query: o, path: "name", score: { boost: { value: 6 } } } }))]));
+      // Spelling mistakes, only when nothing matches as typed: "crosin" finds Crocin, but "dolo" must not find Doliosis.
+      const mustFuzzy = groups.map(([w]) => (w!.length >= 5 ? text(w!, 2, { maxEdits: w!.length >= 8 ? 2 : 1, prefixLength: 2 }) : exact(w!)));
 
       const searchSort: Record<string, unknown> =
         qy.sort === "price_asc" ? { mrp: 1, _id: 1 }
@@ -456,18 +426,20 @@ export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: Mon
         : qy.sort === "discount" ? { discountPct: -1, popularity: -1, _id: 1 }
         : { searchScore: -1, popularity: -1, _id: 1 };
 
-      const pipeline: Record<string, unknown>[] = [
+      const pipeline = (must: object[]): Record<string, unknown>[] => [
         {
           $search: {
             index: SEARCH_INDEX_NAME,
             compound: {
               filter: searchFilter,
-              must: mustWords,
+              must,
+              should: [{ phrase: { query: groups.map((g) => g[0]).join(" "), path: "name", score: { boost: { value: 5 } } } }],
             },
           },
         },
         ...(qy.ids ? [{ $match: { _id: { $in: qy.ids.length ? qy.ids : [0] } } }] : []),
-        { $addFields: { searchScore: { $meta: "searchScore" } } },
+        // Homeopathic dilutions have short names, which score high: "fever" must not open with twenty of them.
+        { $addFields: { searchScore: { $multiply: [{ $meta: "searchScore" }, { $cond: [{ $regexMatch: { input: "$name", regex: "dilution|trituration|mother tincture|globule", options: "i" } }, 0.3, 1] }] } } },
         { $sort: searchSort },
         {
           $facet: {
@@ -477,9 +449,9 @@ export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: Mon
         },
       ];
 
-      const [facet] = await col
-        .aggregate<{ docs: MongoProductDoc[]; meta: { total: number }[] }>(pipeline)
-        .toArray();
+      const run = async (must: object[]) => (await col.aggregate<{ docs: MongoProductDoc[]; meta: { total: number }[] }>(pipeline(must)).toArray())[0];
+      let facet = await run(mustExact);
+      if (!facet?.meta[0]?.total) facet = await run(mustFuzzy);
       const total = facet?.meta[0]?.total ?? 0;
       const docs = facet?.docs ?? [];
       if (total > 0 || (await col.estimatedDocumentCount()) > 0) {
@@ -504,9 +476,9 @@ export async function mongoListProducts(qy: MongoListQuery): Promise<{ docs: Mon
     if (qy.maxPrice !== undefined) mrpRange.$lte = qy.maxPrice;
     filter.mrp = mrpRange;
   }
-  if (words.length) {
-    filter.$and = words.map((w) => ({
-      searchText: { $regex: escapeRegex(w.toLowerCase()), $options: "" },
+  if (groups.length) {
+    filter.$and = groups.map(([w, ...others]) => ({
+      $or: [{ searchText: { $regex: escapeRegex(w!) } }, ...others.map((o) => ({ searchText: { $regex: `(^|\\s)${escapeRegex(o)}(\\s|$)` } }))],
     }));
   }
 
@@ -536,7 +508,6 @@ export async function mongoSuggestMatches(word: string): Promise<{
 
   const col = await productsCollection(mdb);
   const w = word.trim();
-  const fuzzy = w.length >= 3 ? { maxEdits: 1, prefixLength: 2 } : undefined;
 
   // Try Atlas Search autocomplete first; fall back to regex if index is unavailable.
   try {
@@ -551,7 +522,7 @@ export async function mongoSuggestMatches(word: string): Promise<{
                   { equals: { path: "active", value: true } },
                   { equals: { path: "restricted", value: false } },
                 ],
-                must: [{ autocomplete: { query: w, path: "composition", ...(fuzzy ? { fuzzy } : {}) } }],
+                must: [{ autocomplete: { query: w, path: "composition" } }],
               },
             },
           },
@@ -571,7 +542,7 @@ export async function mongoSuggestMatches(word: string): Promise<{
                   { equals: { path: "active", value: true } },
                   { equals: { path: "restricted", value: false } },
                 ],
-                must: [{ autocomplete: { query: w, path: "brand", ...(fuzzy ? { fuzzy } : {}) } }],
+                must: [{ autocomplete: { query: w, path: "brand" } }],
               },
             },
           },
