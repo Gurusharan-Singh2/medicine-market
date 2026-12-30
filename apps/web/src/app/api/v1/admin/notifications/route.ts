@@ -65,7 +65,8 @@ async function getStats() {
 export const GET = route({ roles: ["admin"], permission: "settings.manage" }, async () => getStats());
 
 export const POST = route({ roles: ["admin"], permission: "settings.manage", body: sendSchema }, async ({ user, body, ip }) => {
-  const link = body.link || "/";
+  const defaultLink = body.audience === "vendor" ? "/vendor" : body.audience === "delivery" ? "/delivery-partner" : "/";
+  const link = body.link && body.link !== "/" ? body.link : defaultLink;
   const image = body.image || undefined;
   let targeted = 0;
   let reached = 0;

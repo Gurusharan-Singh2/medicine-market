@@ -63,7 +63,13 @@ export function AppUpdateGate() {
 
         const minCode = Number(cfg.minVersionCode ?? 0);
         const latestCode = Number(cfg.latestVersionCode ?? 0);
-        const url = (cfg.updateUrl || "").trim();
+        const fallbackUrl =
+          appId === "in.nearwell.delivery"
+            ? "/api/v1/apps/download/delivery"
+            : appId === "in.nearwell.vendor"
+              ? "/api/v1/apps/download/vendor"
+              : "/api/v1/apps/download/customer";
+        const url = (cfg.updateUrl || "").trim() || `${window.location.origin}${fallbackUrl}`;
         const fallbackLabel =
           appId === "in.nearwell.delivery"
             ? "Nearwell Delivery"
@@ -115,20 +121,20 @@ export function AppUpdateGate() {
         </p>
 
         <div className="mt-5 flex flex-col gap-2">
-          {prompt.url ? (
-            <a
-              href={prompt.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-bold text-white hover:bg-brand-700"
-            >
-              Update now
-            </a>
-          ) : (
-            <p className="rounded-lg bg-bg-2 px-3 py-2 text-xs text-ink-3">
-              Update link not configured yet in Admin → Settings.
-            </p>
-          )}
+          <a
+            href={prompt.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-bold text-white hover:bg-brand-700"
+          >
+            Update now
+          </a>
+          <a
+            href="/apps"
+            className="text-xs font-semibold text-brand-700 hover:underline"
+          >
+            View download page (/apps)
+          </a>
           {!isForce && (
             <Button
               type="button"

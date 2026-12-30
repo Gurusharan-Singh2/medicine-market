@@ -136,7 +136,7 @@ export async function passwordLogin(login: string, password: string, totpCode: s
 
 export async function createSession(user: SessionUser, ua: string | null, ip: string | null): Promise<{ token: string; expiresAt: Date }> {
   const token = randomToken(32);
-  const hours = STAFF_ROLES.includes(user.role) ? 12 : 24 * 30;
+  const hours = STAFF_ROLES.includes(user.role) ? 12 : 24 * 90;
   const expiresAt = new Date(Date.now() + hours * 3600_000);
   await db.insert(sessions).values({ id: sha256(token), userId: user.id, userAgent: ua?.slice(0, 255) ?? null, ip, expiresAt });
   return { token, expiresAt };

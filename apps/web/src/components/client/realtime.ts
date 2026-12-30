@@ -36,23 +36,56 @@ export function useRealtime(events: Record<string, (data: Record<string, unknown
   }, [opts.order, opts.pollMs]);
 }
 
-/** Short alert tone for new requests (works once the user has interacted with the page). */
-export function beep() {
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
   try {
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new Ctx();
-    for (let i = 0; i < 3; i++) {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.frequency.value = 880;
-      o.connect(g);
-      g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.25, ctx.currentTime + i * 0.35);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.35 + 0.25);
-      o.start(ctx.currentTime + i * 0.35);
-      o.stop(ctx.currentTime + i * 0.35 + 0.26);
+    if (!Ctx) return null;
+    if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
+    if (sharedAudioCtx.state === "suspended") void sharedAudioCtx.resume().catch(() => {});
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+if (typeof window !== "undefined") {
+  const unlock = () => {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === "running") {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchstart", unlock);
     }
-    if ("vibrate" in navigator) navigator.vibrate([200, 100, 200]);
+  };
+  window.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("touchstart", unlock, { passive: true });
+}
+
+/** Alert tone for new orders & live status updates (reuses an unlocked AudioContext for Android WebView). */
+export function beep() {
+  try {
+    const ctx = getAudioContext();
+    if (ctx) {
+      const start = ctx.currentTime + 0.02;
+      const notes = [880, 1174.66, 880, 1318.51];
+      notes.forEach((freq, i) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = "triangle";
+        o.frequency.value = freq;
+        o.connect(g);
+        g.connect(ctx.destination);
+        const t = start + i * 0.22;
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.32, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+        o.start(t);
+        o.stop(t + 0.22);
+      });
+    }
+    if ("vibrate" in navigator) navigator.vibrate([250, 100, 250, 100, 250]);
   } catch {
     /* audio blocked */
   }

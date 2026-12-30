@@ -113,7 +113,8 @@ export function route<S extends ZodType | undefined = undefined>(opts: Options<S
 }
 
 export function sessionCookieOptions(expires: Date) {
-  return { httpOnly: true, sameSite: "lax" as const, secure: process.env.COOKIE_SECURE === "true" || (process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false"), path: "/", expires };
+  const maxAge = Math.max(0, Math.floor((expires.getTime() - Date.now()) / 1000));
+  return { httpOnly: true, sameSite: "lax" as const, secure: process.env.COOKIE_SECURE === "true" || (process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false"), path: "/", expires, maxAge };
 }
 
 export function intParam(v: string | undefined): number {
