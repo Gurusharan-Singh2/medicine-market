@@ -78,6 +78,13 @@ export const DEFAULT_SPIN: SpinSettings = {
   ],
 };
 
+export interface AppUpdateConfig {
+  minVersionCode?: number;
+  latestVersionCode?: number;
+  updateUrl?: string;
+  updateMessage?: string;
+}
+
 export interface AppSettings {
   brand: { name: string; tagline: string; supportPhone: string; supportEmail: string; /** Mobile number for WhatsApp ("" = not offered). */ supportWhatsapp: string; grievanceOfficer: string };
   /** Links to the social media pages, shown as icons in the footer ("" = no icon). Edited in Admin → settings. */
@@ -151,6 +158,8 @@ export interface AppSettings {
     latestVersionCode?: number;
     updateUrl?: string;
     updateMessage?: string;
+    delivery?: AppUpdateConfig;
+    vendor?: AppUpdateConfig;
   };
 }
 
@@ -233,6 +242,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
     latestVersionCode: 0,
     updateUrl: "",
     updateMessage: "A new version of Nearwell is available with improvements and bug fixes.",
+    delivery: {
+      minVersionCode: 0,
+      latestVersionCode: 0,
+      updateUrl: "",
+      updateMessage: "A new version of Nearwell Delivery is available with improvements and bug fixes.",
+    },
+    vendor: {
+      minVersionCode: 0,
+      latestVersionCode: 0,
+      updateUrl: "",
+      updateMessage: "A new version of Nearwell Vendor is available with improvements and bug fixes.",
+    },
   },
 };
 

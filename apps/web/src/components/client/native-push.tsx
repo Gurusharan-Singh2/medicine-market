@@ -1,5 +1,7 @@
 "use client";
+import { portalOfPath } from "@/lib/portals";
 import { useEffect } from "react";
+import { beep } from "./realtime";
 import { useToast } from "./toast";
 
 interface CapPushPlugin {
@@ -15,19 +17,20 @@ const SYNCED_KEY = "nw_fcm_token_synced";
 
 async function syncToken(token: string) {
   try {
+    const portal = portalOfPath(window.location.pathname);
     const res = await fetch("/api/v1/push/device", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-portal": portal },
       body: JSON.stringify({ token, platform: "android" }),
       credentials: "same-origin",
     });
-    if (res.ok) localStorage.setItem(SYNCED_KEY, token);
+    if (res.ok) localStorage.setItem(SYNCED_KEY, `${portal}:${token}`);
   } catch {
     /* retry on next load / login */
   }
 }
 
-/** Registers native Android/iOS FCM push when running inside the Capacitor app and routes notification taps. */
+/** Registers native Android/iOS FCM push when running inside any Nearwell Capacitor app (Customer / Delivery / Vendor) and plays alert sound on foreground delivery. */
 export function NativePushBridge() {
   const toast = useToast();
 
@@ -47,6 +50,7 @@ export function NativePushBridge() {
           description: "Live order, prescription, delivery, and report updates",
           importance: 5, // IMPORTANCE_HIGH -> heads-up upper banner
           visibility: 1, // VISIBILITY_PUBLIC -> visible on lock screen
+          sound: "default",
           vibration: true,
         });
 
@@ -65,6 +69,7 @@ export function NativePushBridge() {
         const recvHandle = await plugin.addListener("pushNotificationReceived", (data) => {
           const title = typeof data.title === "string" ? data.title : "Update";
           const body = typeof data.body === "string" ? data.body : "";
+          beep();
           toast(body ? `${title}: ${body}` : title);
         });
         handles.push(recvHandle);

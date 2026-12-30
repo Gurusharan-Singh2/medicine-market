@@ -11,6 +11,13 @@ const optUrl = z
   .default("")
   .refine((v) => !v || v.startsWith("/") || /^https?:\/\//i.test(v), "Must be a valid URL or path");
 
+const updateSchema = z.object({
+  minVersionCode: z.coerce.number().int().min(0).max(999999).optional().default(0),
+  latestVersionCode: z.coerce.number().int().min(0).max(999999).optional().default(0),
+  updateUrl: optUrl,
+  updateMessage: z.string().max(300).optional().default(""),
+});
+
 const schema = z.object({
   iconPreset: z.enum(APP_ICON_PRESET_IDS),
   appIconUrl: optUrl,
@@ -23,6 +30,8 @@ const schema = z.object({
   latestVersionCode: z.coerce.number().int().min(0).max(999999).optional().default(0),
   updateUrl: optUrl,
   updateMessage: z.string().max(300).optional().default(""),
+  delivery: updateSchema.optional(),
+  vendor: updateSchema.optional(),
 });
 
 export const GET = route({ roles: ["admin"], permission: "settings.manage" }, async () => {

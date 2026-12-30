@@ -23,6 +23,18 @@ export async function GET() {
       latestVersionCode: Number(app.latestVersionCode ?? 0),
       updateUrl: app.updateUrl || "",
       updateMessage: app.updateMessage || "A new version is available with improvements and bug fixes.",
+      delivery: {
+        minVersionCode: Number(app.delivery?.minVersionCode ?? 0),
+        latestVersionCode: Number(app.delivery?.latestVersionCode ?? 0),
+        updateUrl: app.delivery?.updateUrl || "",
+        updateMessage: app.delivery?.updateMessage || "A new version of Nearwell Delivery is available with improvements and bug fixes.",
+      },
+      vendor: {
+        minVersionCode: Number(app.vendor?.minVersionCode ?? 0),
+        latestVersionCode: Number(app.vendor?.latestVersionCode ?? 0),
+        updateUrl: app.vendor?.updateUrl || "",
+        updateMessage: app.vendor?.updateMessage || "A new version of Nearwell Vendor is available with improvements and bug fixes.",
+      },
     },
     {
       headers: {
