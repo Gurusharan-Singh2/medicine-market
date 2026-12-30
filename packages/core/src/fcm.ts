@@ -14,7 +14,7 @@ interface FcmCreds {
 
 const g = globalThis as unknown as { __medicalFcmToken?: { token: string; exp: number } };
 const MAX_DEVICES = 10;
-export const FCM_CHANNEL_ID = "nearwell_alerts";
+export const FCM_CHANNEL_ID = "nearwell_alerts_v3";
 
 function getCreds(): FcmCreds | null {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;

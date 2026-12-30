@@ -200,8 +200,8 @@ export const APK_APPS = {
     role: "Delivery Partner App",
     description: "Accept delivery requests, navigate pickups & drops, and track rider earnings.",
     color: "#0f766e",
-    defaultVersionName: "1.4",
-    defaultVersionCode: 12,
+    defaultVersionName: "1.6",
+    defaultVersionCode: 14,
   },
   vendor: {
     id: "vendor",
@@ -212,8 +212,8 @@ export const APK_APPS = {
     role: "Pharmacy Partner App",
     description: "Receive new pharmacy orders with sound alerts, manage packing, and track stock.",
     color: "#075450",
-    defaultVersionName: "1.1",
-    defaultVersionCode: 2,
+    defaultVersionName: "1.3",
+    defaultVersionCode: 4,
   },
 } as const;
 
