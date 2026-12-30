@@ -80,11 +80,12 @@ export function NativePushBridge() {
         // MainActivity.java creates `nearwell_alerts_v3` with the custom bundled `res/raw/order_alert.ogg` bell on Delivery & Vendor APKs,
         // and omitting `sound` lets Customer APK use the real Android system default notification sound.
         await plugin.createChannel?.({
-          id: "nearwell_alerts_v3",
+          id: "nearwell_alerts_v4",
           name: "Order Alerts",
-          description: "Live order, pickup, delivery, and status updates with sound",
+          description: "Live order, pickup, delivery, and status updates with Nearwell sound",
           importance: 5, // IMPORTANCE_HIGH -> heads-up upper banner
           visibility: 1, // VISIBILITY_PUBLIC -> visible on lock screen
+          sound: "order_alert",
           vibration: true,
           lights: true,
         });

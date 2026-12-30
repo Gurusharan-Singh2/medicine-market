@@ -188,8 +188,8 @@ export const APK_APPS = {
     role: "Customer App",
     description: "Order medicines, upload prescriptions, book lab tests, and track live deliveries.",
     color: "#1f9d5c",
-    defaultVersionName: "1.7",
-    defaultVersionCode: 8,
+    defaultVersionName: "1.9",
+    defaultVersionCode: 10,
   },
   delivery: {
     id: "delivery",
@@ -200,8 +200,8 @@ export const APK_APPS = {
     role: "Delivery Partner App",
     description: "Accept delivery requests, navigate pickups & drops, and track rider earnings.",
     color: "#0f766e",
-    defaultVersionName: "1.6",
-    defaultVersionCode: 14,
+    defaultVersionName: "1.7",
+    defaultVersionCode: 15,
   },
   vendor: {
     id: "vendor",
@@ -212,8 +212,8 @@ export const APK_APPS = {
     role: "Pharmacy Partner App",
     description: "Receive new pharmacy orders with sound alerts, manage packing, and track stock.",
     color: "#075450",
-    defaultVersionName: "1.3",
-    defaultVersionCode: 4,
+    defaultVersionName: "1.4",
+    defaultVersionCode: 5,
   },
 } as const;
 

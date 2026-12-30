@@ -497,7 +497,7 @@ export function AppBrandingEditor({ value, presets }: { value: AppSettings["app"
             {
               key: "customer" as const,
               label: "Customer App (in.nearwell.app)",
-              hint: "Latest built APK: v1.7 = versionCode 8",
+              hint: "Latest built APK: v1.9 = versionCode 10",
               placeholderUrl: "https://play.google.com/store/apps/details?id=in.nearwell.app",
               placeholderMsg: "A new version of Nearwell is available with improvements and bug fixes.",
               val: {
@@ -512,7 +512,7 @@ export function AppBrandingEditor({ value, presets }: { value: AppSettings["app"
             {
               key: "delivery" as const,
               label: "Delivery App (in.nearwell.delivery)",
-              hint: "Latest built APK: v1.6 = versionCode 14",
+              hint: "Latest built APK: v1.7 = versionCode 15",
               placeholderUrl: "https://medical-iota-ten.vercel.app/api/v1/apps/download/delivery",
               placeholderMsg: "A new version of Nearwell Delivery is available with improvements and bug fixes.",
               val: {
@@ -527,7 +527,7 @@ export function AppBrandingEditor({ value, presets }: { value: AppSettings["app"
             {
               key: "vendor" as const,
               label: "Vendor App (in.nearwell.vendor)",
-              hint: "Latest built APK: v1.3 = versionCode 4",
+              hint: "Latest built APK: v1.4 = versionCode 5",
               placeholderUrl: "https://medical-iota-ten.vercel.app/api/v1/apps/download/vendor",
               placeholderMsg: "A new version of Nearwell Vendor is available with improvements and bug fixes.",
               val: {
