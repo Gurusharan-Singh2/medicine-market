@@ -86,7 +86,7 @@ const PARTNER_CARDS = [
 const FOOTER_LINKS: { title: string; links: [label: string, href: string][] }[] = [
   { title: "Services", links: [["Medicines", "/medicines"], ["Lab tests", "/lab-tests"], ["Health packages", "/health-packages"], ["Doctors", "/doctors"], ["Upload prescription", "/prescriptions/upload"], ["Wellness", "/wellness"]] },
   { title: "Your account", links: [["My account", "/account"], ["Help & support", "/help"], ["Orders", "/account/orders"], ["Lab bookings", "/account/lab-bookings"], ["Appointments", "/account/appointments"], ["Prescriptions", "/account/prescriptions"]] },
-  { title: "Partners", links: [["Register your pharmacy", "/vendor/register"], ["Become a delivery partner", "/delivery-partner/register"], ["Lab partner login", "/lab-partner"], ["Doctor login", "/doctor"]] },
+  { title: "Partners", links: [["Register your pharmacy", "/vendor/register"], ["Become a delivery partner", "/delivery-partner/register"], ["Lab partner login", "/lab-partner"], ["Doctor login", "/doctor"], ["Download Android Apps", "/apps"]] },
   { title: "Policies (drafts)", links: [["Privacy policy", "/legal/privacy-policy"], ["Terms", "/legal/terms"], ["Refunds & cancellation", "/legal/refund-policy"], ["Prescription policy", "/legal/prescription-policy"], ["Grievance redressal", "/legal/grievance"]] },
 ];
 
