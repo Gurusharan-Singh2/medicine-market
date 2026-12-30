@@ -484,46 +484,103 @@ export function AppBrandingEditor({ value, presets }: { value: AppSettings["app"
         </div>
       </Field>
 
-      <div className="space-y-3 rounded-xl border border-line bg-bg-2/40 p-3.5">
+      <div className="space-y-4 rounded-xl border border-line bg-bg-2/40 p-3.5">
         <div>
           <div className="text-sm font-bold text-ink">App updates (Force &amp; Soft Update)</div>
           <div className="text-xs text-ink-3">
-            Compare against the installed Android APK&apos;s <code>versionCode</code> (latest built APK: <b>v1.7 = versionCode 8</b>). Leave <b>0</b> to disable.
+            Separate update controls for each Android APK. Leave <b>0</b> to disable.
           </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Minimum versionCode (Force update)" hint="Older APKs are blocked until updated (no Later button).">
-            <Input
-              type="number"
-              min={0}
-              value={form.minVersionCode ?? 0}
-              onChange={(e) => setForm({ ...form, minVersionCode: Number(e.target.value) || 0 })}
-            />
-          </Field>
-          <Field label="Latest versionCode (Soft update)" hint="Older APKs see an optional prompt with a Later button.">
-            <Input
-              type="number"
-              min={0}
-              value={form.latestVersionCode ?? 0}
-              onChange={(e) => setForm({ ...form, latestVersionCode: Number(e.target.value) || 0 })}
-            />
-          </Field>
-        </div>
-        <Field label="Update URL (Play Store or direct APK link)" hint="Example: https://play.google.com/store/apps/details?id=in.nearwell.app">
-          <Input
-            value={form.updateUrl ?? ""}
-            placeholder="https://play.google.com/store/apps/details?id=in.nearwell.app"
-            onChange={(e) => setForm({ ...form, updateUrl: e.target.value })}
-          />
-        </Field>
-        <Field label="Update message">
-          <Input
-            value={form.updateMessage ?? ""}
-            maxLength={300}
-            placeholder="A new version of Nearwell is available with improvements and bug fixes."
-            onChange={(e) => setForm({ ...form, updateMessage: e.target.value })}
-          />
-        </Field>
+
+        {(
+          [
+            {
+              key: "customer" as const,
+              label: "Customer App (in.nearwell.app)",
+              hint: "Latest built APK: v1.7 = versionCode 8",
+              placeholderUrl: "https://play.google.com/store/apps/details?id=in.nearwell.app",
+              placeholderMsg: "A new version of Nearwell is available with improvements and bug fixes.",
+              val: {
+                minVersionCode: form.minVersionCode ?? 0,
+                latestVersionCode: form.latestVersionCode ?? 0,
+                updateUrl: form.updateUrl ?? "",
+                updateMessage: form.updateMessage ?? "",
+              },
+              set: (next: { minVersionCode: number; latestVersionCode: number; updateUrl: string; updateMessage: string }) =>
+                setForm({ ...form, ...next }),
+            },
+            {
+              key: "delivery" as const,
+              label: "Delivery App (in.nearwell.delivery)",
+              hint: "Latest built APK: v1.4 = versionCode 12",
+              placeholderUrl: "https://medical-iota-ten.vercel.app/api/v1/apps/download/delivery",
+              placeholderMsg: "A new version of Nearwell Delivery is available with improvements and bug fixes.",
+              val: {
+                minVersionCode: form.delivery?.minVersionCode ?? 0,
+                latestVersionCode: form.delivery?.latestVersionCode ?? 0,
+                updateUrl: form.delivery?.updateUrl ?? "",
+                updateMessage: form.delivery?.updateMessage ?? "",
+              },
+              set: (next: { minVersionCode: number; latestVersionCode: number; updateUrl: string; updateMessage: string }) =>
+                setForm({ ...form, delivery: next }),
+            },
+            {
+              key: "vendor" as const,
+              label: "Vendor App (in.nearwell.vendor)",
+              hint: "Latest built APK: v1.1 = versionCode 2",
+              placeholderUrl: "https://medical-iota-ten.vercel.app/api/v1/apps/download/vendor",
+              placeholderMsg: "A new version of Nearwell Vendor is available with improvements and bug fixes.",
+              val: {
+                minVersionCode: form.vendor?.minVersionCode ?? 0,
+                latestVersionCode: form.vendor?.latestVersionCode ?? 0,
+                updateUrl: form.vendor?.updateUrl ?? "",
+                updateMessage: form.vendor?.updateMessage ?? "",
+              },
+              set: (next: { minVersionCode: number; latestVersionCode: number; updateUrl: string; updateMessage: string }) =>
+                setForm({ ...form, vendor: next }),
+            },
+          ]
+        ).map((app) => (
+          <div key={app.key} className="space-y-3 rounded-xl border border-line bg-white p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <div className="text-xs font-bold text-ink">{app.label}</div>
+              <span className="text-[11px] text-ink-3">{app.hint}</span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Minimum versionCode (Force update)" hint="Older APKs are blocked until updated.">
+                <Input
+                  type="number"
+                  min={0}
+                  value={app.val.minVersionCode}
+                  onChange={(e) => app.set({ ...app.val, minVersionCode: Number(e.target.value) || 0 })}
+                />
+              </Field>
+              <Field label="Latest versionCode (Soft update)" hint="Shows optional prompt with Later button.">
+                <Input
+                  type="number"
+                  min={0}
+                  value={app.val.latestVersionCode}
+                  onChange={(e) => app.set({ ...app.val, latestVersionCode: Number(e.target.value) || 0 })}
+                />
+              </Field>
+            </div>
+            <Field label="Update URL (Play Store or direct APK link)">
+              <Input
+                value={app.val.updateUrl}
+                placeholder={app.placeholderUrl}
+                onChange={(e) => app.set({ ...app.val, updateUrl: e.target.value })}
+              />
+            </Field>
+            <Field label="Update message">
+              <Input
+                value={app.val.updateMessage}
+                maxLength={300}
+                placeholder={app.placeholderMsg}
+                onChange={(e) => app.set({ ...app.val, updateMessage: e.target.value })}
+              />
+            </Field>
+          </div>
+        ))}
       </div>
 
       <p className="text-[11px] text-ink-3">

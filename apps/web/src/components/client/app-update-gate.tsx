@@ -10,6 +10,7 @@ interface AppInfo {
 }
 
 interface UpdatePrompt {
+  appId: string;
   mode: "force" | "soft";
   installedCode: number;
   targetCode: number;
@@ -17,7 +18,16 @@ interface UpdatePrompt {
   message: string;
 }
 
-/** Shows a native force-update or soft-update prompt inside the Capacitor Android app based on /api/v1/app-config. */
+interface UpdateConfig {
+  minVersionCode?: number;
+  latestVersionCode?: number;
+  updateUrl?: string;
+  updateMessage?: string;
+}
+
+const KNOWN_APPS = new Set(["in.nearwell.app", "in.nearwell.delivery", "in.nearwell.vendor"]);
+
+/** Shows a native force-update or soft-update prompt inside each Capacitor Android app using its own version config. */
 export function AppUpdateGate() {
   const [prompt, setPrompt] = useState<UpdatePrompt | null>(null);
 
@@ -34,30 +44,42 @@ export function AppUpdateGate() {
           fetch("/api/v1/app-config", { cache: "no-store" }),
         ]);
         if (!res.ok || cancelled) return;
-        // Scope Force/Soft Update to the customer app only (never lock out the delivery partner app).
-        if (info.id && info.id !== "in.nearwell.app") return;
-        const cfg = (await res.json()) as {
-          minVersionCode?: number;
-          latestVersionCode?: number;
-          updateUrl?: string;
-          updateMessage?: string;
+        const appId = info.id ?? "in.nearwell.app";
+        if (!KNOWN_APPS.has(appId)) return;
+
+        const data = (await res.json()) as UpdateConfig & {
+          delivery?: UpdateConfig;
+          vendor?: UpdateConfig;
         };
+        const cfg: UpdateConfig =
+          appId === "in.nearwell.delivery"
+            ? data.delivery ?? {}
+            : appId === "in.nearwell.vendor"
+              ? data.vendor ?? {}
+              : data;
+
         const installedCode = Number(info.build ?? 0);
         if (!Number.isFinite(installedCode) || installedCode <= 0) return;
 
         const minCode = Number(cfg.minVersionCode ?? 0);
         const latestCode = Number(cfg.latestVersionCode ?? 0);
         const url = (cfg.updateUrl || "").trim();
-        const message = (cfg.updateMessage || "A new version is available with improvements and bug fixes.").trim();
+        const fallbackLabel =
+          appId === "in.nearwell.delivery"
+            ? "Nearwell Delivery"
+            : appId === "in.nearwell.vendor"
+              ? "Nearwell Vendor"
+              : "Nearwell";
+        const message = (cfg.updateMessage || `A new version of ${fallbackLabel} is available with improvements and bug fixes.`).trim();
 
         if (minCode > 0 && installedCode < minCode) {
-          setPrompt({ mode: "force", installedCode, targetCode: minCode, url, message });
+          setPrompt({ appId, mode: "force", installedCode, targetCode: minCode, url, message });
           return;
         }
         if (latestCode > 0 && installedCode < latestCode) {
-          const dismissed = sessionStorage.getItem(`nw_soft_update_dismissed_${latestCode}`);
+          const dismissed = sessionStorage.getItem(`nw_soft_update_dismissed_${appId}_${latestCode}`);
           if (dismissed === "1") return;
-          setPrompt({ mode: "soft", installedCode, targetCode: latestCode, url, message });
+          setPrompt({ appId, mode: "soft", installedCode, targetCode: latestCode, url, message });
         }
       } catch {
         /* stay usable if offline */
@@ -113,7 +135,7 @@ export function AppUpdateGate() {
               variant="ghost"
               className="w-full"
               onClick={() => {
-                sessionStorage.setItem(`nw_soft_update_dismissed_${prompt.targetCode}`, "1");
+                sessionStorage.setItem(`nw_soft_update_dismissed_${prompt.appId}_${prompt.targetCode}`, "1");
                 setPrompt(null);
               }}
             >

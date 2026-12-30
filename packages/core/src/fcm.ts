@@ -157,6 +157,7 @@ async function sendToTokenRows(rows: { id: number; token: string }[], message: P
               notification: {
                 channel_id: FCM_CHANNEL_ID,
                 visibility: "PUBLIC",
+                sound: "default",
                 default_sound: true,
                 default_vibrate_timings: true,
                 notification_priority: "PRIORITY_HIGH",

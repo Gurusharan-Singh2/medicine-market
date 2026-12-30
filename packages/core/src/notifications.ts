@@ -66,7 +66,8 @@ export async function notify(userId: number, template: TemplateKey, vars: Record
         const [r] = await db.insert(notifications).values({ userId, channel: ch, template, title, body, link: link ?? null, status: "queued" });
         const job: NotificationJob = { notificationId: r.insertId, channel: ch, to, title, body, userId, link: link ?? null, template, vars };
         const queued = await enqueueNotification(job);
-        if (!queued && opts.direct) {
+        if (!queued && (opts.direct || ch === "push")) {
+          // Always deliver push notifications immediately when no queue is available (customer status, vendor/rider orders).
           await deliver(job);
           continue;
         }
