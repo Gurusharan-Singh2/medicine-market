@@ -63,14 +63,18 @@ if (typeof window !== "undefined") {
   window.addEventListener("touchstart", unlock, { passive: true });
 }
 
-/** Alert tone for new orders & live status updates (reuses an unlocked AudioContext for Android WebView). */
+/** Plays the custom Nearwell order alert sound in foreground (falls back to synth tone if blocked). */
 export function beep() {
   try {
-    const ctx = getAudioContext();
-    if (ctx) {
+    if ("vibrate" in navigator) navigator.vibrate([250, 100, 250, 100, 250]);
+    const audio = new Audio("/sounds/order_alert.ogg");
+    audio.volume = 1;
+    audio.play().catch(() => {
+      // Fallback synth chime if OGG playback is unavailable
+      const ctx = getAudioContext();
+      if (!ctx) return;
       const start = ctx.currentTime + 0.02;
-      const notes = [880, 1174.66, 880, 1318.51];
-      notes.forEach((freq, i) => {
+      [880, 1174.66, 880, 1318.51].forEach((freq, i) => {
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.type = "triangle";
@@ -84,8 +88,7 @@ export function beep() {
         o.start(t);
         o.stop(t + 0.22);
       });
-    }
-    if ("vibrate" in navigator) navigator.vibrate([250, 100, 250, 100, 250]);
+    });
   } catch {
     /* audio blocked */
   }

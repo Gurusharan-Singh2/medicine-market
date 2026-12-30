@@ -77,10 +77,10 @@ export function NativePushBridge() {
         appId = info?.id ?? null;
 
         // IMPORTANT: Do NOT pass `sound: "default"` to Capacitor Android — it looks for non-existent res/raw/default and mutes the channel!
-        // MainActivity.java creates `nearwell_alerts_v2` with the bundled `res/raw/order_alert.wav` chime on Delivery & Vendor APKs,
+        // MainActivity.java creates `nearwell_alerts_v3` with the custom bundled `res/raw/order_alert.ogg` bell on Delivery & Vendor APKs,
         // and omitting `sound` lets Customer APK use the real Android system default notification sound.
         await plugin.createChannel?.({
-          id: "nearwell_alerts_v2",
+          id: "nearwell_alerts_v3",
           name: "Order Alerts",
           description: "Live order, pickup, delivery, and status updates with sound",
           importance: 5, // IMPORTANCE_HIGH -> heads-up upper banner
