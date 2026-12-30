@@ -67,7 +67,7 @@ if (typeof window !== "undefined") {
 export function beep() {
   try {
     if ("vibrate" in navigator) navigator.vibrate([250, 100, 250, 100, 250]);
-    const audio = new Audio("/sounds/order_alert.ogg");
+    const audio = new Audio("/sounds/order_alert.mp3");
     audio.volume = 1;
     audio.play().catch(() => {
       // Fallback synth chime if OGG playback is unavailable
