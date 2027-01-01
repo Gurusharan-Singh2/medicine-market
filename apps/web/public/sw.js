@@ -33,11 +33,15 @@ self.addEventListener("fetch", (e) => {
 });
 self.addEventListener("push", (e) => {
   const d = e.data ? e.data.json() : { title: "Update", body: "" };
+  const urgent = /new order|delivery request|assigned|out for delivery/i.test(`${d.title ?? ""} ${d.body ?? ""}`);
   e.waitUntil(
     self.registration.showNotification(d.title, {
       body: d.body,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
+      silent: false,
+      vibrate: urgent ? [300, 120, 300, 120, 300] : [200, 100, 200],
+      requireInteraction: urgent,
       ...(d.image ? { image: d.image } : {}),
       data: { link: d.link },
     }),

@@ -4,11 +4,13 @@ import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
 
 interface AppInfo {
+  id?: string;
   version?: string;
   build?: string;
 }
 
 interface UpdatePrompt {
+  appId: string;
   mode: "force" | "soft";
   installedCode: number;
   targetCode: number;
@@ -16,7 +18,16 @@ interface UpdatePrompt {
   message: string;
 }
 
-/** Shows a native force-update or soft-update prompt inside the Capacitor Android app based on /api/v1/app-config. */
+interface UpdateConfig {
+  minVersionCode?: number;
+  latestVersionCode?: number;
+  updateUrl?: string;
+  updateMessage?: string;
+}
+
+const KNOWN_APPS = new Set(["in.nearwell.app", "in.nearwell.delivery", "in.nearwell.vendor"]);
+
+/** Shows a native force-update or soft-update prompt inside each Capacitor Android app using its own version config. */
 export function AppUpdateGate() {
   const [prompt, setPrompt] = useState<UpdatePrompt | null>(null);
 
@@ -33,28 +44,48 @@ export function AppUpdateGate() {
           fetch("/api/v1/app-config", { cache: "no-store" }),
         ]);
         if (!res.ok || cancelled) return;
-        const cfg = (await res.json()) as {
-          minVersionCode?: number;
-          latestVersionCode?: number;
-          updateUrl?: string;
-          updateMessage?: string;
+        const appId = info.id ?? "in.nearwell.app";
+        if (!KNOWN_APPS.has(appId)) return;
+
+        const data = (await res.json()) as UpdateConfig & {
+          delivery?: UpdateConfig;
+          vendor?: UpdateConfig;
         };
+        const cfg: UpdateConfig =
+          appId === "in.nearwell.delivery"
+            ? data.delivery ?? {}
+            : appId === "in.nearwell.vendor"
+              ? data.vendor ?? {}
+              : data;
+
         const installedCode = Number(info.build ?? 0);
         if (!Number.isFinite(installedCode) || installedCode <= 0) return;
 
         const minCode = Number(cfg.minVersionCode ?? 0);
         const latestCode = Number(cfg.latestVersionCode ?? 0);
-        const url = (cfg.updateUrl || "").trim();
-        const message = (cfg.updateMessage || "A new version is available with improvements and bug fixes.").trim();
+        const fallbackUrl =
+          appId === "in.nearwell.delivery"
+            ? "/api/v1/apps/download/delivery"
+            : appId === "in.nearwell.vendor"
+              ? "/api/v1/apps/download/vendor"
+              : "/api/v1/apps/download/customer";
+        const url = (cfg.updateUrl || "").trim() || `${window.location.origin}${fallbackUrl}`;
+        const fallbackLabel =
+          appId === "in.nearwell.delivery"
+            ? "Nearwell Delivery"
+            : appId === "in.nearwell.vendor"
+              ? "Nearwell Vendor"
+              : "Nearwell";
+        const message = (cfg.updateMessage || `A new version of ${fallbackLabel} is available with improvements and bug fixes.`).trim();
 
         if (minCode > 0 && installedCode < minCode) {
-          setPrompt({ mode: "force", installedCode, targetCode: minCode, url, message });
+          setPrompt({ appId, mode: "force", installedCode, targetCode: minCode, url, message });
           return;
         }
         if (latestCode > 0 && installedCode < latestCode) {
-          const dismissed = sessionStorage.getItem(`nw_soft_update_dismissed_${latestCode}`);
+          const dismissed = sessionStorage.getItem(`nw_soft_update_dismissed_${appId}_${latestCode}`);
           if (dismissed === "1") return;
-          setPrompt({ mode: "soft", installedCode, targetCode: latestCode, url, message });
+          setPrompt({ appId, mode: "soft", installedCode, targetCode: latestCode, url, message });
         }
       } catch {
         /* stay usable if offline */
@@ -90,27 +121,27 @@ export function AppUpdateGate() {
         </p>
 
         <div className="mt-5 flex flex-col gap-2">
-          {prompt.url ? (
-            <a
-              href={prompt.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-bold text-white hover:bg-brand-700"
-            >
-              Update now
-            </a>
-          ) : (
-            <p className="rounded-lg bg-bg-2 px-3 py-2 text-xs text-ink-3">
-              Update link not configured yet in Admin → Settings.
-            </p>
-          )}
+          <a
+            href={prompt.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-bold text-white hover:bg-brand-700"
+          >
+            Update now
+          </a>
+          <a
+            href="/apps"
+            className="text-xs font-semibold text-brand-700 hover:underline"
+          >
+            View download page (/apps)
+          </a>
           {!isForce && (
             <Button
               type="button"
               variant="ghost"
               className="w-full"
               onClick={() => {
-                sessionStorage.setItem(`nw_soft_update_dismissed_${prompt.targetCode}`, "1");
+                sessionStorage.setItem(`nw_soft_update_dismissed_${prompt.appId}_${prompt.targetCode}`, "1");
                 setPrompt(null);
               }}
             >
