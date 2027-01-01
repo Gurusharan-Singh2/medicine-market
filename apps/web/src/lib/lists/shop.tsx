@@ -73,7 +73,7 @@ export async function loadPosts(category: unknown, from: number): Promise<Chunk>
   const at = cursor.parse(from);
   const rows = await listPosts({ category: text.parse(category), limit: POSTS + 1, offset: at });
   return {
-    items: rows.slice(0, POSTS).map((p) => ({ id: p.id, node: <ArticleCard post={p} meta={`${fmtDate(p.publishAt ?? p.createdAt, false)} · Reviewed by ${p.reviewerName}`} /> })),
+    items: rows.slice(0, POSTS).map((p) => ({ id: p.id, node: <ArticleCard post={p} meta={`${fmtDate(p.publishAt ?? p.createdAt, false)}${p.reviewerName && !p.isDemo ? ` · Reviewed by ${p.reviewerName}` : ""}`} /> })),
     next: rows.length > POSTS ? at + POSTS : null,
   };
 }

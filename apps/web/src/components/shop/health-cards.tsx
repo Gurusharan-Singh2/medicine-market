@@ -155,8 +155,12 @@ export async function DoctorCard({ doctor: d, grid }: { doctor: Doctor; grid?: b
 
 /* ----------------------------------------------------------------- articles */
 
+/** The picture of an article: its own, or the one of its category. */
+export const articleCover = async (p: { imageUrl: string | null; categorySlug: string }) =>
+  p.imageUrl ?? imageFor(await getImages(), `article:${p.categorySlug}`) ?? "/health/articles/general-health.svg";
+
 export async function ArticleCard({ post: p, meta }: { post: Post; meta?: string }) {
-  const cover = p.imageUrl ?? imageFor(await getImages(), `article:${p.categorySlug}`) ?? "/health/articles/general-health.svg";
+  const cover = await articleCover(p);
   return (
     <Link href={`/wellness/${p.slug}`} className={cn(CARD, "flex-col")}>
       <div className="relative aspect-video overflow-hidden bg-bg-2">
